@@ -288,13 +288,27 @@ function asksForRoleOnNextLine(line: string): boolean {
  * "Education & Certifications", "Personal Projects" and so on. Trailing colons ok.
  */
 export function resumeSectionName(line: string): "experience" | "education" | "skills" | "certs" | "projects" | null {
-  const t = line.trim().replace(/:$/, "").trim();
+  let t = line.trim();
+  if (t.length > 48) return null;
+  // Letter-spaced headings come out of pdf.js as "E D U C A T I O N".
+  if (/^(?:\p{L}\s+){3,}\p{L}$/u.test(t)) t = t.replace(/\s+/g, "");
+  // Decoration around a heading: "Work Experience!!", "*** SKILLS ***", "Experience:".
+  t = t.replace(/^[^\p{L}]+|[^\p{L}]+$/gu, "").trim();
+  // A one-word filler after "&": "SKILLS & stuff".
+  t = t.replace(/^(skills)\s*(?:and|&)\s*(?:stuff|more|misc|other)$/i, "$1");
   if (/^(?:(?:professional|work|relevant|employment|industry)\s+)?experience$|^(?:work|employment|career)\s+history$/i.test(t)) return "experience";
   if (/^education(?:\s*(?:and|&)\s*(?:certifications?|training))?$/i.test(t)) return "education";
   if (/^(?:(?:technical|core|key|relevant)\s+)?skills(?:\s*(?:and|&)\s*(?:tools|technologies|interests))?$/i.test(t)) return "skills";
   if (/^(?:licenses?\s*(?:and|&)\s*)?certifications?$/i.test(t)) return "certs";
   if (/^(?:(?:personal|selected|key|side|technical)\s+)?projects$/i.test(t)) return "projects";
   return null;
+}
+
+/** "Title, Company (Mar 2022 – Present)": the dash belongs to the date range, not a "Title — Company" header. */
+export function dashIsDateRange(left: string, right: string): boolean {
+  const m = "(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\.?";
+  return new RegExp(`(?:${m}\\s+)?(?:19|20)\\d{2}$`, "i").test(left.trim()) &&
+    new RegExp(`^\\(?\\s*(?:(?:${m}\\s+)?(?:19|20)\\d{2}|present|current)\\b`, "i").test(right.trim());
 }
 
 export function resumeEvidenceLines(text: string): string[] {
@@ -329,7 +343,8 @@ export function resumeEvidenceLines(text: string): string[] {
         continue;
       }
     }
-    const header = trimmed.match(/^(.+?)\s+[—–]\s+(.+)$/);
+    const rawHeader = trimmed.match(/^(.+?)\s+[—–]\s+(.+)$/);
+    const header = rawHeader && !dashIsDateRange(rawHeader[1], rawHeader[2]) ? rawHeader : null;
     const dateLike = /^(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|\d)/i.test(header?.[1] ?? "x");
     if (header && !dateLike && section === "skills") break;
     kept.push(line);
@@ -762,7 +777,7 @@ type PlainEvidence = {
 
 const MONTH = "(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\.?";
 const DATED_LINE = /\b(?:19|20)\d{2}\b|\bpresent\b/i;
-const DATE_TAIL = new RegExp(`\\s*(?:(?:${MONTH}\\s+)?(?:19|20)\\d{2}\\s*(?:[-–—]|to)\\s*(?:(?:${MONTH}\\s+)?(?:(?:19|20)\\d{2})|present|current)|(?:${MONTH}\\s+)?(?:19|20)\\d{2})\\s*$`, "i");
+const DATE_TAIL = new RegExp(`\\s*\\(?\\s*(?:(?:${MONTH}\\s+)?(?:19|20)\\d{2}\\s*(?:[-–—]|to)\\s*(?:(?:${MONTH}\\s+)?(?:(?:19|20)\\d{2})|present|current)|(?:${MONTH}\\s+)?(?:19|20)\\d{2})\\s*\\)?\\s*$`, "i");
 
 /** Employers, schools, degrees, and certs come from section lines, not from prose. */
 function plainEvidence(text: string): PlainEvidence {
@@ -784,8 +799,16 @@ function plainEvidence(text: string): PlainEvidence {
       section = named;
       continue;
     }
-    const header = line.match(/^(.+?)\s+[—–]\s+(.+)$/);
+    const rawHeader = line.match(/^(.+?)\s+[—–]\s+(.+)$/);
+    const header = rawHeader && !dashIsDateRange(rawHeader[1], rawHeader[2]) ? rawHeader : null;
     const looksLikeDate = /^(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|\d)/i.test(header?.[1] ?? "x");
+    // "B.A. Communications — Lakeview State University" is a school even when its heading was not read.
+    if (header && !looksLikeDate && section !== "skills" && section !== "certs" && DEGREE_WORD.test(header[1])) {
+      degreeLines.push(header[1].trim());
+      schools.push(header[2].trim());
+      if (DATED_LINE.test(line)) eduDates.push(line);
+      continue;
+    }
     if (header && !looksLikeDate && section === "education") {
       degreeLines.push(header[1].trim());
       schools.push(header[2].trim());
@@ -803,7 +826,8 @@ function plainEvidence(text: string): PlainEvidence {
     }
     // "Software Engineer, Brightline Labs  2022 - Present" / "Engineer | Acme | Jan 2021 - Present":
     // a dated line inside the experience section names a title and an employer.
-    if (section === "experience" && DATED_LINE.test(line)) {
+    // pdf.js can emit styled headings after the body, so a dated job line may arrive before any heading.
+    if ((section === "experience" || section === "header") && DATED_LINE.test(line) && !DEGREE_WORD.test(line)) {
       const parts = line
         .replace(DATE_TAIL, "")
         .split(/\s*(?:,|\||·|•|\s+at\s+|\s+@\s+)\s*/i)
@@ -812,6 +836,10 @@ function plainEvidence(text: string): PlainEvidence {
       if (parts.length >= 2) {
         titles.push(parts[0]);
         orgs.push(...parts.slice(1));
+        if (section === "header") {
+          expDates.push(line);
+          continue;
+        }
       }
     }
     // "B.S. Computer Science, University of Texas at Austin, 2020": degree and school on one dated line.

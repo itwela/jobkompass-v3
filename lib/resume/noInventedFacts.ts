@@ -10,6 +10,7 @@ import {
   checkNoInventedExperience,
   resumeEvidenceLines,
   resumeSectionName,
+  dashIsDateRange,
   type CheckOptions,
 } from "../../tests/no-invented-experience/checker";
 
@@ -329,7 +330,7 @@ function sectionName(line: string): "experience" | "education" | "skills" | "cer
 
 function headerParts(line: string): { left: string; right: string } | null {
   const header = line.match(/^(.+?)\s+[—–]\s+(.+)$/);
-  if (!header) return null;
+  if (!header || dashIsDateRange(header[1], header[2])) return null;
   if (/^(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|\d)/i.test(header[1])) return null;
   return { left: header[1].trim(), right: header[2].trim() };
 }
@@ -342,6 +343,18 @@ function assignYearRange(school: { startDate: string; endDate: string }, line: s
   } else if (years.length === 1 && !school.endDate) {
     school.endDate = years[0] ?? "";
   }
+}
+
+const DEGREE_RE = /\b(ph\.?d\.?|doctorate|mba|m\.?\s?s\.?|m\.?\s?sc|master(?:'s)?|b\.?\s?s\.?|b\.?\s?sc|b\.?\s?a\.?|bachelor(?:'s)?|associate(?:'s|s)\s+degree|ged)\b/i;
+const COMMA_JOB_DATE = /[\s,]*\(?\s*((?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+)?(?:19|20)\d{2}(?:\s*(?:[-–—]|to)\s*(?:(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+)?(?:19|20)\d{2}|present|current))?)\s*\)?\s*$/i;
+
+function commaJobLine(line: string): { title: string; company: string; date: string } | null {
+  if (/^(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|\d)/i.test(line)) return null;
+  const date = line.match(COMMA_JOB_DATE);
+  if (!date) return null;
+  const parts = line.slice(0, date.index).split(/\s*(?:,|\||·|•|\s+at\s+|\s+@\s+)\s*/i).map((p) => p.trim()).filter(Boolean);
+  if (parts.length < 2) return null;
+  return { title: parts[0], company: parts.slice(1).join(", "), date: date[1].trim() };
 }
 
 /** Experience headers are jobs. Education and certification headers stay in those sections. */
@@ -370,6 +383,12 @@ function parseGrounding(text: string) {
       continue;
     }
     const header = headerParts(line);
+    if (header && section !== "skills" && section !== "certs" && DEGREE_RE.test(header.left)) {
+      currentSchool = { degree: header.left, name: header.right, startDate: "", endDate: "", details: [] };
+      education.push(currentSchool);
+      currentJob = null;
+      continue;
+    }
     if (section === "education") {
       if (header) {
         currentSchool = { degree: header.left, name: header.right, startDate: "", endDate: "", details: [] };
@@ -396,6 +415,13 @@ function parseGrounding(text: string) {
       currentJob = { title: header.left, company: header.right, date: "", location: "", details: [] };
       jobs.push(currentJob);
       if (section === "header") section = "experience";
+      continue;
+    }
+    // "Title, Company, Mar 2022 - Present" / "Title, Company (Jun 2019 - Feb 2022)" in the experience section.
+    const commaJob: ReturnType<typeof commaJobLine> = (section === "experience" || section === "header") && (!currentJob || currentJob.date) && !DEGREE_RE.test(line) ? commaJobLine(line) : null;
+    if (commaJob) {
+      currentJob = { ...commaJob, location: "", details: [] };
+      jobs.push(currentJob);
       continue;
     }
     if (currentJob && !currentJob.date && (/\b(?:19|20)\d{2}\b/.test(line) || /\bpresent\b/i.test(line))) {

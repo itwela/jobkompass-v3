@@ -159,6 +159,50 @@ describe("resume extraction (extractResumeContent)", () => {
     expect(JSON.stringify(output)).not.toContain("Northwind Payments");
   });
 
+  // Messy PDFs: decorated or letter-spaced headings, "(Mar 2022 – Present)" date ranges,
+  // "Title, Company (dates)" job lines, and pdf.js emitting styled headings after the body.
+  const messyDir = path.join(root, "tests/no-invented-experience/fixtures/messy-pdf");
+  const messyParse = () => JSON.parse(fs.readFileSync(path.join(messyDir, "messy-resume-correct-parse.json"), "utf8"));
+  const messyPdf = (version: string) =>
+    fs.readFileSync(path.join(messyDir, `messy-resume-${version}-FICTIONAL.pdf`)).toString("base64");
+  const realJobs = ["Brightfield Supply Co.", "Maple Street Market"];
+
+  for (const version of ["v1", "v6"]) {
+    it(`keeps both real jobs and the school from the messy ${version} PDF`, async () => {
+      vi.stubEnv("OPENROUTER_API_KEY", "test-key");
+      stubModel(JSON.stringify(messyParse()));
+      const output = await extractResumeContent({ resumePdf: messyPdf(version), fallbackEmail: "jordan.avery@example.com" });
+      const jobs = output.experience ?? [];
+      expect(jobs.map((job) => job.company).sort()).toEqual(realJobs);
+      const brightfield = jobs.find((job) => job.company === "Brightfield Supply Co.");
+      const maple = jobs.find((job) => job.company === "Maple Street Market");
+      expect(brightfield?.details).toHaveLength(3);
+      expect(brightfield?.date).toBe("Mar 2022 - Present");
+      expect(maple?.details).toHaveLength(2);
+      expect((output.education ?? []).map((school) => school.name)).toContain("Lakeview State University");
+    });
+
+    it(`drops an invented job and school but keeps the real jobs from the messy ${version} PDF`, async () => {
+      vi.stubEnv("OPENROUTER_API_KEY", "test-key");
+      const parse = messyParse();
+      parse.experience.push({
+        company: "Google",
+        title: "Senior Software Engineer",
+        location: "Mountain View, CA",
+        date: "Jan 2017 - May 2019",
+        details: ["Led a team of 12 engineers building search infrastructure."],
+      });
+      parse.education.push({ name: "Stanford University", degree: "MBA", startDate: "2015", endDate: "2017", details: [] });
+      stubModel(JSON.stringify(parse));
+      const output = await extractResumeContent({ resumePdf: messyPdf(version), fallbackEmail: "jordan.avery@example.com" });
+      expect((output.experience ?? []).map((job) => job.company).sort()).toEqual(realJobs);
+      const schools = (output.education ?? []).map((school) => school.name);
+      expect(schools).toContain("Lakeview State University");
+      expect(schools).not.toContain("Stanford University");
+      expect((output.education ?? []).map((school) => school.degree)).not.toContain("MBA");
+    });
+  }
+
   it("callers are the free generator, document upload, and template generation", () => {
     for (const file of [
       "app/api/free-resume/generate/route.ts",
