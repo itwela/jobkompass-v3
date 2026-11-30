@@ -5,7 +5,7 @@ import { api } from '@/convex/_generated/api';
 import { getFreeResumeTemplates, isValidResumeTemplateId } from '@/lib/templates';
 import { generateResumeLatex } from '@/lib/resume/generators';
 import { extractResumeContent } from '@/lib/resume/extractFromPdf';
-import { enforceAiRateLimit } from '@/lib/rateLimit/guard';
+import { admitFreeResume } from '@/lib/rateLimit/freeResumeQueue';
 
 const MAX_PDF_SIZE_BYTES = 5 * 1024 * 1024; // 5MB
 
@@ -25,17 +25,18 @@ function getLatexServiceUrl(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const limited = await enforceAiRateLimit(request, "freeResume");
-  if (limited) return limited;
-
   try {
     const body = await request.json();
-    const { resumeText, resumePdf, email, templateId, styleInstructions } = body as {
+    const { resumeText, resumePdf, email, templateId, styleInstructions, acceptsQueue, queueTicket } = body as {
       resumeText?: string;
       resumePdf?: string;
       email?: string;
       templateId?: string;
       styleInstructions?: string;
+      /** Sent by the page: over the limit, wait in line (202) instead of a 429. */
+      acceptsQueue?: boolean;
+      /** The ticket from that 202, sent back when it's this request's turn. */
+      queueTicket?: string;
     };
 
     const freeTemplates = getFreeResumeTemplates();
@@ -119,6 +120,12 @@ export async function POST(request: NextRequest) {
       );
     }
     const isPlusOrPro = limitCheck.isPlusOrPro ?? false;
+
+    // The AI limit comes after the cheap checks above, so a request that would be
+    // refused anyway never waits in line or spends a slot. Over the limit, a page
+    // that accepts the line gets a 202 with a ticket; see lib/rateLimit/freeResumeQueue.ts.
+    const limited = await admitFreeResume(request, { acceptsQueue, ticket: queueTicket });
+    if (limited) return limited;
 
     // Extract resume content via OpenRouter AI
     let parsed;
