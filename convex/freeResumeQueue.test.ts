@@ -99,7 +99,7 @@ async function joinLine(f: ReturnType<typeof fakeCtx>, key = KEY_A, wait = 8 * M
 
 describe("queue config", () => {
   it("keeps the line settings next to the freeResume limit", () => {
-    expect(RATE_LIMITS.freeResume).toMatchObject({ kind: "fixed window", rate: 5, period: HOUR });
+    expect(RATE_LIMITS.freeResume).toMatchObject({ kind: "fixed window", rate: 20, period: HOUR });
     expect(FREE_RESUME_QUEUE.maxActivePerKey).toBe(1);
     expect(FREE_RESUME_QUEUE.claimGraceMs).toBe(10 * MINUTE);
     expect(FREE_RESUME_QUEUE.maxWaitMs).toBeGreaterThan(RATE_LIMITS.freeResume.period);

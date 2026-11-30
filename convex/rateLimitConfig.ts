@@ -15,7 +15,7 @@ export const RATE_LIMITS = {
   /** Logged-out calls to those same routes. Keyed by a hash of the IP. */
   anonymousAi: { kind: "token bucket", rate: 8, period: HOUR, capacity: 3 },
   /** Free resume generator. Always per IP hash, even when a session exists. */
-  freeResume: { kind: "fixed window", rate: 5, period: HOUR },
+  freeResume: { kind: "fixed window", rate: 20, period: HOUR },
   /** Chrome extension job parse. Keyed by the extension user's id. */
   extension: { kind: "token bucket", rate: 15, period: HOUR, capacity: 3 },
   /** Inbox classification, tailoring, and reply drafts. Separate so a poll cannot lock out chat. */

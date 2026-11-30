@@ -284,7 +284,7 @@ AI calls are limited with the `@convex-dev/rate-limiter` component. The numbers 
 | --- | --- | --- |
 | `ai` | Signed-in user id | 30 per hour, burst of 8 |
 | `anonymousAi` | Hashed IP | 8 per hour, burst of 3 |
-| `freeResume` | Hashed IP | 5 per hour, fixed window |
+| `freeResume` | Hashed IP | 20 per hour, fixed window |
 | `extension` | Extension user id | 15 per hour, burst of 3 |
 | `emailAgent` | Retired email agent | 40 per hour, burst of 8 |
 

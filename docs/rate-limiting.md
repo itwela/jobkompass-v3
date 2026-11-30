@@ -10,7 +10,7 @@ Limits do nothing until that component is deployed. Until then every check fails
 | --- | --- | --- | --- |
 | `ai` | Signed-in user id from the Convex auth token | Token bucket | 30 requests per hour, burst of 8 |
 | `anonymousAi` | Logged-out caller, hashed IP | Token bucket | 8 requests per hour, burst of 3 |
-| `freeResume` | Free resume generator, hashed IP, even if signed in | Fixed window | 5 requests per hour. Over that, the request waits in line for the next window ([Free generator line](#free-generator-line)) |
+| `freeResume` | Free resume generator, hashed IP, even if signed in | Fixed window | 20 requests per hour. Over that, the request waits in line for the next window ([Free generator line](#free-generator-line)) |
 | `extension` | Chrome extension user id | Token bucket | 15 requests per hour, burst of 3 |
 | `emailAgent` | Inbox classify, tailor, and draft | Token bucket | 40 requests per hour, burst of 8 |
 
@@ -40,7 +40,7 @@ When inbox classification is over the limit, that poll stops and does not advanc
 
 ## Free generator line
 
-The `freeResume` bucket stays at 5 per hour per IP hash. What changes is what happens at the sixth request: instead of a 429, it waits for that IP hash's next window and then runs.
+The `freeResume` bucket allows 20 per hour per IP hash. What changes is what happens at the 21st request: instead of a 429, it waits for that IP hash's next window and then runs.
 
 ### Flow
 
@@ -145,7 +145,7 @@ They cover bucket selection, the IP hash, Retry-After seconds, a 429 from the Ne
 
 The line is covered by `convex/freeResumeQueue.test.ts` (joining, the one-per-network cap, reserve and reschedule, claim by the right key, double claim, expiry, sweep, status fields), `lib/rateLimit/freeResumeQueue.test.ts` (the 202 / 429 / 409 answers and the fallback when admit is not deployed), `app/api/free-resume/generate/route.test.ts` (checks run before the line, the model does not run for a queued request), and `lib/freeResumeQueue/client.test.ts` plus `app/jk-components/jk-free/jkFreeQueuePanel.test.tsx` (countdown, wait copy, response reading, status handling, the saved request).
 
-After an approved deploy, make six free resumes from one network inside an hour. The sixth should show "You're in line" with a countdown, keep it across a refresh, and download the PDF when the window opens. A seventh from another browser on that network should show "You already have a resume in line".
+After an approved deploy, make 21 free resumes from one network inside an hour. The 21st should show "You're in line" with a countdown, keep it across a refresh, and download the PDF when the window opens. A 22nd from another browser on that network should show "You already have a resume in line". The 2-per-email limit still applies, so use 11 or more emails.
 
 Before the component is deployed, call any AI route. It should succeed, and the server log should include `Rate limiter unavailable; allowing request`. No 429 is expected in that state.
 
