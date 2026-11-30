@@ -359,6 +359,33 @@ const schema = defineSchema({
     .index("by_input_type", ["inputType"])
     .index("by_email", ["email"]),
 
+  // The free generator's line: one row per over-limit request waiting for its IP's next
+  // window (convex/freeResumeQueue.ts). Only the IP hash, a random ticket, a status and
+  // times. The resume, PDF and email stay in the browser and are never sent here.
+  freeResumeQueue: defineTable({
+    key: v.string(), // "ip:<32 hex>" from lib/rateLimit/anonymousKey.ts, never a raw IP
+    ticket: v.string(), // 32 random hex characters; the browser's handle for this spot
+    status: v.union(
+      v.literal("waiting"),
+      v.literal("ready"),
+      v.literal("claimed"),
+      v.literal("expired"),
+      v.literal("cancelled"),
+    ),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+    // Waiting: when the spot is next tried. Ready and after: when it was reserved.
+    readyAt: v.number(),
+    // Waiting: give up after this. Ready: the claim deadline.
+    expiresAt: v.number(),
+    // Times the spot was gone at readyAt and the try was moved later.
+    attempts: v.optional(v.number()),
+  })
+    .index("by_ticket", ["ticket"])
+    .index("by_key_and_status", ["key", "status"])
+    .index("by_status_and_expires", ["status", "expiresAt"])
+    .index("by_status_and_updated", ["status", "updatedAt"]),
+
   agentApiKeys: defineTable({
     userId: v.string(),
     name: v.string(),

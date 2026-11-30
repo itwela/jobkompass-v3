@@ -1,4 +1,4 @@
-import { HOUR, type RateLimitConfig } from "@convex-dev/rate-limiter";
+import { DAY, HOUR, MINUTE, SECOND, type RateLimitConfig } from "@convex-dev/rate-limiter";
 
 /**
  * One place to change AI rate limits.
@@ -23,6 +23,48 @@ export const RATE_LIMITS = {
 } satisfies Record<string, RateLimitConfig>;
 
 export type BucketName = keyof typeof RATE_LIMITS;
+
+/**
+ * The free generator's line. When `freeResume` is spent, the request waits for
+ * that IP hash's next window instead of failing. See docs/rate-limiting.md.
+ *
+ * Only the IP hash, a random ticket, a status and times are stored. The resume,
+ * the PDF and the email stay in the browser.
+ */
+export const FREE_RESUME_QUEUE = {
+  /** Waiting or ready-but-unclaimed entries one IP hash may hold at once. */
+  maxActivePerKey: 1,
+  /** How long a ready spot is held for the browser to come back and claim it. */
+  claimGraceMs: 10 * MINUTE,
+  /** A waiting entry that still has no spot this long after it joined expires. */
+  maxWaitMs: 2 * HOUR,
+  /** Shortest wait before trying again when another request took the spot. */
+  minRetryMs: 5 * SECOND,
+  /** Claimed, expired and cancelled rows are deleted after this long. */
+  keepFinishedMs: DAY,
+} as const;
+
+export type QueueStatus = "waiting" | "ready" | "claimed" | "expired" | "cancelled";
+
+/** What `freeResumeQueue.admit` decided for one free generator request. */
+export type FreeResumeAdmission =
+  /** Run now. `claimed` when a ready ticket was spent, `failOpen` when the limiter is missing. */
+  | { outcome: "allowed"; claimed?: boolean; failOpen?: boolean }
+  /** Over the limit and now in line (or already in line with this ticket). Times are server time. */
+  | { outcome: "queued"; ticket: string; readyAt: number; expiresAt: number; reattached?: boolean }
+  /** Over the limit and this IP hash already holds a spot. No ticket: it belongs to whoever joined. */
+  | { outcome: "alreadyQueued"; readyAt: number }
+  /** The ticket sent with the request was already used. */
+  | { outcome: "ticketUsed" }
+  /** Over the limit and the line is not offered (the shared `ip:unknown` key). */
+  | { outcome: "limited"; retryAfter: number };
+
+const QUEUE_TICKET = /^[a-f0-9]{32}$/;
+
+/** Tickets are 32 hex characters minted by `freeResumeQueue.admit`. */
+export function isQueueTicket(value: unknown): value is string {
+  return typeof value === "string" && QUEUE_TICKET.test(value);
+}
 
 /** Buckets a Next route may ask for. The mutation picks the real bucket from auth. */
 export type ClientBucket = "ai" | "freeResume";
