@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkNoInventedExperience, type ViolationKind } from "./checker";
+import { checkNoInventedExperience, dashIsDateRange, resumeSectionName, type ViolationKind } from "./checker";
 import {
   careerChangerResume,
   jdBackend,
@@ -395,5 +395,34 @@ describe("real-world resume layouts in text sources", () => {
   it("still flags an employer that is not in the source", () => {
     const invented = { ...resume, experience: [...resume.experience, { company: "Google", title: "Staff Engineer", date: "2019 - 2020", details: [] }] };
     expect(checkNoInventedExperience(text, invented).map((v) => v.kind)).toEqual(expect.arrayContaining(["employer", "date"]));
+  });
+});
+
+describe("section headings from messy PDF text", () => {
+  it("recognizes decorated, letter-spaced, and colon headings", () => {
+    expect(resumeSectionName("Work Experience!!")).toBe("experience");
+    expect(resumeSectionName("EXPERIENCE!!")).toBe("experience");
+    expect(resumeSectionName("Experience:")).toBe("experience");
+    expect(resumeSectionName("E D U C A T I O N")).toBe("education");
+    expect(resumeSectionName("SKILLS & stuff")).toBe("skills");
+  });
+
+  it("does not treat a prose sentence that mentions experience as a heading", () => {
+    expect(resumeSectionName("I have over five years of experience coordinating warehouse operations and vendors.")).toBeNull();
+  });
+});
+
+describe("dash inside a date range", () => {
+  it("is a date range when both sides of the dash are dates", () => {
+    // "Operations Coordinator, Brightfield Supply Co. (Mar 2022 – Present)" split on the en dash.
+    expect(dashIsDateRange("Operations Coordinator, Brightfield Supply Co. (Mar 2022", "Present)")).toBe(true);
+    expect(dashIsDateRange("Store Associate, Maple Street Market (Jun 2019", "Feb 2022)")).toBe(true);
+    expect(dashIsDateRange("2018", "2022")).toBe(true);
+  });
+
+  it("is a title and company separator otherwise", () => {
+    expect(dashIsDateRange("Operations Coordinator", "Brightfield Supply Co.")).toBe(false);
+    expect(dashIsDateRange("B.A. Communications", "Lakeview State University")).toBe(false);
+    expect(dashIsDateRange("Software Engineer 2022", "Brightline Labs")).toBe(false);
   });
 });

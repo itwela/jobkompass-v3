@@ -1,0 +1,64 @@
+{
+  "personalInfo": {
+    "firstName": "Jordan",
+    "lastName": "Avery",
+    "email": "jordan.avery@example.com",
+    "location": "Springfield, ST",
+    "linkedin": null,
+    "github": null,
+    "portfolio": "jordanavery.example",
+    "citizenship": null,
+    "summary": "Seeking a challenging role where I can leverage my synergy and grow!!! Hard worker, team player, detail oriented."
+  },
+  "experience": [
+    {
+      "company": "Brightfield Supply Co.",
+      "title": "Operations Coordinator",
+      "location": null,
+      "date": "Mar 2022 - Present",
+      "details": [
+        "Coordinated weekly vendor deliveries for 14 retail locations",
+        "Built inventory tracking spreadsheet that cut stockouts by 18%",
+        "Trained 6 new hires on POS and receiving"
+      ]
+    },
+    {
+      "company": "Maple Street Market",
+      "title": "Customer Service Lead",
+      "location": null,
+      "date": "Jun 2019 - Feb 2022",
+      "details": [
+        "Handled 80+ customer interactions per day and resolved escalations",
+        "Managed opening shift schedule for 9 employees"
+      ]
+    }
+  ],
+  "education": [
+    {
+      "name": "Lakeview State University",
+      "degree": "B.A. Communications",
+      "field": null,
+      "location": null,
+      "startDate": null,
+      "endDate": "2019",
+      "details": []
+    }
+  ],
+  "projects": null,
+  "skills": {
+    "technical": [
+      "Excel",
+      "Google Sheets",
+      "Inventory Mgmt",
+      "Scheduling",
+      "POS Systems",
+      "Microsoft Word"
+    ],
+    "additional": [
+      "Customer Service",
+      "Spanish (conversational)"
+    ]
+  },
+  "additionalInfo": null,
+  "certifications": []
+}
