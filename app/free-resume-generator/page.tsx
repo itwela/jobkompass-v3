@@ -6,9 +6,27 @@ import { api } from '@/convex/_generated/api';
 import { toast } from '@/lib/toast';
 import { getFreeResumeTemplates, getLockedFreeResumeTemplates } from '@/lib/templates';
 import { trackFirstResumeCreated, trackFreeGeneratorCompleted, trackFreeGeneratorStarted, trackResumeExported } from '@/lib/analytics/client';
-import { rateLimitMessageFromResponse } from '@/lib/rateLimit/message';
+import {
+  clockSkew,
+  isPendingStale,
+  queueAction,
+  readGenerateResponse,
+  toLocalTime,
+  type FreeResumePayload,
+  type GenerateOutcome,
+  type PendingQueue,
+} from '@/lib/freeResumeQueue/client';
+import { clearPending, loadPending, savePending } from '@/lib/freeResumeQueue/pendingStore';
 import JkFreeEmailGate from '@/app/jk-components/jk-free/jkFreeEmailGate';
 import JkFreeGeneratorView, { type FreeStep } from '@/app/jk-components/jk-free/jkFreeGeneratorView';
+import type { FreeQueueView } from '@/app/jk-components/jk-free/jkFreeQueuePanel';
+
+/** The line as this tab sees it. `inLine` also carries the ticket, which the view never gets. */
+type QueueState =
+  | (Extract<FreeQueueView, { phase: 'inLine' }> & { ticket: string; skewMs: number })
+  | Exclude<FreeQueueView, { phase: 'inLine' }>;
+
+const PDF_PREFIX = 'data:application/pdf;base64,';
 
 export default function FreeResumeGeneratorPage() {
   const [step, setStep] = useState<FreeStep>(1);
@@ -30,7 +48,16 @@ export default function FreeResumeGeneratorPage() {
     { id: string; templateName: string; pdfBase64: string }[]
   >([]);
 
+  const [queue, setQueue] = useState<QueueState | null>(null);
+  // The resume waiting in line, as sent. Also saved in IndexedDB so a refresh can resume.
+  const pendingRef = useRef<PendingQueue | null>(null);
+  // The ticket this tab has already sent back to claim, so it is sent once.
+  const claimingRef = useRef<string | null>(null);
+
   const addToEmailList = useMutation(api.emailList.add);
+  const cancelQueueTicket = useMutation(api.freeResumeQueue.cancel);
+  const inLineTicket = queue?.phase === 'inLine' ? queue.ticket : null;
+  const queueStatus = useQuery(api.freeResumeQueue.status, inLineTicket ? { ticket: inLineTicket } : 'skip');
   const [pendingVerifyEmail, setPendingVerifyEmail] = useState<string | null>(null);
   const hasHandledVerify = useRef(false);
 
@@ -43,24 +70,131 @@ export default function FreeResumeGeneratorPage() {
 
   const hasInput = resumeText.trim() || resumePdf;
 
-  const doGenerate = useCallback(async (emailOverride?: string) => {
-    const emailToUse = emailOverride ?? storedEmail;
-    if (!emailToUse || !hasInput || !selectedTemplateId) return;
+  const forgetPending = useCallback(() => {
+    pendingRef.current = null;
+    claimingRef.current = null;
+    void clearPending();
+  }, []);
+
+  /** Sends one free resume request and moves the page to whatever came back. */
+  const runGenerate = useCallback(async (
+    payload: FreeResumePayload,
+    opts: { ticket?: string; claim?: boolean; pdfName?: string | null } = {},
+  ) => {
     setIsGenerating(true);
     setPdfBase64(null);
     setStep(3);
-    const payload: {
-      resumeText?: string;
-      resumePdf?: string;
-      styleInstructions?: string;
-      email: string;
-      templateId: string;
-    } = {
+    if (opts.claim) {
+      // The server spends the ticket as soon as it reads it, before the resume is made.
+      // Forget it now so a refresh mid-run starts clean instead of finding a used ticket.
+      pendingRef.current = null;
+      void clearPending();
+    }
+    let outcome: GenerateOutcome;
+    try {
+      const res = await fetch('/api/free-resume/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...payload, acceptsQueue: true, ...(opts.ticket ? { queueTicket: opts.ticket } : {}) }),
+      });
+      let data: Record<string, unknown> = {};
+      try {
+        data = await res.json();
+      } catch {
+        data = { error: `Server error (${res.status} ${res.statusText})` };
+      }
+      outcome = readGenerateResponse(res, data);
+    } catch (err) {
+      // No answer. A waiting place stays saved for "Try again"; a claim already forgot its ticket.
+      claimingRef.current = null;
+      setQueue(null);
+      setIsGenerating(false);
+      const msg = err instanceof Error ? err.message : String(err);
+      toast.error('Something went wrong. Please try again.', { description: msg, duration: 10000 });
+      console.error(err);
+      return;
+    }
+    setIsGenerating(false);
+
+    if (outcome.kind === 'queued') {
+      const now = Date.now();
+      const skewMs = clockSkew(outcome.readyAt, outcome.waitMs, now);
+      const prev = pendingRef.current;
+      const joinedAt = prev?.ticket === outcome.ticket ? prev.joinedAt : now;
+      const pending: PendingQueue = {
+        v: 1,
+        ticket: outcome.ticket,
+        readyAt: outcome.readyAt,
+        expiresAt: outcome.expiresAt,
+        skewMs,
+        joinedAt,
+        payload,
+        ...(opts.pdfName ? { pdfName: opts.pdfName } : {}),
+        savedAt: now,
+      };
+      pendingRef.current = pending;
+      void savePending(pending);
+      setQueue({ phase: 'inLine', ticket: outcome.ticket, skewMs, joinedAt, deadline: toLocalTime(outcome.readyAt, skewMs) });
+      return;
+    }
+
+    // Any other answer means the server used, ignored or refused the ticket. Either way it is done.
+    forgetPending();
+    if (opts.ticket && outcome.kind !== 'pdf' && outcome.kind !== 'ticketUsed') {
+      // Refused before it could claim (say the email hit its free limit meanwhile): give the
+      // spot back so it doesn't hold this network's one place in line until it expires.
+      cancelQueueTicket({ ticket: opts.ticket }).catch(() => {});
+    }
+    switch (outcome.kind) {
+      case 'pdf': {
+        setQueue(null);
+        setPdfBase64(outcome.pdfBase64);
+        trackFreeGeneratorCompleted(payload.templateId);
+        trackFirstResumeCreated('free_generator', 'free_generator', payload.templateId);
+        const templateName = getFreeResumeTemplates().find((t) => t.id === payload.templateId)?.name ?? payload.templateId;
+        setGeneratedDownloads((prev) => [...prev, { id: crypto.randomUUID(), templateName, pdfBase64: outcome.pdfBase64 }]);
+        toast.success('Resume formatted successfully!');
+        return;
+      }
+      case 'alreadyQueued':
+        setQueue({ phase: 'alreadyInLine', deadline: Date.now() + outcome.waitMs });
+        return;
+      case 'ticketUsed':
+        setQueue({ phase: 'ticketUsed' });
+        return;
+      case 'rateLimited':
+        setQueue(null);
+        toast.error(outcome.message, { duration: 10000 });
+        return;
+      case 'limitReached':
+        setQueue(null);
+        toast.error(outcome.message, { description: outcome.details, duration: 10000 });
+        setShowEmailGate(true);
+        setGateMode('limit');
+        return;
+      case 'emailRejected':
+        setQueue(null);
+        toast.error(outcome.message, { description: outcome.details, duration: 10000 });
+        setEmailVerified(false);
+        setStoredEmail(null);
+        setShowEmailGate(true);
+        return;
+      case 'error':
+        setQueue(null);
+        toast.error(outcome.message, { description: outcome.details, duration: 10000 });
+        return;
+    }
+  }, [forgetPending, cancelQueueTicket]);
+
+  const doGenerate = useCallback(async (emailOverride?: string) => {
+    const emailToUse = emailOverride ?? storedEmail;
+    if (!emailToUse || !hasInput || !selectedTemplateId) return;
+    const payload: FreeResumePayload = {
       email: emailToUse,
       templateId: selectedTemplateId,
     };
     if (resumePdf) {
-      payload.resumePdf = resumePdf.startsWith('data:') ? resumePdf : `data:application/pdf;base64,${resumePdf}`;
+      payload.resumePdf = resumePdf.startsWith('data:') ? resumePdf : `${PDF_PREFIX}${resumePdf}`;
     } else {
       // Resume text stays the only source of facts. Instructions are sent separately.
       payload.resumeText = resumeText.trim();
@@ -68,59 +202,111 @@ export default function FreeResumeGeneratorPage() {
         payload.styleInstructions = promptText.trim();
       }
     }
-    try {
-      const res = await fetch('/api/free-resume/generate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      let data: { error?: string; details?: string; limitReached?: boolean; pdfBase64?: string } = {};
-      try {
-        data = await res.json();
-      } catch {
-        data = { error: `Server error (${res.status} ${res.statusText})` };
-      }
-      if (res.status === 429) {
-        toast.error(rateLimitMessageFromResponse(res), { duration: 10000 });
+    // Already in line here, or in another tab of this browser: send that ticket so the
+    // server reattaches instead of answering "already in line".
+    const ticket = queue?.phase === 'inLine' ? queue.ticket : (await loadPending())?.ticket;
+    const claim = Boolean(ticket) && queue?.phase === 'inLine' && queueStatus?.status === 'ready';
+    if (claim && ticket) claimingRef.current = ticket;
+    await runGenerate(payload, { ticket, claim, pdfName: resumePdf ? resumePdfName : null });
+  }, [storedEmail, resumeText, resumePdf, resumePdfName, promptText, hasInput, selectedTemplateId, queue, queueStatus, runGenerate]);
+
+  // A refresh (or a second tab) picks up a resume that was waiting in line.
+  useEffect(() => {
+    let alive = true;
+    void loadPending().then((pending) => {
+      if (!alive || !pending) return;
+      if (isPendingStale(pending, Date.now())) {
+        void clearPending();
         return;
       }
-      if (!res.ok) {
-        toast.error(data.error || 'Failed to parse resume', {
-          description: data.details || (res.status >= 500 ? `Status: ${res.status} ${res.statusText}` : undefined),
-          duration: 10000,
-        });
-        if (res.status === 403) {
-          if (data.limitReached) {
-            setShowEmailGate(true);
-            setGateMode('limit');
-          } else {
-            setEmailVerified(false);
-            setStoredEmail(null);
-            setShowEmailGate(true);
-          }
+      pendingRef.current = pending;
+      const p = pending.payload;
+      if (p.resumePdf) {
+        setResumePdf(p.resumePdf.startsWith(PDF_PREFIX) ? p.resumePdf.slice(PDF_PREFIX.length) : p.resumePdf);
+        setResumePdfName(pending.pdfName ?? 'resume.pdf');
+        setResumeText('');
+      } else {
+        setResumeText(p.resumeText ?? '');
+        setPromptText(p.styleInstructions ?? '');
+      }
+      setSelectedTemplateId(p.templateId);
+      setStoredEmail(p.email);
+      setEmailVerified(true);
+      setQueue({
+        phase: 'inLine',
+        ticket: pending.ticket,
+        skewMs: pending.skewMs,
+        joinedAt: pending.joinedAt,
+        deadline: toLocalTime(pending.readyAt, pending.skewMs),
+      });
+      setStep(3);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  // Follow the ticket: move the countdown, run when it's our turn, or stop when it's gone.
+  useEffect(() => {
+    if (queue?.phase !== 'inLine') return;
+    const action = queueAction(queueStatus, claimingRef.current === queue.ticket);
+    if (!action) return;
+    const pending = pendingRef.current?.ticket === queue.ticket ? pendingRef.current : null;
+    switch (action.type) {
+      case 'wait': {
+        const deadline = toLocalTime(action.readyAt, queue.skewMs);
+        if (deadline !== queue.deadline) setQueue({ ...queue, deadline });
+        if (pending && (pending.readyAt !== action.readyAt || pending.expiresAt !== action.expiresAt)) {
+          pendingRef.current = { ...pending, readyAt: action.readyAt, expiresAt: action.expiresAt };
+          void savePending(pendingRef.current);
         }
         return;
       }
-      setPdfBase64(data.pdfBase64!);
-      trackFreeGeneratorCompleted(selectedTemplateId);
-      trackFirstResumeCreated('free_generator', 'free_generator', selectedTemplateId);
-      const templateName = getFreeResumeTemplates().find((t) => t.id === selectedTemplateId)?.name ?? selectedTemplateId;
-      setGeneratedDownloads((prev) => [
-        ...prev,
-        { id: crypto.randomUUID(), templateName, pdfBase64: data.pdfBase64! },
-      ]);
-      toast.success('Resume formatted successfully!');
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      toast.error('Something went wrong. Please try again.', {
-        description: msg,
-        duration: 10000,
-      });
-      console.error(err);
-    } finally {
-      setIsGenerating(false);
+      case 'claim':
+        if (!pending) {
+          forgetPending();
+          setQueue({ phase: 'expired' });
+          return;
+        }
+        claimingRef.current = queue.ticket;
+        void runGenerate(pending.payload, { ticket: queue.ticket, claim: true, pdfName: pending.pdfName });
+        return;
+      case 'claiming':
+        return;
+      case 'expired':
+        forgetPending();
+        setQueue({ phase: 'expired' });
+        return;
+      case 'cancelled':
+        forgetPending();
+        setQueue(null);
+        setStep(2);
+        return;
+      case 'usedElsewhere':
+        forgetPending();
+        setQueue({ phase: 'ticketUsed' });
+        return;
     }
-  }, [storedEmail, resumeText, resumePdf, promptText, hasInput, selectedTemplateId]);
+  }, [queue, queueStatus, runGenerate, forgetPending]);
+
+  const handleLeaveQueue = useCallback(() => {
+    const ticket = queue?.phase === 'inLine' ? queue.ticket : null;
+    forgetPending();
+    setQueue(null);
+    setStep(hasInput ? 2 : 1);
+    if (ticket) cancelQueueTicket({ ticket }).catch(() => {});
+  }, [queue, forgetPending, hasInput, cancelQueueTicket]);
+
+  const handleQueueBack = useCallback(() => {
+    setQueue(null);
+    setStep(hasInput ? 2 : 1);
+  }, [hasInput]);
+
+  const handleQueueRetry = useCallback(() => {
+    setQueue(null);
+    if (hasInput && storedEmail) void doGenerate();
+    else setStep(1);
+  }, [hasInput, storedEmail, doGenerate]);
 
   const handleGenerateClick = useCallback(() => {
     if (!hasInput) {
@@ -321,6 +507,10 @@ export default function FreeResumeGeneratorPage() {
         downloads={generatedDownloads}
         storedEmail={emailVerified ? storedEmail : null}
         onNeedInput={() => toast.error('Paste your resume text or upload a PDF first')}
+        queue={queue}
+        onLeaveQueue={handleLeaveQueue}
+        onQueueBack={handleQueueBack}
+        onQueueRetry={handleQueueRetry}
       />
 
       <JkFreeEmailGate
