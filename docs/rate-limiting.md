@@ -24,7 +24,13 @@ The free generator does not share a bucket with chat. The email agent does not s
 
 Signed-in product routes use the Convex auth user id. They do not trust a user id sent in the JSON body.
 
-Logged-out routes and the free generator use `ip:` plus the first 32 hex characters of a SHA-256 of the client address. The address is taken from the first `x-forwarded-for` hop, or `x-real-ip`. The raw address is not stored and not written to logs. If those headers are missing, every such caller shares `ip:unknown`.
+Logged-out routes and the free generator use `ip:` plus the first 32 hex characters of an HMAC-SHA256 of the client address, keyed with the server env var `RATE_LIMIT_IP_SALT`. The address is taken from the first `x-forwarded-for` hop, or `x-real-ip`. The raw address is not stored and not written to logs. If those headers are missing, every such caller shares `ip:unknown`.
+
+The Next server builds the key (`lib/rateLimit/anonymousKey.ts`), so `RATE_LIMIT_IP_SALT` belongs in the Next app's environment (Vercel and `.env.local`), not on the Convex deployment. Convex only checks the `ip:<32 hex>` shape. Use a long random string, for example the output of `openssl rand -hex 32`, and keep it secret: without it, anyone could hash every IPv4 address and match the stored keys back to addresses.
+
+If `RATE_LIMIT_IP_SALT` is missing or empty, the key falls back to a plain SHA-256 of the address and the server logs `RATE_LIMIT_IP_SALT is not set; rate-limit IP keys use an unsalted hash.` once per process. Requests are never refused because of it.
+
+Setting the salt for the first time, or changing it, gives every network a new key. Current windows start fresh, and waiting or ready places in the free generator line belong to the old key: when such a page comes back with its ticket, the ticket is ignored and the request is judged on its own under the new key (see [Flow](#flow)). The old rows expire and are swept as usual. Treat a salt change like a one-time reset of the IP buckets.
 
 The public `rateLimits.consume` mutation checks the key shape. A raw IP, an email, or any other string is treated as `ip:unknown`. Direct calls to that mutation do not call a model. They can still spend the `ip:unknown` bucket after the function is deployed.
 
@@ -141,7 +147,7 @@ Unit tests mock the limiter and do not call Convex:
 npm test
 ```
 
-They cover bucket selection, the IP hash, Retry-After seconds, a 429 from the Next guard, and fail-open when the component throws or the Convex URL is missing. Warnings in those tests must not contain the raw IP or the user key.
+They cover bucket selection, the IP hash (salted, unsalted fallback, the once-only warning), Retry-After seconds, a 429 from the Next guard, and fail-open when the component throws or the Convex URL is missing. Warnings in those tests must not contain the raw IP or the user key.
 
 The line is covered by `convex/freeResumeQueue.test.ts` (joining, the one-per-network cap, reserve and reschedule, claim by the right key, double claim, expiry, sweep, status fields), `lib/rateLimit/freeResumeQueue.test.ts` (the 202 / 429 / 409 answers and the fallback when admit is not deployed), `app/api/free-resume/generate/route.test.ts` (checks run before the line, the model does not run for a queued request), and `lib/freeResumeQueue/client.test.ts` plus `app/jk-components/jk-free/jkFreeQueuePanel.test.tsx` (countdown, wait copy, response reading, status handling, the saved request).
 

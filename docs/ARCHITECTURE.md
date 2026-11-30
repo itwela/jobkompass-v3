@@ -292,7 +292,7 @@ One HTTP request counts once, however many model calls it makes. Over the limit,
 
 If the limiter cannot be reached, the check fails open: the request goes through and the server logs a warning.
 
-Full detail, including which routes are covered and how keys are built, is in [rate-limiting.md](rate-limiting.md).
+IP keys are an HMAC of the address keyed with `RATE_LIMIT_IP_SALT` (a Next server env var). Full detail, including which routes are covered and how keys are built, is in [rate-limiting.md](rate-limiting.md).
 
 ## Models
 

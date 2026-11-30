@@ -18,6 +18,9 @@ LATEX_SERVICE_URL=https://your-latex-service.run.app
 
 # Optional: for OpenRouter HTTP-Referer header
 NEXT_PUBLIC_APP_URL=https://jobkompass.com
+
+# Secret that keys the rate-limit IP hash (a long random string, never committed)
+RATE_LIMIT_IP_SALT=
 ```
 
 ## Convex Setup
@@ -39,7 +42,7 @@ NEXT_PUBLIC_APP_URL=https://jobkompass.com
 
 ## Rate limit and the line
 
-The generator is limited to 20 resumes per hour per network (the `freeResume` bucket, keyed by a hash of the IP). Over that, the request does not fail: the page shows "You're in line" with a countdown and makes the resume by itself when the next window opens. One resume per network can wait at a time. The resume, PDF and email stay in the browser while it waits (IndexedDB, so a refresh keeps the place); Convex only stores the IP hash, a ticket and times. If the tab is closed when the turn comes, the spot expires after 10 minutes and the user starts over.
+The generator is limited to 20 resumes per hour per network (the `freeResume` bucket, keyed by a salted hash of the IP; see `RATE_LIMIT_IP_SALT` in [rate-limiting.md](../rate-limiting.md#keys)). Over that, the request does not fail: the page shows "You're in line" with a countdown and makes the resume by itself when the next window opens. One resume per network can wait at a time. The resume, PDF and email stay in the browser while it waits (IndexedDB, so a refresh keeps the place); Convex only stores the IP hash, a ticket and times. If the tab is closed when the turn comes, the spot expires after 10 minutes and the user starts over.
 
 Details, config and deploy notes: [docs/rate-limiting.md](../rate-limiting.md#free-generator-line). The 2-free-resumes-per-email limit (`convex/freeResumeStats.ts`) is separate and unchanged.
 

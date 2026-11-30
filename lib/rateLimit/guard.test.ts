@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createHmac } from "crypto";
 import { NextRequest } from "next/server";
 
 const { mutation, setAuth, clearAuth, convexAuthNextjsToken } = vi.hoisted(() => ({
@@ -56,6 +57,26 @@ describe("enforceAiRateLimit", () => {
     );
     const key = mutation.mock.calls[0][1].anonymousKey as string;
     expect(key).not.toContain("203.0.113.10");
+  });
+
+  it("sends the salted IP key when RATE_LIMIT_IP_SALT is set", async () => {
+    const saved = process.env.RATE_LIMIT_IP_SALT;
+    process.env.RATE_LIMIT_IP_SALT = "guard-test-salt";
+    try {
+      mutation.mockResolvedValue({ ok: true, retryAfter: 0 });
+      await enforceAiRateLimit(request("203.0.113.10"), "freeResume");
+      const expected = createHmac("sha256", "guard-test-salt")
+        .update("203.0.113.10")
+        .digest("hex")
+        .slice(0, 32);
+      expect(mutation.mock.calls[0][1]).toMatchObject({
+        bucket: "freeResume",
+        anonymousKey: `ip:${expected}`,
+      });
+    } finally {
+      if (saved === undefined) delete process.env.RATE_LIMIT_IP_SALT;
+      else process.env.RATE_LIMIT_IP_SALT = saved;
+    }
   });
 
   it("returns 429 and Retry-After seconds when the bucket is exhausted", async () => {
