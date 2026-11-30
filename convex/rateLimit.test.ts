@@ -19,7 +19,7 @@ describe("rate limit config", () => {
   it("keeps the conservative buckets in one object", () => {
     expect(RATE_LIMITS.freeResume).toMatchObject({
       kind: "fixed window",
-      rate: 5,
+      rate: 20,
       period: HOUR,
     });
     expect(RATE_LIMITS.ai).toMatchObject({ kind: "token bucket", rate: 30, capacity: 8 });

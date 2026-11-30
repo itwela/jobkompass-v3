@@ -1,7 +1,12 @@
 import { cronJobs } from "convex/server";
+import { internal } from "./_generated/api";
 
-// The job-leads email agent was retired on Nov 17 2026, so nothing is scheduled:
-// no Gmail polling, no follow-up checks, no send reconciliation.
+// The job-leads email agent was retired on Nov 17 2026: no Gmail polling, no
+// follow-up checks, no send reconciliation.
 const crons = cronJobs();
+
+// Free generator line: expire spots whose scheduled run was missed and delete
+// finished rows after a day. See convex/freeResumeQueue.ts.
+crons.interval("free resume queue sweep", { hours: 1 }, internal.freeResumeQueue.sweep, {});
 
 export default crons;

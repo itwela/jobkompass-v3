@@ -42,6 +42,7 @@ import type * as emailAgent_send from "../emailAgent/send.js";
 import type * as emailList from "../emailList.js";
 import type * as extensionApiKeys from "../extensionApiKeys.js";
 import type * as extensionSaveJob from "../extensionSaveJob.js";
+import type * as freeResumeQueue from "../freeResumeQueue.js";
 import type * as freeResumeStats from "../freeResumeStats.js";
 import type * as http from "../http.js";
 import type * as inputSanitizer from "../inputSanitizer.js";
@@ -104,6 +105,7 @@ declare const fullApi: ApiFromModules<{
   emailList: typeof emailList;
   extensionApiKeys: typeof extensionApiKeys;
   extensionSaveJob: typeof extensionSaveJob;
+  freeResumeQueue: typeof freeResumeQueue;
   freeResumeStats: typeof freeResumeStats;
   http: typeof http;
   inputSanitizer: typeof inputSanitizer;

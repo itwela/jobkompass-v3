@@ -5,7 +5,6 @@ import Image from "next/image";
 import { useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { Download, Loader2, Lock, X } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { type Template } from "@/lib/templates";
 import JkPublicHeader from "../jkPublicHeader";
@@ -15,6 +14,8 @@ import JkArt from "../jkArt";
 import JkDocPreview from "../jkDocPreview";
 import { JkEyebrow, JkTick } from "../jkBars";
 import { DotCounter } from "../jk-landing/jkLandingFreeGenerator";
+import { CreamButton } from "./jkFreeCreamButton";
+import JkFreeQueuePanel, { type FreeQueueView } from "./jkFreeQueuePanel";
 
 export type FreeStep = 1 | 2 | 3;
 
@@ -54,6 +55,28 @@ export interface FreeGeneratorViewProps {
   storedEmail: string | null;
   /** Called when "Pick a template" is pressed with nothing pasted or uploaded. */
   onNeedInput: () => void;
+  /** Set while the resume waits for the next free slot. Step 3 shows the line instead of an error. */
+  queue?: FreeQueueView | null;
+  onLeaveQueue?: () => void;
+  onQueueBack?: () => void;
+  onQueueRetry?: () => void;
+}
+
+/** Date.now(), updated every second while `on`. Null until mounted so server and client render alike. */
+function useNow(on: boolean): number | null {
+  const [now, setNow] = useState<number | null>(null);
+  useEffect(() => {
+    if (!on) return;
+    const tick = () => setNow(Date.now());
+    const first = setTimeout(tick, 0);
+    const id = setInterval(tick, 1000);
+    return () => {
+      clearTimeout(first);
+      clearInterval(id);
+      setNow(null);
+    };
+  }, [on]);
+  return now;
 }
 
 /** "JobKompass Jake" -> "Jake", the name the frames use. */
@@ -132,11 +155,6 @@ function PdfDrop({ pdfName, onPdfFile, onClearPdf }: Pick<FreeGeneratorViewProps
   );
 }
 
-/** Cream primary action, the frame's 180x46 (desktop) / full-width 50 (phone) pill. */
-function CreamButton({ className, ...props }: React.ComponentProps<typeof Button>) {
-  return <Button size="lg" {...props} className={cn("jk-fx jk-fx-cream h-[50px] w-full rounded-full text-[15.5px] md:h-[46px] md:w-auto md:px-[38px] md:text-[15px]", className)} />;
-}
-
 /** One template choice: its real preview page, name, and a lock for paid ones. */
 function TemplateTile({ t, selected, locked, onClick }: { t: Template; selected?: boolean; locked?: boolean; onClick: () => void }) {
   return (
@@ -179,6 +197,8 @@ export default function JkFreeGeneratorView(p: FreeGeneratorViewProps) {
   const hasInput = Boolean(p.resumeText.trim() || p.pdfName);
   const selected = p.freeTemplates.find((t) => t.id === p.selectedTemplateId) ?? null;
   const [showPrompt, setShowPrompt] = useState(Boolean(p.promptText));
+  const timed = p.queue?.phase === "inLine" || p.queue?.phase === "alreadyInLine";
+  const now = useNow(timed);
 
   return (
     <div className="flex min-h-screen flex-col bg-background">
@@ -270,6 +290,18 @@ export default function JkFreeGeneratorView(p: FreeGeneratorViewProps) {
                         <Loader2 className="size-6 animate-spin" />
                         <p className="text-sm">Making your resume in the {shortName(selected)} template</p>
                       </div>
+                    ) : p.queue ? (
+                      timed && now === null ? null : (
+                        <JkFreeQueuePanel
+                          view={p.queue}
+                          now={now ?? 0}
+                          templateName={shortName(selected)}
+                          canRetry={hasInput}
+                          onLeave={() => p.onLeaveQueue?.()}
+                          onBack={() => p.onQueueBack?.()}
+                          onRetry={() => p.onQueueRetry?.()}
+                        />
+                      )
                     ) : p.pdfBase64 ? (
                       <>
                         <p className="text-[22px] font-medium tracking-[-0.3px] text-foreground md:text-[26px]">Your resume is ready</p>

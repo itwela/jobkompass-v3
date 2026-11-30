@@ -284,7 +284,7 @@ AI calls are limited with the `@convex-dev/rate-limiter` component. The numbers 
 | --- | --- | --- |
 | `ai` | Signed-in user id | 30 per hour, burst of 8 |
 | `anonymousAi` | Hashed IP | 8 per hour, burst of 3 |
-| `freeResume` | Hashed IP | 5 per hour, fixed window |
+| `freeResume` | Hashed IP | 20 per hour, fixed window |
 | `extension` | Extension user id | 15 per hour, burst of 3 |
 | `emailAgent` | Retired email agent | 40 per hour, burst of 8 |
 
@@ -292,7 +292,7 @@ One HTTP request counts once, however many model calls it makes. Over the limit,
 
 If the limiter cannot be reached, the check fails open: the request goes through and the server logs a warning.
 
-Full detail, including which routes are covered and how keys are built, is in [rate-limiting.md](rate-limiting.md).
+IP keys are an HMAC of the address keyed with `RATE_LIMIT_IP_SALT` (a Next server env var). Full detail, including which routes are covered and how keys are built, is in [rate-limiting.md](rate-limiting.md).
 
 ## Models
 

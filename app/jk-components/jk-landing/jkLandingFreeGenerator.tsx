@@ -9,8 +9,8 @@ import { JkTick, jkToneText } from "../jkBars";
 import JkDocPreview from "../jkDocPreview";
 import { LandingContainer, Reveal, useOnScreen } from "./jkLandingShell";
 
-// 5x7 dot-matrix digits, one string per row.
-const DIGITS: Record<string, string[]> = {
+// 5x7 dot-matrix digits, one string per row. Also drawn by the free generator's line countdown.
+export const DOT_DIGITS: Record<string, string[]> = {
   "0": ["01110", "10001", "10011", "10101", "11001", "10001", "01110"],
   "1": ["00100", "01100", "00100", "00100", "00100", "00100", "01110"],
   "2": ["01110", "10001", "00001", "00010", "00100", "01000", "11111"],
@@ -35,7 +35,7 @@ export function DotCounter({ value, compact = false, small = false }: { value: n
     <div role="img" aria-label={`${value} resumes made with the free generator so far`} className={small ? "flex gap-[2px]" : compact ? "flex gap-1" : "flex gap-3"}>
       {chars.map((ch, ci) => (
         <div key={ci} className={small ? "grid grid-cols-5 gap-[2px]" : compact ? "grid grid-cols-5 gap-1" : "grid grid-cols-5 gap-[5px]"}>
-          {(DIGITS[ch] ?? Array(7).fill("00000")).flatMap((row, ri) =>
+          {(DOT_DIGITS[ch] ?? Array(7).fill("00000")).flatMap((row, ri) =>
             row.split("").map((on, di) => (
               <span key={`${ri}-${di}`} style={on === "1" ? ({ "--i": ci * 5 + di } as React.CSSProperties) : undefined} className={`${dot} ${on === "1" ? "jk-dot bg-plan" : "bg-border"}`} />
             )),

@@ -147,6 +147,7 @@ Next.js app:
 | `NEXT_PUBLIC_OPENAI_API_KEY` | The same routes in development. Use a development key only. |
 | `LATEX_SERVICE_URL` | PDF export. If unset in development, the app calls `http://127.0.0.1:8080`. |
 | `RESUME_EXPORT_SECRET` | Lets server code call the resume export route. Must match the value set on the Convex deployment. |
+| `RATE_LIMIT_IP_SALT` | Secret that keys the IP hash for logged-out and free-generator rate limits. Without it the hash is unsalted and the server warns once. Setting or changing it resets the current IP windows. See [docs/rate-limiting.md](docs/rate-limiting.md#keys). |
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | Billing. |
 | `NEXT_PUBLIC_STRIPE_STARTER_PRICE_ID`, `NEXT_PUBLIC_STRIPE_PLUS_PRICE_ID`, `NEXT_PUBLIC_STRIPE_PRO_PRICE_ID`, `NEXT_PUBLIC_STRIPE_PLUS_ANNUAL_PRICE_ID`, `NEXT_PUBLIC_STRIPE_PRO_ANNUAL_PRICE_ID` | Billing. |
 | `NEXT_PUBLIC_APP_URL` | Stripe return URLs and a few server-side links. |
