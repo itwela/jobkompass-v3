@@ -1010,6 +1010,20 @@ input[data-quiet-focus]:focus-visible {
   background: radial-gradient(120% 60% at 0% 0%, color-mix(in srgb, var(--tone) 12%, transparent), transparent 60%), var(--card);
   box-shadow: inset 0 2px 0 var(--tone), 0 20px 50px -34px var(--tone);
 }
+/* Softer glow for pages with many glow cards (the roadmap): "a little much" at full strength. Light mode keeps the rule above. */
+.dark .jk-step-glow.jk-glow-soft {
+  border-color: color-mix(in srgb, var(--tone) 30%, transparent);
+  background: radial-gradient(120% 60% at 0% 0%, color-mix(in srgb, var(--tone) 12%, transparent), transparent 60%), var(--card);
+  box-shadow: inset 0 2px 0 color-mix(in srgb, var(--tone) 70%, transparent), 0 20px 50px -34px color-mix(in srgb, var(--tone) 40%, transparent);
+}
+/* Header dropdowns: the glow card, lifted off the page with a deeper shadow. */
+.jk-menu-panel {
+  border-color: color-mix(in srgb, var(--tone) 30%, var(--border));
+  box-shadow: inset 0 2px 0 var(--tone), 0 28px 70px -28px color-mix(in srgb, var(--tone) 50%, transparent), 0 24px 48px -20px rgb(0 0 0 / 0.55);
+}
+:root:not(.dark) .jk-menu-panel {
+  box-shadow: inset 0 2px 0 var(--tone), 0 24px 60px -30px color-mix(in srgb, var(--tone) 40%, transparent), 0 18px 40px -18px rgb(15 23 42 / 0.18);
+}
 
 
 /* Premium plan card (pricing v2): solid brand blue with a soft blue glow below. */

@@ -11,6 +11,7 @@ import { motion } from 'framer-motion'
 import { mainAssets } from '@/app/lib/constants'
 import JkGetStartedButton from './jkGetStartedButton'
 import JkMobileMenu from './jkMobileMenu'
+import JkNavMenu from './jkNavMenu'
 import { useJobKompassTheme } from '@/providers/jkThemeProvider'
 import { normalizePlanId, PLAN_SPECS } from '@/convex/plans'
 
@@ -63,14 +64,7 @@ export default function JkPublicHeader({
             JobKompass
           </motion.span>
         </Link>
-        {showNav && (
-          <div className={overlay ? "absolute left-1/2 hidden -translate-x-1/2 items-center gap-[33px] text-[15px] font-medium text-hero-ink/90 lg:flex [&>a:hover]:text-hero-ink" : "hidden items-center gap-8 text-sm text-muted-foreground md:flex"}>
-            <Link href="/#product" className="transition-colors hover:text-foreground">Product</Link>
-            <Link href="/pricing" className="transition-colors hover:text-foreground">Pricing</Link>
-            <Link href="/#cli" className="transition-colors hover:text-foreground">CLI</Link>
-            <Link href="/free-resume-generator" className="transition-colors hover:text-foreground">Free resume generator</Link>
-          </div>
-        )}
+        {showNav && <JkNavMenu overlay={overlay} />}
         <motion.div
           initial={{ opacity: 0, x: 20 }}
           animate={{ opacity: 1, x: 0 }}

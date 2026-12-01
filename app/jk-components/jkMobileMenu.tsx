@@ -1,24 +1,75 @@
 'use client'
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { ArrowUpRight } from "lucide-react";
+import { ArrowUpRight, ChevronDown } from "lucide-react";
 import { mainAssets } from "@/app/lib/constants";
 import JkPaintingLoop from "./jkPaintingLoop";
 import JkThemeSwitch from "./jkThemeSwitch";
 import JkGetStartedButton from "./jkGetStartedButton";
 import { HERO_LOOP_FRAGMENT, HERO_LOOP_SECONDS, HERO_LOOP_SPACE } from "./jk-landing/jkHeroLoopShader";
+import { NAV_MENUS, NAV_PRICING, type NavMenu } from "./jkNavData";
+import { JkNavTag } from "./jkNavMenu";
 
 // Anchored on Open (full-screen, oversized links), Tesla (one-line subtitle under each
-// item) and Peacock (the page blurs behind the menu).
-const LINKS: { label: string; note: string; href: string }[] = [
-  { label: "Product", note: "Save, write, track, prep", href: "/#product" },
-  { label: "Pricing", note: "Start free, upgrade when it gets busy", href: "/pricing" },
-  { label: "CLI", note: "Let your AI agent run the search", href: "/#cli" },
-  { label: "Free resume generator", note: "No account needed", href: "/free-resume-generator" },
-];
+// item) and Peacock (the page blurs behind the menu). Product and Resources open in place
+// to list what's inside, the same items as the desktop dropdowns.
+const ROW = "group -mx-3 flex w-full items-center gap-4 rounded-[22px] border border-transparent px-3 py-3.5 text-left transition-[background-color,border-color,transform] duration-300 hover:border-border hover:bg-card/80 active:scale-[0.98]";
+
+function RowText({ label, note }: { label: string; note: string }) {
+  return (
+    <span className="min-w-0 flex-1">
+      <span className="block text-balance text-[32px] font-medium leading-[36px] tracking-[-0.8px] text-foreground">{label}</span>
+      <span className="mt-1 block text-[13px] leading-[18px] text-muted-foreground">{note}</span>
+    </span>
+  );
+}
+
+function MenuGroup({ menu, expanded, onToggle, onClose, reduce }: { menu: NavMenu; expanded: boolean; onToggle: () => void; onClose: () => void; reduce: boolean }) {
+  return (
+    <>
+      <button type="button" onClick={onToggle} aria-expanded={expanded} aria-controls={`jk-mobile-${menu.id}`} className={ROW}>
+        <RowText label={menu.label} note={menu.note} />
+        <ChevronDown className={`size-5 shrink-0 text-subtle-foreground transition-transform duration-300 group-hover:text-foreground ${expanded ? "rotate-180 text-foreground" : ""}`} />
+      </button>
+      <AnimatePresence initial={false}>
+        {expanded && (
+          <motion.div
+            id={`jk-mobile-${menu.id}`}
+            initial={reduce ? { opacity: 0 } : { height: 0, opacity: 0 }}
+            animate={reduce ? { opacity: 1 } : { height: "auto", opacity: 1 }}
+            exit={reduce ? { opacity: 0 } : { height: 0, opacity: 0 }}
+            transition={{ duration: 0.35, ease: EASE }}
+            className="overflow-hidden"
+          >
+            <div className="space-y-4 pb-3 pt-1">
+              {menu.groups.map((g) => (
+                <div key={g.title}>
+                  {menu.groups.length > 1 && <p className="jk-eyebrow mb-1 text-subtle-foreground">{g.title}</p>}
+                  <ul>
+                    {g.items.map((item) => (
+                      <li key={item.label}>
+                        <Link href={item.href} onClick={onClose} className="-mx-3 block rounded-[14px] px-3 py-2 transition-colors hover:bg-card/80">
+                          <span className="flex items-center gap-2 text-[17px] font-medium leading-6 text-foreground">
+                            {item.label}
+                            {item.tag && <JkNavTag tag={item.tag} />}
+                          </span>
+                          <span className="block text-[13px] leading-[18px] text-muted-foreground">{item.note}</span>
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </>
+  );
+}
 
 const EASE = [0.16, 1, 0.3, 1] as const;
 
@@ -26,6 +77,10 @@ const EASE = [0.16, 1, 0.3, 1] as const;
 export default function JkMobileMenu({ open, onClose, isAuthenticated }: { open: boolean; onClose: () => void; isAuthenticated: boolean }) {
   const reduce = useReducedMotion();
   const closeRef = useRef<HTMLButtonElement>(null);
+  const [expanded, setExpanded] = useState<NavMenu["id"] | null>(null);
+
+  // Each time the menu opens it starts collapsed.
+  useEffect(() => { if (!open) setExpanded(null); }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -89,27 +144,34 @@ export default function JkMobileMenu({ open, onClose, isAuthenticated }: { open:
 
           <nav className="relative flex-1 px-5 pt-6 sm:px-6">
             <ul className="space-y-2">
-              {LINKS.map((l, i) => (
+              {NAV_MENUS.map((menu, i) => (
                 <motion.li
-                  key={l.label}
+                  key={menu.id}
                   initial={reduce ? false : { opacity: 0, y: 28 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={reduce ? undefined : { opacity: 0, y: 12, transition: { duration: 0.15 } }}
                   transition={{ duration: 0.55, delay: reduce ? 0 : 0.18 + i * 0.07, ease: EASE }}
                 >
-                  <Link
-                    href={l.href}
-                    onClick={onClose}
-                    className="group -mx-3 flex items-center gap-4 rounded-[22px] border border-transparent px-3 py-3.5 transition-[background-color,border-color,transform] duration-300 hover:border-border hover:bg-card/80 active:scale-[0.98]"
-                  >
-                    <span className="min-w-0 flex-1">
-                      <span className="block text-balance text-[32px] font-medium leading-[36px] tracking-[-0.8px] text-foreground">{l.label}</span>
-                      <span className="mt-1 block text-[13px] leading-[18px] text-muted-foreground">{l.note}</span>
-                    </span>
-                    <ArrowUpRight className="size-5 shrink-0 -translate-x-1 text-subtle-foreground opacity-50 transition-all duration-300 group-hover:translate-x-0 group-hover:-translate-y-0.5 group-hover:text-foreground group-hover:opacity-100" />
-                  </Link>
+                  <MenuGroup
+                    menu={menu}
+                    expanded={expanded === menu.id}
+                    onToggle={() => setExpanded(expanded === menu.id ? null : menu.id)}
+                    onClose={onClose}
+                    reduce={!!reduce}
+                  />
                 </motion.li>
               ))}
+              <motion.li
+                initial={reduce ? false : { opacity: 0, y: 28 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={reduce ? undefined : { opacity: 0, y: 12, transition: { duration: 0.15 } }}
+                transition={{ duration: 0.55, delay: reduce ? 0 : 0.18 + NAV_MENUS.length * 0.07, ease: EASE }}
+              >
+                <Link href={NAV_PRICING.href} onClick={onClose} className={ROW}>
+                  <RowText label={NAV_PRICING.label} note={NAV_PRICING.note} />
+                  <ArrowUpRight className="size-5 shrink-0 -translate-x-1 text-subtle-foreground opacity-50 transition-all duration-300 group-hover:translate-x-0 group-hover:-translate-y-0.5 group-hover:text-foreground group-hover:opacity-100" />
+                </Link>
+              </motion.li>
             </ul>
           </nav>
 

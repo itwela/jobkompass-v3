@@ -25,7 +25,8 @@ const SAMPLE_COUNTS = [
 
 // Each mock is drawn for the reference's 262px-square panel.
 
-function SaveMock() {
+/** Also shown on /roadmap ("Live today"). */
+export function SaveMock() {
   return (
     <div className="flex h-full flex-col px-[18px] pt-[31px]">
       <p className="font-mono text-[9.5px] uppercase tracking-[1.6px] text-subtle-foreground">Add job</p>
@@ -74,7 +75,7 @@ function ResumeMock() {
 
 const MOVES = ["Interested", "Applied", "Interviewing"];
 
-function TrackMock() {
+export function TrackMock() {
   return (
     <div className="h-full px-[18px] pt-[26px]">
       <div className="flex items-center justify-between">
@@ -144,10 +145,10 @@ function PrepMock() {
 }
 
 const STEPS = [
-  { title: "Save the job", body: "Paste a link or use the Chrome extension. The full posting is saved.", mock: <SaveMock /> },
-  { title: "Write the resume", body: "JobKompass reads the posting and writes a resume and cover letter for it.", mock: <ResumeMock /> },
-  { title: "Track the status", body: "Each job carries its status, the resume you sent, and your notes.", mock: <TrackMock /> },
-  { title: "Prep for the interview", body: "A prep deck built from the job: pitch, flashcards, and questions to ask.", mock: <PrepMock /> },
+  { id: "save", title: "Save the job", body: "Paste a link or use the Chrome extension. The full posting is saved.", mock: <SaveMock /> },
+  { id: "write", title: "Write the resume", body: "JobKompass reads the posting and writes a resume and cover letter for it.", mock: <ResumeMock /> },
+  { id: "track", title: "Track the status", body: "Each job carries its status, the resume you sent, and your notes.", mock: <TrackMock /> },
+  { id: "prep", title: "Prep for the interview", body: "A prep deck built from the job: pitch, flashcards, and questions to ask.", mock: <PrepMock /> },
 ];
 
 function StepCard({ step, i }: { step: (typeof STEPS)[number]; i: number }) {
@@ -156,7 +157,7 @@ function StepCard({ step, i }: { step: (typeof STEPS)[number]; i: number }) {
   // Glow runs light to dark across the row: cyan, blue, violet, purple.
   const tone = (4 - i) as 1 | 2 | 3 | 4;
   return (
-    <li ref={ref} style={{ "--tone": `var(--bar-${tone})` } as React.CSSProperties} className="jk-step jk-step-glow flex h-full flex-col rounded-[28px] border bg-card p-[10px] lg:h-[480px]">
+    <li ref={ref} id={s.id} style={{ "--tone": `var(--bar-${tone})` } as React.CSSProperties} className="jk-step jk-step-glow scroll-mt-28 flex h-full flex-col rounded-[28px] border bg-card p-[10px] lg:h-[480px]">
       {/* The panel fills the card width (330 at 390, 262 at 1440) and the 262px mock scales with it. */}
                 <div aria-hidden className="mx-auto aspect-square w-full overflow-hidden rounded-[22px] border border-border bg-background lg:max-w-[262px]">
                   {/* Scale the 262px mock to the panel at every width: four columns get narrower than 262 below ~1200px. */}
