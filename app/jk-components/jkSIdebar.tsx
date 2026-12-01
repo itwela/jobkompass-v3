@@ -85,7 +85,7 @@ export function JkNavRow({ label, count, active, tick, onClick, size = "md" }: {
 export function JkUserChipBody({ size = "md" }: { size?: "md" | "lg" }) {
   const { user } = useAuth()
   const { planId, subscription } = useSubscription()
-  const badge = jkPlanBadge(planId, subscription?.status)
+  const badge = jkPlanBadge(planId, subscription)
   if (!user) return null
   return (
     <span className="flex w-full min-w-0 items-center gap-2.5 text-left">

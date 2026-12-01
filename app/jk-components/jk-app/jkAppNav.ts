@@ -18,6 +18,7 @@ import { useJobKompassChatWindow } from "@/providers/jkChatWindowProvider";
 import { useJobs } from "@/providers/jkJobsProvider";
 import { useJobKompassDocuments } from "@/providers/jkDocumentsProvider";
 import { useResources } from "@/providers/jkResourcesProvider";
+import { normalizePlanId, PLAN_SPECS } from "@/convex/plans";
 
 export type JkModeId =
   | "/my-jobs" | "/documents" | "/interview-prep" | "/performance" | "/resources"
@@ -92,10 +93,14 @@ export function jkInitials(name?: string | null, fallback?: string | null) {
   return (parts.length > 1 ? parts[0][0] + parts[1][0] : parts[0].slice(0, 2)).toUpperCase();
 }
 
-/** Badge text for a paid plan, or null for free. Gold is only ever used for these. */
-export function jkPlanBadge(planId?: string | null, status?: string | null) {
-  if (!planId || planId === "free") return null;
-  if (status === "canceled") return { label: "RENEW", paid: false };
-  const base = planId.replace("-annual", "");
-  return { label: base.toUpperCase(), paid: true };
+/**
+ * Badge for the user chip: the plan name for a paid plan, RENEW once a paid subscription
+ * has ended, null for free. Gold is only ever used for these.
+ * @param planId the plan the person is on now (useSubscription().planId)
+ * @param subscription the raw subscription row
+ */
+export function jkPlanBadge(planId?: string | null, subscription?: { planId?: string | null; status?: string | null } | null) {
+  if (planId && planId !== "free") return { label: PLAN_SPECS[normalizePlanId(planId)].name.toUpperCase(), paid: true };
+  const ended = (subscription?.status || "").toLowerCase() === "canceled" && normalizePlanId(subscription?.planId) !== "free";
+  return ended ? { label: "RENEW", paid: false } : null;
 }

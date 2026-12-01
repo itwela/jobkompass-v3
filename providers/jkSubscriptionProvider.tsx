@@ -4,9 +4,10 @@ import { createContext, useContext, ReactNode, useEffect } from 'react'
 import { useQuery, useMutation } from 'convex/react'
 import { api } from '@/convex/_generated/api'
 import { useConvexAuth } from 'convex/react'
-import { planRank, type PlanRank } from '@/convex/plans'
+import { effectivePlanId, planRank, PLAN_SPECS, RANK_PREMIUM, type PlanRank } from '@/convex/plans'
 
 interface SubscriptionContextType {
+  /** The raw subscription row (Stripe ids, period dates, cancelAtPeriodEnd). */
   subscription: any | null
   isLoading: boolean
   /**
@@ -15,22 +16,15 @@ interface SubscriptionContextType {
    */
   rank: PlanRank
   isFree: boolean
-  isStarter: boolean
-  isPlus: boolean
-  isPro: boolean
-  isPlusAnnual: boolean
-  isProAnnual: boolean
+  isPremium: boolean
+  isLifetime: boolean
   hasActiveSubscription: boolean
   isTrialing: boolean
+  /**
+   * The plan the person is on right now (convex/plans.ts effectivePlanId): "free",
+   * "premium", "premium-quarterly", "lifetime", or an old plan id. null while signed out.
+   */
   planId: string | null
-  // Price IDs for checkout
-  priceIds: {
-    starter: string
-    plus: string
-    pro: string
-    plusAnnual: string
-    proAnnual: string
-  }
 }
 
 const SubscriptionContext = createContext<SubscriptionContextType | null>(null)
@@ -40,8 +34,7 @@ export function SubscriptionProvider({ children }: { children: ReactNode }) {
   const subscription = useQuery(api.subscriptions.getUserSubscription, isAuthenticated ? {} : "skip")
   const ensureConvexUserId = useMutation(api.auth.ensureConvexUserId)
   
-  const planId = subscription?.planId || null
-  const planKey = (planId || '').toLowerCase()
+  const effective = effectivePlanId(subscription)
   const status = (subscription?.status || '').toLowerCase()
   
   // Ensure convex_user_id is set for the user (runs once on mount)
@@ -55,25 +48,14 @@ export function SubscriptionProvider({ children }: { children: ReactNode }) {
     subscription,
     isLoading: subscription === undefined,
     rank: planRank(subscription),
-    isFree: !subscription || planKey === 'free',
-    isStarter: planKey === 'starter' && (status === 'active' || status === 'trialing'),
-    isPlus: (planKey === 'plus' || planKey === 'plus-annual') && (status === 'active' || status === 'trialing'),
-    isPro: (planKey === 'pro' || planKey === 'pro-annual') && (status === 'active' || status === 'trialing'),
-    isPlusAnnual: planKey === 'plus-annual' && (status === 'active' || status === 'trialing'),
-    isProAnnual: planKey === 'pro-annual' && (status === 'active' || status === 'trialing'),
+    isFree: effective === 'free',
+    isPremium: PLAN_SPECS[effective].rank === RANK_PREMIUM,
+    isLifetime: effective === 'lifetime',
     hasActiveSubscription: status === 'active' || status === 'trialing',
     isTrialing: status === 'trialing',
-    planId,
-    priceIds: {
-      starter: process.env.NEXT_PUBLIC_STRIPE_STARTER_PRICE_ID || 'price_starter_default',
-      plus: process.env.NEXT_PUBLIC_STRIPE_PLUS_PRICE_ID || 'price_plus_default',
-      pro: process.env.NEXT_PUBLIC_STRIPE_PRO_PRICE_ID || 'price_pro_default',
-      plusAnnual: process.env.NEXT_PUBLIC_STRIPE_PLUS_ANNUAL_PRICE_ID || 'price_plus_annual_default',
-      proAnnual: process.env.NEXT_PUBLIC_STRIPE_PRO_ANNUAL_PRICE_ID || 'price_pro_annual_default',
-    },
+    planId: subscription ? effective : null,
   }
 
-  
   return (
     <SubscriptionContext.Provider value={value}>
       {children}

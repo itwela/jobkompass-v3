@@ -5,42 +5,15 @@ import { useQuery } from 'convex/react'
 import { api } from '@/convex/_generated/api'
 import { useState } from 'react'
 import { useAuth } from '@/providers/jkAuthProvider'
-import JkUpgradeModal from '@/app/jk-components/jkUpgradeModal'
+import { jobLimitFor, planLimits } from '@/convex/plans'
 
 interface FeatureLimits {
   documentsPerMonth: number
   jobsLimit: number | null // null means unlimited
 }
 
-export const PLAN_LIMITS: Record<string, FeatureLimits> = {
-  free: {
-    documentsPerMonth: 3,
-    jobsLimit: 10,
-  },
-  starter: {
-    documentsPerMonth: 10, // One-time, but we'll track monthly
-    jobsLimit: 100,
-  },
-  plus: {
-    documentsPerMonth: 60,
-    jobsLimit: 100,
-  },
-  'plus-annual': {
-    documentsPerMonth: 60,
-    jobsLimit: 100,
-  },
-  pro: {
-    documentsPerMonth: 180,
-    jobsLimit: null, // Unlimited
-  },
-  'pro-annual': {
-    documentsPerMonth: 180,
-    jobsLimit: null, // Unlimited
-  },
-}
-
 export function useFeatureAccess() {
-  const { planId, isFree, isStarter, isPlus, isPro } = useSubscription()
+  const { planId, subscription } = useSubscription()
   const { isAuthenticated } = useAuth()
   const usage = useQuery(api.usage.getUserUsage, isAuthenticated ? {} : "skip")
   const [upgradeModal, setUpgradeModal] = useState<{
@@ -54,9 +27,13 @@ export function useFeatureAccess() {
     currentLimit: '',
   })
 
-  // Normalize planId (handles "Pro", "PRO", etc. from Stripe)
-  const currentPlan = (planId || 'free').toLowerCase()
-  const limits = PLAN_LIMITS[currentPlan] || PLAN_LIMITS.free
+  // The plan the person is on now, and its limits from convex/plans.ts (the same table the
+  // server enforces). Job limits keep the old "Pro never demotes" rule.
+  const currentPlan = planId || 'free'
+  const limits: FeatureLimits = {
+    documentsPerMonth: planLimits(subscription).documentsPerMonth,
+    jobsLimit: jobLimitFor(subscription).limit,
+  }
 
   // Check if user can generate documents
   const canGenerateDocument = () => {

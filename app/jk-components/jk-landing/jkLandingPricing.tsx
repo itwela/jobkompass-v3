@@ -1,33 +1,20 @@
 'use client'
 
-import Link from "next/link";
-import { Button } from "@/components/ui/button";
-import { useAuth } from "@/providers/jkAuthProvider";
-import { trackCtaClicked } from "@/lib/analytics/client";
 import JkPlanCards from "../jkPlanCards";
+import { PRICING_SUBLINE } from "../jkPlanData";
+import { useJkPlanActions } from "../jkPricing";
 import { LandingContainer, Reveal, SectionHeading } from "./jkLandingShell";
 
+/** Landing pricing (desktop landing / M00), pricing v2: the same cards as /pricing, with real checkout. */
 export default function JkLandingPricing() {
-  const { isAuthenticated } = useAuth();
+  const actions = useJkPlanActions("pricing", { signupCta: true });
   return (
     <section id="pricing" className="scroll-mt-24 lg:border-t lg:border-border lg:py-28" aria-labelledby="pricing-heading">
       <LandingContainer>
-        <SectionHeading id="pricing-heading" title={<>Start free. Pay when <br className="lg:hidden" />the search gets busy.</>} className="mb-3.5 lg:mb-8" />
+        <SectionHeading id="pricing-heading" title={<>Start free. Pay when <br className="lg:hidden" />the search gets busy.</>} className="mb-3.5 lg:mb-4" />
         <Reveal>
-          <JkPlanCards
-            showArt
-            renderAction={(plan, { highlighted }) =>
-              plan.id === "free" ? (
-                <Link href={isAuthenticated ? "/app" : "/auth"} onClick={() => { if (!isAuthenticated) trackCtaClicked({ cta: "signup", surface: "hero" }); }}>
-                  <Button variant="secondary" size="lg" className="jk-fx jk-fx-navy h-[46px] w-full bg-transparent text-[15px] lg:h-11 lg:text-sm"><span className="relative z-[2]">Get started</span></Button>
-                </Link>
-              ) : (
-                <Link href="/pricing">
-                  <Button variant={highlighted ? "plan" : "secondary"} size="lg" className={highlighted ? "jk-fx jk-fx-gold h-[46px] w-full text-[15px] lg:h-11 lg:text-sm" : "jk-fx jk-fx-navy h-[46px] w-full bg-transparent text-[15px] lg:h-11 lg:text-sm"}><span className="relative z-[2]">{plan.isOneTime ? "Start" : "Start free trial"}</span></Button>
-                </Link>
-              )
-            }
-          />
+          <p className="max-w-[350px] text-[15px] leading-[22px] text-muted-foreground sm:max-w-none lg:text-[17px] lg:leading-[26px]">{PRICING_SUBLINE}</p>
+          <JkPlanCards actions={actions} align="start" className="mt-[26px] lg:mt-[33px]" />
         </Reveal>
       </LandingContainer>
     </section>

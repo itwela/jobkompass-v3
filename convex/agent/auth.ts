@@ -3,7 +3,7 @@ import type { GenericActionCtx } from "convex/server";
 import type { DataModel, Id } from "../_generated/dataModel";
 import type { KeyIdentity } from "./keyIdentity";
 import { sha256Hex } from "./keys";
-import { rankLabel, type PlanRank } from "../plans";
+import { requiredPlanLabel, type PlanRank } from "../plans";
 
 export class AgentError extends Error {
   constructor(
@@ -55,7 +55,7 @@ export async function authenticate(
       throw new AgentError(
         402,
         "subscription_required",
-        `The JobKompass CLI requires the ${rankLabel(opts.requireRank)} plan.`,
+        `The JobKompass CLI requires the ${requiredPlanLabel(opts.requireRank)} plan.`,
         "Upgrade at https://www.myjobkompass.com/pricing. Run 'jk auth status' to confirm which account this key belongs to."
       );
     }

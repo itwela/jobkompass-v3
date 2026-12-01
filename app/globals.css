@@ -46,6 +46,11 @@
   --color-plan: var(--plan);
   --color-plan-text: var(--plan-text);
   --color-plan-foreground: var(--plan-foreground);
+  --color-premium: var(--premium);
+  --color-premium-foreground: var(--premium-foreground);
+  --color-premium-cta: var(--premium-cta);
+  --color-premium-cta-foreground: var(--premium-cta-foreground);
+  --color-premium-pill: var(--premium-pill);
   --color-bar-1: var(--bar-1);
   --color-bar-2: var(--bar-2);
   --color-bar-3: var(--bar-3);
@@ -157,6 +162,12 @@ input[data-quiet-focus]:focus-visible {
   --agent-gemini: #8E75B2;
   --plan-text: #A46A08;
   --plan-foreground: #0A1228;
+  /* Premium (pricing v2): the brand-blue plan card, its cream button and navy trial pill. Same in both themes. */
+  --premium: #219BE4;
+  --premium-foreground: #FFFFFF;
+  --premium-cta: #F6F0DF;
+  --premium-cta-foreground: #0A1228;
+  --premium-pill: #0A1228;
   --ok: #0F8A55;
   /* Amber for fills (status bars, progress, dots). Text on white uses --warn-ink. */
   --warn: #F0A818;
@@ -236,6 +247,12 @@ input[data-quiet-focus]:focus-visible {
   --agent-gemini: #8E75B2;
   --plan-text: #F2B45A;
   --plan-foreground: #0A1228;
+  /* Premium (pricing v2): the brand-blue plan card, its cream button and navy trial pill. Same in both themes. */
+  --premium: #219BE4;
+  --premium-foreground: #FFFFFF;
+  --premium-cta: #F6F0DF;
+  --premium-cta-foreground: #0A1228;
+  --premium-pill: #0A1228;
   --ok: #3DDC97;
   --warn: #F5C542;
   --warn-ink: var(--warn);
@@ -994,6 +1011,11 @@ input[data-quiet-focus]:focus-visible {
   box-shadow: inset 0 2px 0 var(--tone), 0 20px 50px -34px var(--tone);
 }
 
+
+/* Premium plan card (pricing v2): solid brand blue with a soft blue glow below. */
+.jk-premium-card { background: var(--premium); color: var(--premium-foreground); box-shadow: 0 20px 50px -34px color-mix(in srgb, var(--premium) 40%, transparent); }
+/* Compare table: the Premium column. */
+.jk-premium-col { background: var(--accent); border: 1.5px solid var(--premium); }
 
 /* Agent logos in the CLI section: muted at rest, their real colour on hover (black/white marks go full ink). */
 .jk-agent { color: var(--muted-foreground); }

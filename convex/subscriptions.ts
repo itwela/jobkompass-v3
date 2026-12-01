@@ -1,6 +1,7 @@
-import { v } from "convex/values";
-import { mutation, query } from "./_generated/server";
+import { ConvexError, v } from "convex/values";
+import { mutation, query, type MutationCtx } from "./_generated/server";
 import { getAuthUserId } from "@convex-dev/auth/server";
+import { lifetimePatch, placeSubscriptionEvent } from "./subscriptionWrites";
 
 // Get user's subscription
 export const getUserSubscription = query({
@@ -36,33 +37,57 @@ export const getUserSubscription = query({
   },
 });
 
-// Create subscription (called from webhook)
-export const createSubscription = mutation({
-  args: {
-    userId: v.string(),
-    name: v.optional(v.string()),
-    stripeSubscriptionId: v.string(),
-    stripeCustomerId: v.string(),
-    planId: v.string(),
-    status: v.string(),
-    currentPeriodStart: v.number(),
-    currentPeriodEnd: v.number(),
-    trialEnd: v.optional(v.number()),
-    cancelAtPeriodEnd: v.boolean(),
-  },
-  handler: async (ctx, args) => {
-    const now = Date.now();
-    return await ctx.db.insert("subscriptions", {
-      ...args,
-      createdAt: now,
-      updatedAt: now,
-    });
-  },
-});
+/**
+ * The Stripe webhook (app/api/stripe/webhook) is the only writer of subscription rows. It
+ * runs on Vercel and calls these mutations over HTTP, so each one checks a server secret:
+ * without it anyone could call them and give themselves a paid plan. The secret is
+ * RESUME_EXPORT_SECRET, which is already set to the same value on Vercel and on Convex.
+ */
+function assertServerSecret(secret: string) {
+  const expected = process.env.RESUME_EXPORT_SECRET;
+  if (!expected || secret !== expected) throw new ConvexError("Not allowed");
+}
 
-// Update subscription from webhook
+/**
+ * The id subscription rows are stored under. userId might be a Convex user id,
+ * convex_user_id, or the old "convexId|tokenIdentifier" format.
+ */
+async function resolveSubscriptionUserId(ctx: MutationCtx, rawUserId: string): Promise<string> {
+  let convexUserId = rawUserId;
+  // Old format: "convexId|tokenIdentifier" - the convexId part comes first.
+  if (rawUserId.includes("|")) convexUserId = rawUserId.split("|")[0];
+
+  const asUserId = ctx.db.normalizeId("users", convexUserId);
+  const user = asUserId ? await ctx.db.get(asUserId) : null;
+  if (user) return (user as any).convex_user_id || user._id;
+
+  const byConvexId = await ctx.db
+    .query("users")
+    .withIndex("by_convex_user_id", (q) => q.eq("convex_user_id", convexUserId))
+    .first();
+  if (byConvexId) return (byConvexId as any).convex_user_id || byConvexId._id;
+
+  console.log(`[Subscription] Could not resolve userId ${rawUserId} to convex_user_id, using as-is`);
+  return convexUserId;
+}
+
+/** The person's row: by the resolved id first, then by the id the webhook was given. */
+async function findUserRow(ctx: MutationCtx, convexUserId: string, rawUserId: string) {
+  const row = await ctx.db
+    .query("subscriptions")
+    .withIndex("by_user", (q) => q.eq("userId", convexUserId))
+    .first();
+  if (row || rawUserId === convexUserId) return row;
+  return await ctx.db
+    .query("subscriptions")
+    .withIndex("by_user", (q) => q.eq("userId", rawUserId))
+    .first();
+}
+
+// Update subscription from webhook (no userId on the event: only updates an existing row)
 export const updateSubscriptionFromWebhook = mutation({
   args: {
+    serverSecret: v.string(),
     stripeSubscriptionId: v.string(),
     status: v.string(),
     planId: v.string(),
@@ -71,7 +96,8 @@ export const updateSubscriptionFromWebhook = mutation({
     trialEnd: v.optional(v.number()),
     cancelAtPeriodEnd: v.boolean(),
   },
-  handler: async (ctx, args) => {
+  handler: async (ctx, { serverSecret, ...args }) => {
+    assertServerSecret(serverSecret);
     const subscription = await ctx.db
       .query("subscriptions")
       .withIndex("by_stripe_subscription", (q) => 
@@ -100,6 +126,7 @@ export const updateSubscriptionFromWebhook = mutation({
 // Update subscription with userId (for webhooks that include it)
 export const updateSubscriptionWithUserId = mutation({
   args: {
+    serverSecret: v.string(),
     userId: v.string(),
     name: v.optional(v.string()),
     stripeSubscriptionId: v.string(),
@@ -111,101 +138,89 @@ export const updateSubscriptionWithUserId = mutation({
     trialEnd: v.optional(v.number()),
     cancelAtPeriodEnd: v.boolean(),
   },
-  handler: async (ctx, args) => {
-    // Try to resolve convex_user_id from the userId passed
-    // userId might be Convex user ID, identity.subject, convex_user_id, or old format like "convexId|tokenIdentifier"
-    let convexUserId = args.userId;
-    
-    // Handle old format: "convexId|tokenIdentifier" - extract the convexId part
-    if (args.userId.includes('|')) {
-      const parts = args.userId.split('|');
-      convexUserId = parts[0]; // Use the first part as potential convex_user_id
-    }
-    
-    // Try to get user by userId as Convex ID
-    try {
-      const user = await ctx.db.get(convexUserId as any);
-      if (user && (user as any).convex_user_id) {
-        convexUserId = (user as any).convex_user_id;
-      } else if (user) {
-        // User exists but no convex_user_id set, use the Convex ID itself
-        convexUserId = user._id;
-      }
-    } catch (e) {
-      // userId is not a valid Convex ID, try to find user by convex_user_id
-      const userByConvexId = await ctx.db
-        .query("users")
-        .withIndex("by_convex_user_id", (q) => q.eq("convex_user_id", convexUserId))
-        .first();
-      
-      if (userByConvexId) {
-        convexUserId = (userByConvexId as any).convex_user_id || userByConvexId._id;
-      } else {
-        // Last resort: try to find by email or other means if userId looks like an email
-        // But for now, we'll use the convexUserId as-is and let the subscription update
-        console.log(`[Subscription] Could not resolve userId ${args.userId} to convex_user_id, using as-is`);
-      }
-    }
-    
+  handler: async (ctx, { serverSecret, ...args }) => {
+    assertServerSecret(serverSecret);
+    const convexUserId = await resolveSubscriptionUserId(ctx, args.userId);
+    const fields = {
+      userId: convexUserId, // Store convex_user_id
+      name: args.name, // Store name for debugging
+      stripeSubscriptionId: args.stripeSubscriptionId,
+      stripeCustomerId: args.stripeCustomerId,
+      status: args.status,
+      planId: args.planId,
+      currentPeriodStart: args.currentPeriodStart,
+      currentPeriodEnd: args.currentPeriodEnd,
+      trialEnd: args.trialEnd,
+      cancelAtPeriodEnd: args.cancelAtPeriodEnd,
+      updatedAt: Date.now(),
+    };
+
     const subscription = await ctx.db
       .query("subscriptions")
       .withIndex("by_stripe_subscription", (q) => 
         q.eq("stripeSubscriptionId", args.stripeSubscriptionId)
       )
       .first();
-    
     if (subscription) {
-      await ctx.db.patch(subscription._id, {
-        userId: convexUserId, // Update to use convex_user_id
-        name: args.name, // Update name if provided
-        status: args.status,
-        planId: args.planId,
-        currentPeriodStart: args.currentPeriodStart,
-        currentPeriodEnd: args.currentPeriodEnd,
-        trialEnd: args.trialEnd,
-        cancelAtPeriodEnd: args.cancelAtPeriodEnd,
-        updatedAt: Date.now(),
-      });
-    } else {
-      // Create new subscription if it doesn't exist
-      const now = Date.now();
-      await ctx.db.insert("subscriptions", {
-        userId: convexUserId, // Store convex_user_id
-        name: args.name, // Store name for debugging
-        stripeSubscriptionId: args.stripeSubscriptionId,
-        stripeCustomerId: args.stripeCustomerId,
-        planId: args.planId,
-        status: args.status,
-        currentPeriodStart: args.currentPeriodStart,
-        currentPeriodEnd: args.currentPeriodEnd,
-        trialEnd: args.trialEnd,
-        cancelAtPeriodEnd: args.cancelAtPeriodEnd,
-        createdAt: now,
-        updatedAt: now,
-      });
+      await ctx.db.patch(subscription._id, fields);
+      return;
     }
+
+    // A subscription this person has no row for yet. Write it onto their existing row
+    // (keeping a Lifetime purchase on it) rather than adding a second row nothing reads.
+    const userRow = await findUserRow(ctx, convexUserId, args.userId);
+    const place = placeSubscriptionEvent(userRow, args.status);
+    if (place === "ignore") {
+      console.log(`[Subscription] Ignored ${args.status} event for an older subscription; the row has a live one`);
+      return;
+    }
+    if (place === "update-user-row" && userRow) {
+      await ctx.db.patch(userRow._id, fields);
+      return;
+    }
+    await ctx.db.insert("subscriptions", { ...fields, createdAt: fields.updatedAt });
   },
 });
 
-// Cancel subscription
-export const cancelSubscription = mutation({
+/**
+ * A paid Lifetime checkout ($99, one payment). Idempotent: Stripe retries webhooks, and
+ * the same payment id is only recorded once.
+ */
+export const grantLifetime = mutation({
   args: {
-    stripeSubscriptionId: v.string(),
+    serverSecret: v.string(),
+    userId: v.string(),
+    name: v.optional(v.string()),
+    stripeCustomerId: v.string(),
+    /** The Stripe payment intent (or checkout session) id of the purchase. */
+    paymentId: v.string(),
   },
-  handler: async (ctx, args) => {
-    const subscription = await ctx.db
-      .query("subscriptions")
-      .withIndex("by_stripe_subscription", (q) => 
-        q.eq("stripeSubscriptionId", args.stripeSubscriptionId)
-      )
-      .first();
-    
-    if (subscription) {
-      await ctx.db.patch(subscription._id, {
-        status: "canceled",
-        updatedAt: Date.now(),
-      });
+  handler: async (ctx, { serverSecret, ...args }) => {
+    assertServerSecret(serverSecret);
+    const convexUserId = await resolveSubscriptionUserId(ctx, args.userId);
+    const now = Date.now();
+    const userRow = await findUserRow(ctx, convexUserId, args.userId);
+    if (userRow) {
+      const patch = lifetimePatch(userRow, { paymentId: args.paymentId, stripeCustomerId: args.stripeCustomerId, now });
+      if (patch) await ctx.db.patch(userRow._id, { ...patch, userId: convexUserId, name: args.name ?? userRow.name });
+      return;
     }
+    await ctx.db.insert("subscriptions", {
+      userId: convexUserId,
+      name: args.name,
+      // The table needs a Stripe id; a Lifetime row has no subscription, so it keeps the payment.
+      stripeSubscriptionId: `lifetime:${args.paymentId}`,
+      stripeCustomerId: args.stripeCustomerId,
+      planId: "lifetime",
+      status: "active",
+      currentPeriodStart: now,
+      currentPeriodEnd: now,
+      cancelAtPeriodEnd: false,
+      lifetimePurchasedAt: now,
+      lifetimePaymentId: args.paymentId,
+      createdAt: now,
+      updatedAt: now,
+    });
   },
 });
 

@@ -15,7 +15,7 @@
 import { createHash } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { api } from "@/convex/_generated/api";
-import { RANK_PRO } from "@/convex/plans";
+import { RANK_LIFETIME } from "@/convex/plans";
 import { enforceAiRateLimit } from "@/lib/rateLimit/guard";
 import { FREE_RESUME_MODEL_IDS } from "@/lib/aiModels";
 import { convexForCaller } from "@/lib/onboarding/server";
@@ -77,7 +77,7 @@ export async function POST(req: NextRequest) {
   if (!convex) return NextResponse.json({ error: "Sign in first." }, { status: 401 });
 
   const rank = await convex.query(api.usage.currentPlanRank, {});
-  if (rank < RANK_PRO) return NextResponse.json({ error: "What JobKompass sees is part of Pro." }, { status: 402 });
+  if (rank < RANK_LIFETIME) return NextResponse.json({ error: "What JobKompass sees is part of Premium and Lifetime." }, { status: 402 });
 
   const jobs = (await convex.query(api.jobs.list, {})) ?? [];
   const facts = insightFacts(jobs);

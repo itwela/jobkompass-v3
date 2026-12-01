@@ -1,24 +1,24 @@
 'use client'
 
 /**
- * D15 / M17 Upgrade. Opened wherever a feature is locked (search, CLI keys, templates, AI
- * document and job limits). The headline names the feature; the left side says what the
- * offered plan adds over the current one; the right side is billing with real prices from
- * jkPricing.tsx and the trial length Stripe applies (3 days monthly, 7 days annual).
+ * D15 / M17 Upgrade, pricing v2. Opened wherever a feature is locked (search, CLI keys,
+ * templates, insights, AI document and job limits). The headline names the feature; the left
+ * side says what Premium adds over the current plan; the right side is billing: Quarterly
+ * ($13/month, billed $39 every 3 months, picked by default) or Monthly ($19.99 with a 3-day
+ * free trial), and "Or pay once for Lifetime, $99" when Lifetime would unlock the feature too.
  */
 import { useEffect, useMemo, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { X, Check } from 'lucide-react'
-import Link from 'next/link'
 import { Button } from '@/components/ui/button'
-import { trackCheckoutStarted, trackUpgradeClicked } from '@/lib/analytics/client'
+import { trackUpgradeClicked } from '@/lib/analytics/client'
 import { useAuth } from '@/providers/jkAuthProvider'
 import { useSubscription } from '@/providers/jkSubscriptionProvider'
-import { PLAN_LIMITS } from '@/hooks/useFeatureAccess'
-import { plans } from './jkPricing'
+import { LIFETIME_PRICE, PREMIUM_MONTHLY, PREMIUM_QUARTERLY } from './jkPlanData'
+import { trialEligibleFor, useJkCheckout } from './jkPricing'
 import JkArt from './jkArt'
 import { cn } from '@/lib/utils'
-import { formatUsd, priceNumber, trialEndLabel, upgradeOffer, type JkPaidTarget } from '@/lib/upgradeOffer'
+import { trialEndLabel, upgradeOffer } from '@/lib/upgradeOffer'
 
 interface JkUpgradeModalProps {
   isOpen: boolean
@@ -26,15 +26,14 @@ interface JkUpgradeModalProps {
   /** The locked feature, e.g. "jk CLI", "Search functionality", "Mar resume template". */
   feature: string
   currentLimit?: string
+  /** The plan to describe as current. Defaults to the signed-in person's plan. */
   currentPlan?: string
-  /** Force the plan offered (a template's minimum plan, say). Otherwise derived from the feature. */
-  requiredPlan?: JkPaidTarget
 }
 
 const mono = "font-mono text-[10.5px] font-medium uppercase tracking-[2px]"
 
-function JkBillingOption({ selected, onSelect, label, price, sub, save }: {
-  selected: boolean; onSelect: () => void; label: string; price: string; sub: string; save?: boolean
+function JkBillingOption({ selected, onSelect, label, sub, price, save }: {
+  selected: boolean; onSelect: () => void; label: string; sub: string; price: string; save?: string
 }) {
   return (
     <button
@@ -43,49 +42,39 @@ function JkBillingOption({ selected, onSelect, label, price, sub, save }: {
       aria-checked={selected}
       onClick={onSelect}
       className={cn(
-        "relative flex min-h-[72px] w-full items-center gap-4 rounded-[20px] border px-5 text-left transition-colors max-sm:min-h-[108px] max-sm:flex-col max-sm:items-start max-sm:gap-0 max-sm:px-4 max-sm:pt-4",
-        selected ? "border-plan bg-accent" : "border-input bg-card hover:bg-accent/60",
+        "relative flex min-h-[116px] w-full flex-col items-start rounded-[18px] border px-4 pb-3.5 pt-[17px] text-left transition-colors",
+        selected ? "border-[1.5px] border-premium bg-accent" : "border-input bg-card hover:bg-accent/60",
       )}
     >
       {save && (
-        <span className="absolute -top-2.5 right-6 flex h-5 items-center rounded-full bg-plan px-3 font-mono text-[9.5px] font-bold tracking-[1px] text-plan-foreground max-sm:left-4 max-sm:right-auto">SAVE 25%</span>
+        <span className="absolute -top-[11px] left-4 flex h-[22px] items-center rounded-full bg-premium px-3 font-mono text-[9.5px] font-bold uppercase tracking-[0.8px] text-premium-foreground">Save {save}</span>
       )}
-      <span aria-hidden className={cn("flex size-[18px] shrink-0 items-center justify-center rounded-full border-[1.5px] max-sm:absolute max-sm:right-4 max-sm:top-4",
-        selected ? "border-plan" : "border-border-strong")}>
-        {selected && <span className="size-2 rounded-full bg-plan" />}
+      <span aria-hidden className={cn("absolute right-[13px] top-[19px] flex size-[18px] items-center justify-center rounded-full border-[1.6px]",
+        selected ? "border-premium" : "border-border-strong")}>
+        {selected && <span className="size-[9px] rounded-full bg-premium" />}
       </span>
-      <span className="min-w-0 flex-1 max-sm:order-first">
-        <span className={cn("block text-[16.5px] font-medium leading-5", selected ? "text-foreground" : "text-muted-foreground")}>{label}</span>
-        <span className="mt-1 block text-[12.5px] leading-4 text-muted-foreground sm:hidden">{sub}</span>
-        {save && <span className="mt-1 hidden text-[12.5px] leading-4 text-muted-foreground sm:block">{sub}</span>}
-      </span>
-      <span className="flex items-baseline gap-3 max-sm:order-first max-sm:mt-1.5">
-        <span className={cn("text-[24px] font-medium tracking-[-0.5px]", selected ? "text-foreground" : "text-muted-foreground")}>{price}</span>
-        <span className="font-mono text-[10.5px] text-subtle-foreground"><span className="sm:hidden">/mo</span><span className="max-sm:hidden">/month</span></span>
+      <span className={cn("block pr-7 text-[17px] font-medium leading-5", selected ? "text-foreground" : "text-muted-foreground")}>{label}</span>
+      <span className="mt-1 block text-[12.5px] leading-4 text-muted-foreground">{sub}</span>
+      <span className="mt-auto flex items-baseline gap-3 pt-3">
+        <span className={cn("text-[30px] font-medium leading-9 tracking-[-0.6px]", selected ? "text-foreground" : "text-muted-foreground")}>{price}</span>
+        <span className="font-mono text-[11px] text-subtle-foreground">/mo</span>
       </span>
     </button>
   )
 }
 
-export default function JkUpgradeModal({ isOpen, onClose, feature, currentPlan, requiredPlan }: JkUpgradeModalProps) {
+export default function JkUpgradeModal({ isOpen, onClose, feature, currentPlan }: JkUpgradeModalProps) {
   const { user } = useAuth()
   const { planId, subscription } = useSubscription()
-  const [annual, setAnnual] = useState(true)
-  const [busy, setBusy] = useState(false)
-  const [err, setErr] = useState<string | null>(null)
+  // The 3-day trial is for a first subscription only (the checkout route enforces it).
+  const trial = trialEligibleFor(subscription)
+  const { start, loading } = useJkCheckout('pricing_modal')
+  const [quarterly, setQuarterly] = useState(true)
 
-  const offer = useMemo(
-    () => upgradeOffer(feature || '', currentPlan ?? planId, PLAN_LIMITS, requiredPlan),
-    [feature, currentPlan, planId, requiredPlan],
-  )
-  const plan = plans.find((p) => p.id === offer.target)
-  const monthly = plan?.pricing?.monthly
-  const yearly = plan?.pricing?.annual
-  const pick = annual ? yearly : monthly
-  const trialDays = pick?.trialDays ?? 0
-  const trialEnd = trialEndLabel(trialDays)
+  const offer = useMemo(() => upgradeOffer(feature || '', currentPlan ?? planId), [feature, currentPlan, planId])
+  const trialEnd = trialEndLabel(PREMIUM_MONTHLY.trialDays)
 
-  useEffect(() => { if (isOpen) { setErr(null); setAnnual(true) } }, [isOpen])
+  useEffect(() => { if (isOpen) setQuarterly(true) }, [isOpen])
   useEffect(() => {
     if (!isOpen) return
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
@@ -93,31 +82,13 @@ export default function JkUpgradeModal({ isOpen, onClose, feature, currentPlan, 
     return () => window.removeEventListener('keydown', onKey)
   }, [isOpen, onClose])
 
-  const startTrial = async () => {
-    if (!plan || !pick) return
+  const go = (checkout: 'premium-monthly' | 'premium-quarterly' | 'lifetime') => {
     if (!user) { window.location.href = '/auth?mode=signup'; return }
-    setBusy(true); setErr(null)
-    trackUpgradeClicked({ surface: 'upgrade_modal', authenticated: true, plan_id: plan.id })
-    try {
-      const res = await fetch('/api/stripe/checkout', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          priceId: pick.priceId,
-          userId: (user as any).convex_user_id || user._id || (user as any).subject,
-          email: user.email,
-          customerId: subscription?.stripeCustomerId,
-        }),
-      })
-      const data = await res.json()
-      if (!data.checkoutUrl) throw new Error('Checkout did not open. Try again.')
-      trackCheckoutStarted({ planId: plan.id, isAnnual: annual, isOneTime: false })
-      window.location.href = data.checkoutUrl
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : 'Checkout did not open. Try again.')
-      setBusy(false)
-    }
+    trackUpgradeClicked({ surface: 'upgrade_modal', authenticated: true, plan_id: checkout === 'lifetime' ? 'lifetime' : checkout === 'premium-quarterly' ? 'premium-quarterly' : 'premium' })
+    void start(checkout)
   }
+  const busy = loading !== null
+  const pick = quarterly ? 'premium-quarterly' : 'premium-monthly'
 
   const enter = (i: number) => ({ "--i": i } as React.CSSProperties)
 
@@ -148,13 +119,14 @@ export default function JkUpgradeModal({ isOpen, onClose, feature, currentPlan, 
 
               {/* Left: the ship, the feature, what the plan adds */}
               <div className="flex flex-col pb-8 md:border-r md:border-border md:px-10 md:pb-12 md:pt-3">
-                <div className="relative -mx-0 h-[250px] w-full max-sm:h-[250px] md:mx-auto md:h-[262px] md:w-[300px]">
+                {/* Square box: a spot painting is always square (aspect-square), so a wider box let it spill onto the text below. */}
+                <div className="relative h-[250px] w-full sm:mx-auto sm:size-[262px]">
                   <JkArt name="ship4" variant="spot" live className="max-sm:hidden" />
                   <div className="absolute inset-0 sm:hidden"><JkArt name="ship4" variant="section" fade="bottom" live /></div>
                 </div>
                 <div className="px-5 md:px-0">
                   <p className={cn(mono, "jk-enter flex items-center gap-3 text-muted-foreground")} style={enter(1)}>
-                    <span aria-hidden className="h-[14px] w-[3px] rounded-full bg-plan" />{offer.target ? "Upgrade required" : "Plan limit"}
+                    <span aria-hidden className="h-[14px] w-[3px] rounded-full bg-premium" />{offer.target ? "Upgrade required" : "Plan limit"}
                   </p>
                   <h2 id="jk-upgrade-title" className="jk-enter mt-3 max-w-[300px] text-[34px] font-medium leading-[40px] tracking-[-0.8px] text-foreground md:max-w-[340px] md:text-[36px] md:leading-[42px]" style={enter(2)}>
                     {offer.headline}
@@ -162,59 +134,51 @@ export default function JkUpgradeModal({ isOpen, onClose, feature, currentPlan, 
                   {offer.target ? (
                     <>
                       <p className="jk-enter mt-2 text-[14.5px] text-muted-foreground" style={enter(3)}>
-                        You are on {offer.currentName}. {plan?.name} adds:
+                        You are on {offer.currentName}. Premium adds:
                       </p>
                       <ul className="jk-enter mt-4 flex flex-col gap-3" style={enter(4)}>
                         {offer.adds.map((a) => (
                           <li key={a} className="flex items-start gap-3 text-[14.5px] leading-5 text-foreground">
-                            <Check className="mt-0.5 size-4 shrink-0 text-plan" strokeWidth={2} />{a}
+                            <Check className="mt-0.5 size-4 shrink-0 text-premium" strokeWidth={2} />{a}
                           </li>
                         ))}
                       </ul>
                     </>
                   ) : (
                     <p className="jk-enter mt-3 text-[14.5px] leading-[22px] text-muted-foreground" style={enter(3)}>
-                      Pro is the top plan. Your monthly AI documents reset at the start of your next billing period.
+                      Premium is the top plan. Your monthly AI documents reset at the start of each month.
                     </p>
                   )}
                 </div>
               </div>
 
               {/* Right: billing */}
-              {offer.target && plan && monthly && yearly ? (
-                <div className="flex flex-col px-5 pb-8 md:px-11 md:pb-9 md:pt-12">
-                  <div className="jk-enter mb-4 flex items-center justify-between max-md:hidden" style={enter(2)}>
-                    <p className="flex items-center gap-3 text-[17px] font-medium text-foreground">
-                      <span aria-hidden className="h-[14px] w-[3px] rounded-full bg-plan" />{plan.name}
-                    </p>
-                    <span className={cn(mono, "mr-12 text-[10px] text-muted-foreground")}>Billing</span>
-                  </div>
-                  <div role="radiogroup" aria-label="Billing" className="jk-enter grid grid-cols-2 gap-3 md:grid-cols-1" style={enter(3)}>
-                    <JkBillingOption selected={annual} onSelect={() => setAnnual(true)} save label="Annual"
-                      price={formatUsd(priceNumber(yearly.price) / 12)} sub={`${yearly.price} billed once a year`} />
-                    <JkBillingOption selected={!annual} onSelect={() => setAnnual(false)} label="Monthly"
-                      price={monthly.price} sub="Billed monthly" />
+              {offer.target ? (
+                <div className="flex flex-col px-5 pb-8 md:justify-center md:px-10 md:pb-10 md:pt-12">
+                  <div role="radiogroup" aria-label="Billing" className="jk-enter mt-2 grid grid-cols-2 gap-3 md:mt-0" style={enter(3)}>
+                    <JkBillingOption selected={quarterly} onSelect={() => setQuarterly(true)} label="Quarterly" save={PREMIUM_QUARTERLY.save}
+                      sub={`${PREMIUM_QUARTERLY.price} every 3 months`} price={PREMIUM_QUARTERLY.perMonth} />
+                    <JkBillingOption selected={!quarterly} onSelect={() => setQuarterly(false)} label="Monthly"
+                      sub={trial ? `${PREMIUM_MONTHLY.trialDays}-day free trial` : "Billed monthly"} price={PREMIUM_MONTHLY.price} />
                   </div>
 
-                  <dl className="jk-enter mt-7 hidden border-y border-input py-4 text-[14px] md:block" style={enter(4)}>
-                    <div className="flex items-center justify-between py-1.5"><dt className="text-muted-foreground">Due today</dt><dd className="font-mono text-[14px] text-foreground">$0.00</dd></div>
-                    <div className="flex items-center justify-between py-1.5"><dt className="text-muted-foreground">After the {trialDays}-day free trial, on {trialEnd}</dt><dd className="font-mono text-[14px] text-foreground">{pick!.price}</dd></div>
-                  </dl>
-
-                  <Button variant="plan" disabled={busy} onClick={startTrial} className="jk-enter mt-5 h-14 w-full text-[16.5px] md:mt-8" style={enter(5)}>
-                    {busy ? "Opening checkout…" : `Start ${trialDays}-day free trial`}
+                  <Button disabled={busy} onClick={() => go(pick)}
+                    className="jk-enter mt-[18px] h-[54px] w-full bg-premium text-[17px] font-semibold text-premium-foreground hover:bg-premium/90 md:mt-[30px]" style={enter(4)}>
+                    {loading === pick ? "Opening checkout…" : quarterly ? "Continue with Quarterly" : trial ? `Start ${PREMIUM_MONTHLY.trialDays}-day free trial` : "Continue with Monthly"}
                   </Button>
-                  {err && <p role="alert" className="mt-3 text-center text-[13px] text-destructive">{err}</p>}
-                  <p className="jk-enter mt-4 text-center text-[13px] leading-5 text-muted-foreground md:hidden" style={enter(6)}>
-                    $0.00 today. Then {pick!.price} {annual ? "a year" : "a month"} from {trialEnd}.<br /><span className="text-subtle-foreground">Cancel anytime in Settings.</span>
+                  <p className="jk-enter mt-[14px] text-center text-[13px] leading-5 text-muted-foreground md:mt-4" style={enter(5)}>
+                    {quarterly
+                      ? `${PREMIUM_QUARTERLY.price} today, then every 3 months. Cancel anytime.`
+                      : trial
+                        ? `$0 today, then ${PREMIUM_MONTHLY.price} a month from ${trialEnd}. Cancel anytime.`
+                        : `${PREMIUM_MONTHLY.price} today, then every month. Cancel anytime.`}
                   </p>
-                  <p className="jk-enter mt-6 hidden text-center text-[13px] text-muted-foreground md:block" style={enter(6)}>
-                    Cancel anytime in Settings. Unlimited edits on every plan.
-                  </p>
-                  <Link href="/pricing" onClick={onClose}
-                    className="jk-enter mx-auto mt-6 border-b border-foreground/60 pb-0.5 text-[14px] font-medium text-foreground md:mt-auto md:pt-10" style={enter(7)}>
-                    Compare all plans
-                  </Link>
+                  {offer.lifetime && (
+                    <button type="button" disabled={busy} onClick={() => go('lifetime')}
+                      className="jk-enter mx-auto mt-0.5 text-[13px] font-semibold leading-5 text-premium hover:underline disabled:opacity-60" style={enter(6)}>
+                      {loading === 'lifetime' ? "Opening checkout…" : `Or pay once for Lifetime, ${LIFETIME_PRICE}`}
+                    </button>
+                  )}
                 </div>
               ) : (
                 <div className="flex flex-col justify-center gap-4 px-5 pb-10 md:px-11">

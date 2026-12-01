@@ -1,242 +1,138 @@
 'use client'
 
 import { useState } from 'react'
-import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useAuth } from '@/providers/jkAuthProvider'
 import { useSubscription } from '@/providers/jkSubscriptionProvider'
 import JkPricingView from './jk-pricing/jkPricingView'
-import { trackCheckoutStarted, trackPlanUpgrade } from '@/lib/analytics/client'
+import { trackCheckoutStarted, trackCtaClicked, trackPlanUpgrade } from '@/lib/analytics/client'
+import { toast } from '@/lib/toast'
+import { hasLifetime, hasLiveSubscription, normalizePlanId } from '@/convex/plans'
+import type { CheckoutPlan } from '@/lib/billing/catalog'
+import type { PlanAction } from './jkPlanData'
 
+export { PLANS } from './jkPlanData'
+export type { Plan, PlanAction } from './jkPlanData'
 
-export interface PlanPricing {
-  monthly: {
-    price: string
-    priceId: string
-    trialDays: number
-  }
-  annual: {
-    price: string
-    priceId: string
-    trialDays: number
-  }
+/** What a row of plan buttons needs: label, disabled, which one is loading, and the click. */
+export interface JkPlanActions {
+  label: (action: PlanAction, fallback: string) => string
+  disabled: (action: PlanAction) => boolean
+  loading: PlanAction | null
+  onSelect: (action: PlanAction) => void
+  /** Whether Premium monthly comes with the free trial for this person (first subscription only). */
+  trialEligible: boolean
 }
 
-export interface Plan {
-  id: string
-  name: string
-  description: string
-  features: string[]
-  popular?: boolean
-  pricing?: PlanPricing // For paid plans
-  isOneTime?: boolean // For starter plan
-  oneTimePrice?: string
-  oneTimePriceId?: string
+/** Shown when someone on a running subscription picks Lifetime (the server says the same). */
+export const CANCEL_FIRST_MESSAGE = 'Your Premium plan is still running. Cancel it in Settings under Manage billing, then buy Lifetime.'
+
+/**
+ * The 3-day trial is for someone's first subscription only (the checkout route enforces it
+ * against Stripe). A row that ever held a subscription means no trial; a Lifetime-only row
+ * ("lifetime:" id) never did.
+ */
+export function trialEligibleFor(subscription: { stripeSubscriptionId?: string | null } | null | undefined): boolean {
+  const id = subscription?.stripeSubscriptionId
+  return !id || id.startsWith('lifetime:')
 }
 
-export const plans: Plan[] = [
-  {
-    id: 'starter',
-    name: '7-Day Starter',
-    description: 'A week of full access, no commitment',
-    features: [
-      'Full access for 7 days',
-      '10 AI documents',
-      'Track up to 100 jobs',
-      'Jake and Joseph templates',
-    ],
-    isOneTime: true,
-    oneTimePrice: '$2.99',
-    oneTimePriceId: process.env.NEXT_PUBLIC_STRIPE_STARTER_PRICE_ID || 'price_starter_default',
-  },
-  {
-    id: 'plus',
-    name: 'Plus',
-    description: 'For active job seekers',
-    features: [
-      '60 AI documents per month',
-      'Track up to 100 jobs',
-      'Jake and Joseph templates',
-      'Chrome extension',
-    ],
-    pricing: {
-      monthly: {
-        price: '$9.99',
-        priceId: process.env.NEXT_PUBLIC_STRIPE_PLUS_PRICE_ID || 'price_plus_default',
-        trialDays: 3,
-      },
-      annual: {
-        price: '$89.99',
-        priceId: process.env.NEXT_PUBLIC_STRIPE_PLUS_ANNUAL_PRICE_ID || 'price_plus_annual_default',
-        trialDays: 7,
-      },
-    },
-  },
-  {
-    id: 'pro',
-    name: 'Pro',
-    description: 'For managing many applications',
-    features: [
-      'Everything in Plus',
-      '180 AI documents per month',
-      'Unlimited jobs',
-      'Mar template',
-      'jk CLI and agent access',
-      'Priority support',
-    ],
-    popular: true,
-    pricing: {
-      monthly: {
-        price: '$19.99',
-        priceId: process.env.NEXT_PUBLIC_STRIPE_PRO_PRICE_ID || 'price_pro_default',
-        trialDays: 3,
-      },
-      annual: {
-        price: '$179.99',
-        priceId: process.env.NEXT_PUBLIC_STRIPE_PRO_ANNUAL_PRICE_ID || 'price_pro_annual_default',
-        trialDays: 7,
-      },
-    },
-  },
-]
-
-export default function JkPricing() {
+/**
+ * Opens Stripe Checkout for a plan (or the billing portal, when the server says the person
+ * already has a live subscription to switch). Signed-out people go to sign-up first.
+ */
+export function useJkCheckout(surface: 'pricing' | 'pricing_modal') {
   const router = useRouter()
   const { user, isAuthenticated } = useAuth()
-  const { subscription, isLoading, planId } = useSubscription()
-  const [loadingPlan, setLoadingPlan] = useState<string | null>(null)
-  const [isAnnual, setIsAnnual] = useState(false)
-  const [selectedPlanId, setSelectedPlanId] = useState<string | null>(null)
+  const { subscription } = useSubscription()
+  const [loading, setLoading] = useState<CheckoutPlan | null>(null)
 
-  const handleSubscribe = async (plan: Plan) => {
+  const start = async (checkout: CheckoutPlan): Promise<boolean> => {
     if (!isAuthenticated || !user) {
-      trackPlanUpgrade({
-        surface: 'pricing',
-        planId: plan.id,
-        isAnnual,
-        isOneTime: Boolean(plan.isOneTime),
-        authenticated: false,
-      })
+      trackPlanUpgrade({ surface, checkout, authenticated: false })
       router.push('/auth?mode=signup')
-      return
+      return false
     }
-
-    setLoadingPlan(plan.id)
-
-    let priceId: string
-
-    if (plan.isOneTime && plan.oneTimePriceId) {
-      priceId = plan.oneTimePriceId
-    } else if (plan.pricing) {
-      const selectedPricing = isAnnual ? plan.pricing.annual : plan.pricing.monthly
-      priceId = selectedPricing.priceId
-    } else {
-      setLoadingPlan(null)
-      return
+    if (checkout === 'lifetime' && hasLiveSubscription(subscription)) {
+      toast.error('Cancel Premium first', { description: CANCEL_FIRST_MESSAGE, duration: 6000 })
+      return false
     }
-
-    trackPlanUpgrade({
-      surface: 'pricing',
-      planId: plan.id,
-      isAnnual,
-      isOneTime: Boolean(plan.isOneTime),
-      authenticated: true,
-    })
-
+    setLoading(checkout)
+    trackPlanUpgrade({ surface, checkout, authenticated: true })
     try {
-      // Create Stripe checkout session
       const res = await fetch('/api/stripe/checkout', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          priceId,
-          userId: (user as any).convex_user_id || user._id || user.subject,
-          email: user.email,
-          customerId: subscription?.stripeCustomerId,
-        }),
+        // Only the plan: the server reads who you are, your email and Stripe customer from your session.
+        body: JSON.stringify({ plan: checkout }),
       })
-
       const data = await res.json()
-
-      if (data.checkoutUrl) {
-        trackCheckoutStarted({
-          planId: plan.id,
-          isAnnual,
-          isOneTime: Boolean(plan.isOneTime),
-        })
-        window.location.href = data.checkoutUrl
-      } else {
-        console.error('No checkout URL returned')
-        alert('Failed to create checkout session. Please try again.')
-        setLoadingPlan(null)
+      if (data.portalUrl) {
+        // Already subscribed: switching between monthly and quarterly happens in billing.
+        window.location.href = data.portalUrl
+        return true
       }
-    } catch (error) {
-      console.error('Checkout error:', error)
-      alert('Something went wrong. Please try again.')
-      setLoadingPlan(null)
+      if (res.status === 409 && data.error) {
+        // Would double-charge (Lifetime on top of a running plan, or Lifetime twice).
+        toast.error(data.error, { duration: 6000 })
+        setLoading(null)
+        return false
+      }
+      if (!data.checkoutUrl) throw new Error(data.error || 'Checkout did not open. Try again.')
+      trackCheckoutStarted({ checkout })
+      window.location.href = data.checkoutUrl
+      return true
+    } catch (e) {
+      toast.error('Checkout did not open', { description: e instanceof Error ? e.message : 'Try again in a moment.', duration: 4000 })
+      setLoading(null)
+      return false
     }
   }
 
-  const getButtonText = (plan: Plan) => {
-    // Check if this is the current plan and subscription is canceled
-    if (isCurrentPlan(plan) && subscription?.status === 'canceled') {
-      return 'Renew Today'
-    }
-    if (isCurrentPlan(plan)) return 'Current Plan'
-    if (plan.isOneTime) return 'Start'
-    if (!plan.pricing) return 'Subscribe'
-    
-    const selectedPricing = isAnnual ? plan.pricing.annual : plan.pricing.monthly
-    return `Start ${selectedPricing.trialDays}-Day Free Trial`
-  }
+  return { start, loading }
+}
 
-  const isCurrentPlan = (plan: Plan) => {
-    if (plan.id === 'starter') {
-      return planId === 'starter'
-    }
-    // Check if current plan matches the exact billing period (monthly vs annual)
-    if (plan.id === 'plus') {
-      // If viewing annual, only match if planId is plus-annual
-      // If viewing monthly, only match if planId is plus
-      return isAnnual ? planId === 'plus-annual' : planId === 'plus'
-    }
-    if (plan.id === 'pro') {
-      // If viewing annual, only match if planId is pro-annual
-      // If viewing monthly, only match if planId is pro
-      return isAnnual ? planId === 'pro-annual' : planId === 'pro'
-    }
-    return plan.id === planId
-  }
+/**
+ * Labels and states for the plan cards (pricing page and landing), from the person's plan.
+ * `signupCta` also records the Free button as a sign-up CTA click (the landing does).
+ */
+export function useJkPlanActions(surface: 'pricing' | 'pricing_modal', opts: { signupCta?: boolean } = {}): JkPlanActions {
+  const router = useRouter()
+  const { isAuthenticated } = useAuth()
+  const { planId, subscription } = useSubscription()
+  const { start, loading } = useJkCheckout(surface)
+  const current = normalizePlanId(planId)
+  const ownsLifetime = hasLifetime(subscription)
+  const trialEligible = trialEligibleFor(subscription)
 
-  const getSavings = (plan: Plan) => {
-    if (!plan.pricing) return null
-    const monthlyTotal = parseFloat(plan.pricing.monthly.price.replace('$', '')) * 12
-    const annualPrice = parseFloat(plan.pricing.annual.price.replace('$', ''))
-    const savings = monthlyTotal - annualPrice
-    return savings > 0 ? savings : null
-  }
+  const isCurrent = (action: PlanAction) =>
+    (action === 'premium-monthly' && (current === 'premium' || current === 'pro')) ||
+    (action === 'premium-quarterly' && current === 'premium-quarterly') ||
+    (action === 'lifetime' && ownsLifetime)
 
-  // Sentence-case labels to match the design ("Start 3-day free trial", "Current plan").
-  const actionLabel = (plan: Plan) => {
-    if (plan.id === 'free') return isAuthenticated ? 'Go to the app' : 'Get started'
-    const t = getButtonText(plan)
-    return t === 'Current Plan' ? 'Current plan' : t.replace(/^Start (\d+)-Day Free Trial$/, 'Start $1-day free trial')
+  return {
+    loading,
+    trialEligible,
+    label: (action, fallback) => {
+      if (action === 'free') return isAuthenticated ? 'Go to the app' : fallback
+      if (loading === action) return 'Opening checkout…'
+      if (isCurrent(action)) return action === 'lifetime' ? 'You own Lifetime' : action === 'premium-quarterly' ? 'Current' : 'Current plan'
+      if (action === 'premium-monthly' && !trialEligible) return 'Start Premium'
+      return fallback
+    },
+    disabled: (action) => action !== 'free' && (loading !== null || isCurrent(action)),
+    onSelect: (action) => {
+      if (action === 'free') {
+        if (!isAuthenticated && opts.signupCta) trackCtaClicked({ cta: 'signup', surface: 'hero' })
+        router.push(isAuthenticated ? '/app' : '/auth?mode=signup')
+        return
+      }
+      void start(action)
+    },
   }
-  const actionDisabled = (plan: Plan) =>
-    plan.id !== 'free' && (loadingPlan === plan.id || (isCurrentPlan(plan) && subscription?.status !== 'canceled'))
-  const onSelect = (plan: Plan) => {
-    if (plan.id === 'free') { router.push(isAuthenticated ? '/app' : '/auth?mode=signup'); return }
-    void handleSubscribe(plan)
-  }
+}
 
-  return (
-    <JkPricingView
-      isAnnual={isAnnual}
-      onAnnualChange={setIsAnnual}
-      actionLabel={actionLabel}
-      actionDisabled={actionDisabled}
-      loadingPlanId={loadingPlan}
-      onSelect={onSelect}
-    />
-  )
+export default function JkPricing() {
+  const actions = useJkPlanActions('pricing')
+  return <JkPricingView actions={actions} />
 }

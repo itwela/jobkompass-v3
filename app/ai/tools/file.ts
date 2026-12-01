@@ -16,7 +16,7 @@ import { ConvexHttpClient } from "convex/browser";
 import { api } from "@/convex/_generated/api";
 import { generateResumeLatex } from "@/lib/resume/generators";
 import { canUseResumeTemplate, resumeTemplateMinRank } from "@/lib/templates";
-import { rankLabel, type PlanRank } from "@/convex/plans";
+import { effectivePlanId, jobLimitFor, planLimits, requiredPlanLabel, type PlanRank } from "@/convex/plans";
 import { applyFactGuard, type FactGuard } from "@/lib/resume/noInventedFacts";
 import { describeResumeChanges } from "@/lib/onboarding/resumeChanges";
 import { mustHavesForJob, scoreMustHaves, countPdfPages, type MustHaves } from "@/lib/chat/mustHaves";
@@ -193,7 +193,7 @@ const jakeCoverLetterTemplatePath = path.join(process.cwd(), 'templates/coverlet
         templateDowngraded = {
           requested: templateId,
           used: 'jake',
-          requiredPlan: rankLabel(resumeTemplateMinRank(templateId)),
+          requiredPlan: requiredPlanLabel(resumeTemplateMinRank(templateId)),
         };
         console.log(`[${toolExecutionId}] [RESUME_TOOL] Template over tier, falling back to jake`, templateDowngraded);
         templateId = 'jake';
@@ -1182,21 +1182,11 @@ const createGetUserUsageTool = (convexClient: ConvexHttpClient) =>
 
         // Get subscription to determine limits
         const subscription = await convexClient.query(api.subscriptions.getUserSubscription);
-        const rawPlanId = (subscription?.planId || "free").toLowerCase();
-
-        const PLAN_LIMITS: Record<string, { documentsPerMonth: number; jobsLimit: number | null }> = {
-          free: { documentsPerMonth: 3, jobsLimit: 10 },
-          starter: { documentsPerMonth: 10, jobsLimit: 100 },
-          plus: { documentsPerMonth: 60, jobsLimit: 100 },
-          "plus-annual": { documentsPerMonth: 60, jobsLimit: 100 },
-          pro: { documentsPerMonth: 180, jobsLimit: null },
-          "pro-annual": { documentsPerMonth: 180, jobsLimit: null },
+        // Limits from convex/plans.ts. Job limits keep the old "Pro never demotes" rule.
+        const limits = {
+          documentsPerMonth: planLimits(subscription).documentsPerMonth,
+          jobsLimit: jobLimitFor(subscription).limit,
         };
-
-        // Pro plans: always unlimited jobs (case-insensitive)
-        const limits = (rawPlanId === "pro" || rawPlanId === "pro-annual")
-          ? PLAN_LIMITS.pro
-          : (PLAN_LIMITS[rawPlanId] || PLAN_LIMITS.free);
 
         return {
           success: true,
@@ -1207,7 +1197,7 @@ const createGetUserUsageTool = (convexClient: ConvexHttpClient) =>
             jobsCount: usage.jobsCount || 0,
             jobsLimit: limits.jobsLimit,
             jobsRemaining: limits.jobsLimit === null ? null : Math.max(0, limits.jobsLimit - (usage.jobsCount || 0)),
-            planId: rawPlanId,
+            planId: effectivePlanId(subscription),
           },
           message: `Current usage: ${usage.documentsGeneratedThisMonth || 0}/${limits.documentsPerMonth} documents this month, ${usage.jobsCount || 0}${limits.jobsLimit === null ? '' : `/${limits.jobsLimit}`} jobs tracked.`,
         };

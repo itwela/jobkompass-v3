@@ -20,6 +20,8 @@ jobs:
       NEXT_PUBLIC_STRIPE_PRO_PRICE_ID: price_test_pro
       NEXT_PUBLIC_STRIPE_PLUS_ANNUAL_PRICE_ID: price_test_plus_annual
       NEXT_PUBLIC_STRIPE_PRO_ANNUAL_PRICE_ID: price_test_pro_annual
+      NEXT_PUBLIC_STRIPE_PREMIUM_QUARTERLY_PRICE_ID: price_test_premium_quarterly
+      NEXT_PUBLIC_STRIPE_LIFETIME_PRICE_ID: price_test_lifetime
     steps:
       - uses: actions/checkout@v4
 

@@ -52,6 +52,10 @@ const BLOCKED_EXACT_KEYS = new Set([
 const BLOCKED_KEY_RE = /(email|password|passwd|secret|cookie|authorization|bearer|firstname|lastname|fullname|username|personalinfo)/;
 
 const PLAN_IDS = new Set([
+  "premium",
+  "premium-quarterly",
+  "lifetime",
+  // No longer sold; kept so old events still validate.
   "starter",
   "plus",
   "plus-annual",
@@ -59,7 +63,7 @@ const PLAN_IDS = new Set([
   "pro-annual",
 ]);
 
-const INTERVALS = new Set(["month", "year", "one_time"]);
+const INTERVALS = new Set(["month", "quarter", "year", "one_time"]);
 
 const RESUME_SOURCES = new Set([
   "upload",

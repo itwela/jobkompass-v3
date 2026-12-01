@@ -4,7 +4,7 @@
  * Migrate to DB later by replacing this module with a Convex query.
  */
 
-import { RANK_FREE, RANK_PRO, RANK_STARTER, type PlanRank } from '../convex/plans';
+import { RANK_FREE, RANK_LIFETIME, RANK_PREMIUM, RANK_STARTER, type PlanRank } from '../convex/plans';
 
 export interface Template {
   id: string;
@@ -62,7 +62,8 @@ export const RESUME_TEMPLATES: Template[] = [
       'Merged education & certifications',
     ],
     freeResumeEligible: false,
-    minRank: RANK_PRO,
+    // Every paid plan has all templates (pricing v2): Premium and Lifetime.
+    minRank: RANK_LIFETIME,
   },
 ];
 
@@ -117,10 +118,10 @@ export function isValidResumeTemplateId(id: string): boolean {
   return RESUME_TEMPLATES.some((t) => t.id === resolveResumeTemplateId(id));
 }
 
-/** Unknown ids return Pro, so a typo fails closed rather than granting access. */
+/** Unknown ids return Premium, so a typo fails closed rather than granting access. */
 export function resumeTemplateMinRank(id: string): PlanRank {
   const template = getResumeTemplateById(resolveResumeTemplateId(id));
-  if (!template) return RANK_PRO;
+  if (!template) return RANK_PREMIUM;
   return template.minRank ?? RANK_FREE;
 }
 

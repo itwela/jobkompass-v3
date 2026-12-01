@@ -17,10 +17,15 @@ Add to `.env.local`:
 STRIPE_SECRET_KEY=sk_test_your_stripe_secret_key_here
 STRIPE_WEBHOOK_SECRET=whsec_your_webhook_secret_here
 
-# Stripe Price IDs (get these from Stripe Dashboard → Products)
+# Stripe Price IDs (get these from Stripe Dashboard → Products). Pricing v2, Dec 2026:
+NEXT_PUBLIC_STRIPE_PRO_PRICE_ID=price_xxx                # Premium monthly, $19.99/month (the old Pro price)
+NEXT_PUBLIC_STRIPE_PREMIUM_QUARTERLY_PRICE_ID=price_xxx  # Premium quarterly, $39 every 3 months
+NEXT_PUBLIC_STRIPE_LIFETIME_PRICE_ID=price_xxx           # Lifetime, $99 one-time
+# Optional: a new Premium monthly price. When set, it replaces the Pro price for checkout.
+# NEXT_PUBLIC_STRIPE_PREMIUM_PRICE_ID=price_xxx
+# Old plans, no longer sold. Keep them so renewals from people still on them map correctly.
 NEXT_PUBLIC_STRIPE_STARTER_PRICE_ID=price_xxx
 NEXT_PUBLIC_STRIPE_PLUS_PRICE_ID=price_xxx
-NEXT_PUBLIC_STRIPE_PRO_PRICE_ID=price_xxx
 NEXT_PUBLIC_STRIPE_PLUS_ANNUAL_PRICE_ID=price_xxx
 NEXT_PUBLIC_STRIPE_PRO_ANNUAL_PRICE_ID=price_xxx
 
@@ -33,13 +38,14 @@ NEXT_PUBLIC_APP_URL=http://localhost:3000  # or https://yourdomain.com
 ### 3.1 Create Products and Prices
 
 1. Go to Stripe Dashboard → Products
-2. Create these products:
-   - **7-Day Starter**: $2.99 one-time payment
-   - **Plus Plan**: $9.99/month recurring (3-day trial)
-   - **Pro Plan**: $19.99/month recurring (3-day trial)
-   - **Plus Annual**: $89.99/year recurring (7-day trial)
-   - **Pro Annual**: $179.99/year recurring (7-day trial)
-3. Copy each Price ID and add to `.env.local`
+2. The plans on sale (pricing v2, Dec 2026; source of truth: `lib/billing/catalog.ts`):
+   - **Premium**: $19.99/month recurring. The 3-day trial is set by checkout, not on the price.
+   - **Premium quarterly**: $39 recurring every 3 months (interval month, interval count 3). No trial.
+   - **Lifetime**: $99 one-time price.
+   - The old Starter, Plus, Plus Annual and Pro Annual prices are no longer sold.
+3. Copy each Price ID and add to `.env.local` (and Vercel).
+4. Customer portal (Settings → Billing → Customer portal): allow switching between the Premium monthly and quarterly prices, and from the old Plus prices to Premium. Checkout sends someone who already has a live subscription to the portal instead of selling a second one.
+5. The 3-day trial is only for a customer's first subscription (checkout checks their Stripe history). Lifetime checkout refuses someone with a running subscription (cancel first) or who already owns Lifetime.
 
 ### 3.2 Configure Webhooks
 

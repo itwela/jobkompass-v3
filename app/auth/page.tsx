@@ -109,7 +109,7 @@ export default function AuthPage() {
     <JkAuthShell enterKey={step} band={isSignUp ? "short" : "tall"} className={isSignUp ? "lg:pb-[138px]" : "lg:pt-[142px]"}>
       <div>
       {isSignUp ? (
-        <JkAuthHeading eyebrow="Create account" title="Start your search" sub="The free plan covers 3 AI documents a month and 10 jobs." subClassName="max-w-[260px] sm:max-w-none" />
+        <JkAuthHeading eyebrow="Create account" title="Start your search" sub="The free plan covers 2 AI documents a month and 10 jobs." subClassName="max-w-[260px] sm:max-w-none" />
       ) : (
         <JkAuthHeading eyebrow="Sign in" title="Welcome aboard" sub="Pick up your search where you left it." subClassName="hidden lg:block" />
       )}

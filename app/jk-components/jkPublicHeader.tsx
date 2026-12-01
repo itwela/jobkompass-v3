@@ -12,6 +12,7 @@ import { mainAssets } from '@/app/lib/constants'
 import JkGetStartedButton from './jkGetStartedButton'
 import JkMobileMenu from './jkMobileMenu'
 import { useJobKompassTheme } from '@/providers/jkThemeProvider'
+import { normalizePlanId, PLAN_SPECS } from '@/convex/plans'
 
 interface JkPublicHeaderProps {
   showPricing?: boolean
@@ -117,9 +118,7 @@ export default function JkPublicHeader({
                   <span className="truncate max-w-[120px] max-[380px]:max-w-[56px]">{user.name || user.email}</span>
                   {planId && planId !== 'free' && (
                     <span className="px-1.5 py-0.5 rounded-lg text-xs font-medium bg-plan text-plan-foreground">
-                      {planId === 'starter' ? 'Starter' :
-                       planId === 'pro' ? 'Pro' :
-                       planId === 'plus' ? 'Plus' : planId}
+                      {PLAN_SPECS[normalizePlanId(planId)].name}
                     </span>
                   )}
                 </Button>

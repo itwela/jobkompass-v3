@@ -15,7 +15,7 @@ import { api } from "@/convex/_generated/api";
 import { Id } from "@/convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
 import { getResumeExportRoute, getDefaultResumeTemplateId, RESUME_TEMPLATES, resolveResumeTemplateId, resumeTemplateMinRank } from "@/lib/templates";
-import { rankLabel, type PlanRank } from "@/convex/plans";
+import { requiredPlanLabel, type PlanRank } from "@/convex/plans";
 import { trackResumeExported } from "@/lib/analytics/client";
 import { toDownloadFileName } from "@/lib/downloadFileName";
 import { cleanResumeContent, countPdfPages, linkedCompanyFor, templateShortName } from "@/lib/documents/documentMeta";
@@ -371,8 +371,7 @@ export default function JkCW_DynamicJSONEditor({ resumeId, onClose }: DynamicJSO
                 isOpen={upgradeFor !== null}
                 onClose={() => setUpgradeFor(null)}
                 feature={`The ${templateShortName(RESUME_TEMPLATES.find((t) => t.id === upgradeFor)?.name) ?? "this"} template`}
-                currentLimit={upgradeFor ? `Needs the ${rankLabel(resumeTemplateMinRank(upgradeFor))} plan` : ""}
-                currentPlan={rankLabel(rank)}
+                currentLimit={upgradeFor ? `Needs ${requiredPlanLabel(resumeTemplateMinRank(upgradeFor))}` : ""}
             />
         </div>
     );
@@ -395,7 +394,7 @@ function JkTemplateRow({ template, rank, switching, pages, onPick }: { template:
                             aria-checked={active}
                             disabled={switching !== null}
                             onClick={() => onPick(t.id)}
-                            title={locked ? `${templateShortName(t.name)} needs the ${rankLabel(resumeTemplateMinRank(t.id))} plan` : undefined}
+                            title={locked ? `${templateShortName(t.name)} needs ${requiredPlanLabel(resumeTemplateMinRank(t.id))}` : undefined}
                             className={cn(
                                 "flex h-11 items-center gap-1.5 rounded-full border px-6 text-[15px] font-medium transition-colors disabled:cursor-wait lg:h-7 lg:px-4 lg:text-[12.5px]",
                                 active ? "border-plan bg-accent text-foreground" : "border-input text-muted-foreground hover:text-foreground",

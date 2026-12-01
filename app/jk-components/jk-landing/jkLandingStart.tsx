@@ -5,6 +5,7 @@ import { trackCtaClicked } from "@/lib/analytics/client";
 import JkGetStartedButton from "../jkGetStartedButton";
 import JkSceneLoop from "../jkSceneLoop";
 import { LandingContainer, Reveal } from "./jkLandingShell";
+import { PLAN_SPECS } from "@/convex/plans";
 
 export default function JkLandingStart() {
   return (
@@ -26,7 +27,7 @@ export default function JkLandingStart() {
             Try us on the next<br />job you apply to.
           </h2>
           <p className="mt-[18px] max-w-[310px] text-[14.5px] leading-[1.5] text-hero-ink/90 sm:max-w-[480px] sm:text-[17px]">
-            The free plan writes 3 resumes or cover letters a month. Paste one posting and judge the result yourself.
+            The free plan writes {PLAN_SPECS.free.documentsPerMonth} resumes or cover letters a month. Paste one posting and judge the result yourself.
           </p>
           <JkGetStartedButton size="lg" className="jk-fx jk-fx-cream mt-5 h-[50px] px-7 text-[15.5px]" surface="hero" label="Get started free" />
           <Link href="/free-resume-generator" onClick={() => trackCtaClicked({ cta: "free_generator", surface: "midpage" })} className="mt-[18px] text-[13.5px] font-medium text-hero-ink underline underline-offset-2">
@@ -40,7 +41,7 @@ export default function JkLandingStart() {
             <span className="block">Try us on the next job</span><span className="block">you apply to.</span>
           </h2>
           <p className="mt-5 max-w-4xl text-balance text-[19px] text-hero-ink/90">
-            The free plan writes 3 resumes or cover letters a month. Paste one posting and judge the result yourself.
+            The free plan writes {PLAN_SPECS.free.documentsPerMonth} resumes or cover letters a month. Paste one posting and judge the result yourself.
           </p>
           <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
             <JkGetStartedButton size="lg" className="jk-fx jk-fx-cream h-[52px] px-[26px] text-[15.5px]" surface="hero" label="Get started free" />

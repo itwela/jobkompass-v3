@@ -230,8 +230,8 @@ export function trackFreeGeneratorCompleted(templateId?: string | null): void {
   capture(AnalyticsEvent.freeGeneratorCompleted, buildFreeGeneratorProperties(templateId));
 }
 
-export function trackCheckoutStarted(input: { planId: string; isAnnual: boolean; isOneTime: boolean }): void {
-  const selection = checkoutPlanSelection(input.planId, input.isAnnual, input.isOneTime);
+export function trackCheckoutStarted(input: { checkout: string }): void {
+  const selection = checkoutPlanSelection(input.checkout);
   if (!selection) return;
   capture(AnalyticsEvent.checkoutStarted, buildCheckoutStartedProperties(selection));
 }
@@ -301,12 +301,11 @@ export function trackUpgradeClicked(input: {
 
 export function trackPlanUpgrade(input: {
   surface: "pricing" | "pricing_modal";
-  planId: string;
-  isAnnual: boolean;
-  isOneTime: boolean;
+  /** "premium-monthly", "premium-quarterly" or "lifetime". */
+  checkout: string;
   authenticated: boolean;
 }): void {
-  const selection = checkoutPlanSelection(input.planId, input.isAnnual, input.isOneTime);
+  const selection = checkoutPlanSelection(input.checkout);
   trackUpgradeClicked({
     surface: input.surface,
     plan_id: selection?.plan_id,

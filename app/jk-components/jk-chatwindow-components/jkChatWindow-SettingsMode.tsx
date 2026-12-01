@@ -22,9 +22,9 @@ import { toast } from "@/lib/toast"
 import { cn } from "@/lib/utils"
 import { mainAssets } from "@/app/lib/constants"
 import { RESUME_TEMPLATES, canUseResumeTemplate, resumeTemplateMinRank } from "@/lib/templates"
-import { rankLabel, RANK_PLUS, RANK_PRO, type PlanRank } from "@/convex/plans"
-import { basePlanId, planName } from "@/lib/upgradeOffer"
-import { plans } from "../jkPricing"
+import { normalizePlanId, requiredPlanBadge, LIFETIME_PLAN_ID, RANK_LIFETIME, RANK_PREMIUM, type PlanRank } from "@/convex/plans"
+import { planName } from "@/lib/upgradeOffer"
+import { BILLING_PRICE } from "../jkPlanData"
 import JkAppPageHeader from "../jk-app/jkAppPageHeader"
 import JkSectionLabel from "../jk-app/jkSectionLabel"
 import { useJkAppNav } from "../jk-app/jkAppNav"
@@ -195,7 +195,7 @@ export default function JkCW_SettingsMode() {
   const generateApiKey = useMutation(api.extensionApiKeys.generate)
   const revokeApiKey = useMutation(api.extensionApiKeys.revoke)
 
-  const [upgrade, setUpgrade] = useState<{ feature: string; requiredPlan?: "plus" | "pro" } | null>(null)
+  const [upgrade, setUpgrade] = useState<{ feature: string } | null>(null)
   const [profile, setProfile] = useState({ name: "", username: "", email: "" })
   const [savingProfile, setSavingProfile] = useState(false)
   const [newPref, setNewPref] = useState("")
@@ -209,20 +209,21 @@ export default function JkCW_SettingsMode() {
   const dirty = !!user && (profile.name !== (user.name || "") || profile.username !== (user.username || "") || profile.email !== (user.email || ""))
   const prefs: string[] = resumePreferences ?? []
   const effectiveDefault = defaultTemplate ?? "jake"
-  const base = basePlanId(planId)
+  // The plan the person is on now (Premium, Lifetime, an old plan, or Free).
+  const base = normalizePlanId(planId)
   const paid = base !== "free" && rank > 0
-  const isAnnualPlan = (planId || "").toLowerCase().endsWith("-annual")
 
   const billingLine = useMemo(() => {
     if (!paid) return "No card on file. Upgrade any time."
-    const p = plans.find((x) => x.id === base)
-    const price = base === "starter" ? `${p?.oneTimePrice ?? ""} for 7 days` : isAnnualPlan ? `${p?.pricing?.annual.price} a year` : `${p?.pricing?.monthly.price} a month`
+    const price = BILLING_PRICE[base]
+    if (base === LIFETIME_PLAN_ID) return `${price} · never renews`
     const end = subscription?.currentPeriodEnd as number | undefined
     const trialEnd = subscription?.trialEnd as number | undefined
     if (trialEnd && trialEnd > Date.now()) return `${price} · trial ends ${fmtDate(trialEnd)}`
-    if (!end) return price
-    return `${price} · ${subscription?.cancelAtPeriodEnd || subscription?.status === "canceled" ? "ends" : base === "starter" ? "ends" : "renews"} ${fmtDate(end)}`
-  }, [paid, base, isAnnualPlan, subscription])
+    // Rows written before Dec 2026 can carry no period end (NaN): show the price alone.
+    if (!end || !Number.isFinite(end)) return price
+    return `${price} · ${subscription?.cancelAtPeriodEnd || subscription?.status === "canceled" || base === "starter" ? "ends" : "renews"} ${fmtDate(end)}`
+  }, [paid, base, subscription])
 
   const saveProfile = async () => {
     setSavingProfile(true)
@@ -250,7 +251,7 @@ export default function JkCW_SettingsMode() {
     if (!canUseResumeTemplate(id, rank as PlanRank)) {
       const need = resumeTemplateMinRank(id)
       const t = RESUME_TEMPLATES.find((x) => x.id === id)
-      setUpgrade({ feature: `${t?.name.replace("JobKompass ", "") ?? id} resume template`, requiredPlan: need >= RANK_PRO ? "pro" : "plus" })
+      setUpgrade({ feature: `${t?.name.replace("JobKompass ", "") ?? id} resume template` })
       return
     }
     const before = defaultTemplate
@@ -265,7 +266,7 @@ export default function JkCW_SettingsMode() {
   }
 
   const newExtensionKey = async () => {
-    if (rank < RANK_PLUS) { setUpgrade({ feature: "Chrome extension" }); return }
+    if (rank < RANK_LIFETIME) { setUpgrade({ feature: "Chrome extension" }); return }
     setBusy("ext")
     try { await generateApiKey() } catch (e) { toast.error("Key not created", { description: e instanceof Error ? e.message : "Try again", duration: 3000 }) }
     setBusy(null)
@@ -352,12 +353,12 @@ export default function JkCW_SettingsMode() {
                   <span className="flex items-center justify-between gap-2">
                     <span className="text-[15px] font-medium text-foreground">{short}</span>
                     <span className={cn("rounded-full px-[7px] py-[3px] font-mono text-[9.5px] font-bold tracking-[0.8px]",
-                      need === 0 ? "bg-muted text-muted-foreground" : "bg-plan/15 text-plan-text")}>{rankLabel(need).toUpperCase()}</span>
+                      need === 0 ? "bg-muted text-muted-foreground" : "bg-plan/15 text-plan-text")}>{requiredPlanBadge(need).toUpperCase()}</span>
                   </span>
                   <span className="mt-1.5 text-[12px] text-muted-foreground">{TEMPLATE_BLURB[t.id] ?? t.tags?.join(", ")}</span>
                   <span className={cn("mt-2.5 flex items-center gap-2 text-[11px]", on ? "text-plan-text" : "text-subtle-foreground")}>
                     <span aria-hidden className={cn("size-3 rounded-full", on ? "bg-plan" : "border border-border-strong")} />
-                    {on ? "Default" : locked ? `Needs ${rankLabel(need)}` : "Use as default"}
+                    {on ? "Default" : locked ? `Needs ${requiredPlanBadge(need)}` : "Use as default"}
                   </span>
                 </button>
               )
@@ -394,18 +395,18 @@ export default function JkCW_SettingsMode() {
             </div>
           ) : (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-[16px] border border-dashed border-input px-[18px] py-4">
-              <p className="text-[13.5px] text-muted-foreground">{rank < RANK_PLUS ? "The extension is part of Plus." : "Create a key, then paste it into the extension."}</p>
-              <Button variant="outline" className="h-9 px-5" disabled={busy === "ext"} onClick={newExtensionKey}>{rank < RANK_PLUS ? "See Plus" : "Create key"}</Button>
+              <p className="text-[13.5px] text-muted-foreground">{rank < RANK_LIFETIME ? "The extension is part of Premium and Lifetime." : "Create a key, then paste it into the extension."}</p>
+              <Button variant="outline" className="h-9 px-5" disabled={busy === "ext"} onClick={newExtensionKey}>{rank < RANK_LIFETIME ? "See Premium" : "Create key"}</Button>
             </div>
           )}
         </JkSettingsSection>
 
         {/* CLI keys */}
         <JkSettingsSection id="cli" index={4} title="CLI keys" sub="Let Claude Code, Cursor, or any agent run jk for you"
-          action={<Button variant="outline" className="h-10 px-8 text-[13.5px] max-lg:hidden" onClick={() => rank < RANK_PRO ? setUpgrade({ feature: "jk CLI" }) : setCliOpen(true)}>New key</Button>}>
+          action={<Button variant="outline" className="h-10 px-8 text-[13.5px] max-lg:hidden" onClick={() => rank < RANK_PREMIUM ? setUpgrade({ feature: "jk CLI" }) : setCliOpen(true)}>New key</Button>}>
           <JkCliKeys creating={cliOpen} onCreatingChange={setCliOpen}
-            emptyNote={`No keys yet. ${rank < RANK_PRO ? "The jk CLI is part of Pro." : "Create one to use jk from your terminal or an agent."}`} />
-          <Button variant="outline" className="mt-7 h-12 w-full text-[16px] lg:hidden" onClick={() => rank < RANK_PRO ? setUpgrade({ feature: "jk CLI" }) : setCliOpen(true)}>New key</Button>
+            emptyNote={`No keys yet. ${rank < RANK_PREMIUM ? "The jk CLI is part of Premium." : "Create one to use jk from your terminal or an agent."}`} />
+          <Button variant="outline" className="mt-7 h-12 w-full text-[16px] lg:hidden" onClick={() => rank < RANK_PREMIUM ? setUpgrade({ feature: "jk CLI" }) : setCliOpen(true)}>New key</Button>
         </JkSettingsSection>
 
         {/* Phones: Agent activity is its own page, reached from here (the desktop rail lists it under CLI keys) */}
@@ -421,7 +422,7 @@ export default function JkCW_SettingsMode() {
         <JkSignOutButton className="mt-6 text-[16px] hover:underline lg:hidden" onConfirm={async () => { setCurrentThreadId(null); await signOut() }} />
       </div>
 
-      <JkUpgradeModal isOpen={upgrade !== null} onClose={() => setUpgrade(null)} feature={upgrade?.feature ?? ""} requiredPlan={upgrade?.requiredPlan} />
+      <JkUpgradeModal isOpen={upgrade !== null} onClose={() => setUpgrade(null)} feature={upgrade?.feature ?? ""} />
     </div>
   )
 }

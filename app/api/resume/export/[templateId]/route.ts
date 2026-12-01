@@ -5,7 +5,7 @@ import { ConvexHttpClient } from 'convex/browser';
 import { api } from '@/convex/_generated/api';
 import { generateResumeLatex, isValidResumeTemplateId } from '@/lib/resume/generators';
 import { canUseResumeTemplate, resumeTemplateMinRank } from '@/lib/templates';
-import { rankLabel, type PlanRank } from '@/convex/plans';
+import { requiredPlanLabel, type PlanRank } from '@/convex/plans';
 import type { ResumeContent } from '@/lib/resume/types';
 
 export const maxDuration = 300;
@@ -82,7 +82,7 @@ export async function POST(
       return NextResponse.json(
         {
           error: 'tier_required',
-          message: `The '${templateId}' template requires the ${rankLabel(
+          message: `The '${templateId}' template requires the ${requiredPlanLabel(
             resumeTemplateMinRank(templateId)
           )} plan.`,
           hint: 'Upgrade at https://www.myjobkompass.com/pricing',

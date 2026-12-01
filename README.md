@@ -146,10 +146,11 @@ Next.js app:
 | `OPENAI_API_KEY` | Chat, chat titles, resume assist and document generation in production builds. |
 | `NEXT_PUBLIC_OPENAI_API_KEY` | The same routes in development. Use a development key only. |
 | `LATEX_SERVICE_URL` | PDF export. If unset in development, the app calls `http://127.0.0.1:8080`. |
-| `RESUME_EXPORT_SECRET` | Lets server code call the resume export route. Must match the value set on the Convex deployment. |
+| `RESUME_EXPORT_SECRET` | Lets server code call the resume export route, and lets the Stripe webhook write subscriptions in Convex. Must match the value set on the Convex deployment. |
 | `RATE_LIMIT_IP_SALT` | Secret that keys the IP hash for logged-out and free-generator rate limits. Without it the hash is unsalted and the server warns once. Setting or changing it resets the current IP windows. See [docs/rate-limiting.md](docs/rate-limiting.md#keys). |
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | Billing. |
-| `NEXT_PUBLIC_STRIPE_STARTER_PRICE_ID`, `NEXT_PUBLIC_STRIPE_PLUS_PRICE_ID`, `NEXT_PUBLIC_STRIPE_PRO_PRICE_ID`, `NEXT_PUBLIC_STRIPE_PLUS_ANNUAL_PRICE_ID`, `NEXT_PUBLIC_STRIPE_PRO_ANNUAL_PRICE_ID` | Billing. |
+| `NEXT_PUBLIC_STRIPE_PRO_PRICE_ID` (or `NEXT_PUBLIC_STRIPE_PREMIUM_PRICE_ID`), `NEXT_PUBLIC_STRIPE_PREMIUM_QUARTERLY_PRICE_ID`, `NEXT_PUBLIC_STRIPE_LIFETIME_PRICE_ID` | The plans on sale: Premium $19.99 a month (3-day trial), Premium $39 every 3 months, Lifetime $99 once (a one-time price). See [`lib/billing/catalog.ts`](lib/billing/catalog.ts). |
+| `NEXT_PUBLIC_STRIPE_STARTER_PRICE_ID`, `NEXT_PUBLIC_STRIPE_PLUS_PRICE_ID`, `NEXT_PUBLIC_STRIPE_PLUS_ANNUAL_PRICE_ID`, `NEXT_PUBLIC_STRIPE_PRO_ANNUAL_PRICE_ID` | Old plans, no longer sold. Keep them set so renewals and cancellations from people still on them map to the right plan. |
 | `NEXT_PUBLIC_APP_URL` | Stripe return URLs and a few server-side links. |
 | `NEXT_PUBLIC_POSTHOG_KEY`, `NEXT_PUBLIC_POSTHOG_HOST`, `NEXT_PUBLIC_POSTHOG_SESSION_REPLAY` | Analytics. Leave the key empty to turn it off. See [docs/analytics.md](docs/analytics.md). |
 | `OPENROUTER_RESUME_WRITER_MODEL`, `OPENROUTER_RESUME_WRITER_MODEL_PREMIUM`, `OPENROUTER_RESUME_MODEL_PRIMARY`, `OPENROUTER_RESUME_MODEL_FALLBACK` | Optional model overrides. Defaults are in [`lib/aiModels.ts`](lib/aiModels.ts). |
@@ -162,7 +163,7 @@ Convex deployment (set in the Convex dashboard or with `npx convex env set`):
 | `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET` | Google sign-in. |
 | `AUTH_RESEND_KEY`, `AUTH_RESEND_FROM` | Password reset emails. |
 | `OPENROUTER_API_KEY` | The extension's job parser and the agent API's resume tailoring. |
-| `APP_BASE_URL`, `RESUME_EXPORT_SECRET` | Lets Convex call the app's resume export route and build share links. |
+| `APP_BASE_URL`, `RESUME_EXPORT_SECRET` | Lets Convex call the app's resume export route and build share links. `RESUME_EXPORT_SECRET` also checks the Stripe webhook's subscription writes. |
 
 Convex Auth also needs its own signing keys on the deployment. [docs/guides/convex-auth-setup.md](docs/guides/convex-auth-setup.md) records how auth was first wired up.
 

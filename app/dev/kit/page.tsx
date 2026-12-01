@@ -13,6 +13,7 @@ import JkStatusBar from "@/app/jk-components/jkStatusBar";
 import JkStatusChip from "@/app/jk-components/jkStatusChip";
 import JkCompanyLogo from "@/app/jk-components/jkCompanyLogo";
 import JkPlanCards from "@/app/jk-components/jkPlanCards";
+import JkUpgradeModal from "@/app/jk-components/jkUpgradeModal";
 import JkDocPreview from "@/app/jk-components/jkDocPreview";
 import JkPageHeader from "@/app/jk-components/jkPageHeader";
 import JkResumePage from "@/app/jk-components/jk-onboarding/jkResumePage";
@@ -59,6 +60,7 @@ export default function KitPage() {
   const { theme, toggleTheme } = useJobKompassTheme();
   const [active, setActive] = useState<string | null>("Applied");
   const [menu, setMenu] = useState(false);
+  const [upgrade, setUpgrade] = useState<{ feature: string; plan: string } | null>(null);
   return (
     <main className="mx-auto max-w-6xl space-y-14 px-6 py-12">
       <JkPageHeader title="v4 kit" sub={`Theme: ${theme}`} actions={<Button variant="secondary" onClick={toggleTheme}>Switch theme</Button>} />
@@ -122,7 +124,12 @@ export default function KitPage() {
 
       <section className="space-y-4">
         <JkEyebrow tone="plan">05 / Plans</JkEyebrow>
-        <JkPlanCards current="plus" renderAction={(plan, { highlighted }) => <Button variant={highlighted ? "plan" : "secondary"} className="w-full">{plan.id === "free" ? "Get started" : "Start"}</Button>} />
+        <JkPlanCards align="start" actions={{ label: (_a, fallback) => fallback, disabled: () => false, loading: null, onSelect: () => {}, trialEligible: true }} />
+        <div className="flex flex-wrap gap-3">
+          <Button variant="secondary" data-kit-upgrade="search" onClick={() => setUpgrade({ feature: "Search functionality", plan: "free" })}>Upgrade: search, on Free</Button>
+          <Button variant="secondary" data-kit-upgrade="cli" onClick={() => setUpgrade({ feature: "jk CLI", plan: "lifetime" })}>Upgrade: jk CLI, on Lifetime</Button>
+        </div>
+        <JkUpgradeModal isOpen={upgrade !== null} onClose={() => setUpgrade(null)} feature={upgrade?.feature ?? ""} currentPlan={upgrade?.plan} />
       </section>
 
       <section className="space-y-4">

@@ -8,12 +8,10 @@ import { motion } from 'framer-motion'
 
 interface JkUpgradePromptProps {
   feature?: string
-  requiredPlan?: 'plus' | 'pro'
 }
 
 export default function JkUpgradePrompt({ 
   feature = 'this feature',
-  requiredPlan = 'pro'
 }: JkUpgradePromptProps) {
   return (
     <motion.div
@@ -25,10 +23,9 @@ export default function JkUpgradePrompt({
         <Sparkles className="h-8 w-8 text-brand" />
       </div>
       
-      <h3 className="text-xl font-semibold mb-2">Upgrade to {requiredPlan === 'pro' ? 'Pro' : 'Plus'}</h3>
+      <h3 className="text-xl font-semibold mb-2">Upgrade to Premium</h3>
       <p className="text-muted-foreground text-center mb-6 max-w-md">
-        {feature} is available in the {requiredPlan === 'pro' ? 'Pro' : 'Plus'} plan. 
-        Upgrade now to unlock all premium features.
+        {feature} is part of Premium.
       </p>
       
       <div className="flex items-center gap-3">
@@ -38,7 +35,7 @@ export default function JkUpgradePrompt({
             trackUpgradeClicked({
               surface: 'upgrade_prompt',
               authenticated: true,
-              plan_id: requiredPlan,
+              plan_id: 'premium',
             })
           }
         >

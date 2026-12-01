@@ -9,6 +9,7 @@ import {
   buildResumeExportedProperties,
   buildSignupProperties,
   buildUpgradeClickedProperties,
+  checkoutPlanSelection,
 } from "./events";
 
 describe("analytics event properties", () => {
@@ -103,6 +104,28 @@ describe("analytics event properties", () => {
     });
     expect(buildCheckoutStartedProperties({ plan_id: "price_123", interval: "weekly" })).toEqual({
       authenticated: true,
+    });
+  });
+});
+
+describe("checkoutPlanSelection (pricing v2)", () => {
+  it("names each checkout by plan slug and interval", () => {
+    expect(checkoutPlanSelection("premium-monthly")).toEqual({ plan_id: "premium", interval: "month" });
+    expect(checkoutPlanSelection("premium-quarterly")).toEqual({ plan_id: "premium-quarterly", interval: "quarter" });
+    expect(checkoutPlanSelection("lifetime")).toEqual({ plan_id: "lifetime", interval: "one_time" });
+    expect(checkoutPlanSelection("plus")).toBeNull();
+  });
+
+  it("lets the new slugs and the quarter interval through the privacy filter", () => {
+    expect(buildCheckoutStartedProperties({ plan_id: "premium-quarterly", interval: "quarter" })).toEqual({
+      authenticated: true,
+      plan_id: "premium-quarterly",
+      interval: "quarter",
+    });
+    expect(buildPaidConversionProperties({ plan_id: "lifetime", interval: "one_time" })).toEqual({
+      source: "checkout_success",
+      plan_id: "lifetime",
+      interval: "one_time",
     });
   });
 });

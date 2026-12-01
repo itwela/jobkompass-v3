@@ -3,7 +3,7 @@ import { auth } from "./auth";
 import { httpAction } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { registerAgentRoutes } from "./agent/dispatch";
-import { RANK_PLUS } from "./plans";
+import { RANK_LIFETIME } from "./plans";
 import { consumeOrFailOpen } from "./rateLimit";
 import { retryAfterSeconds } from "./rateLimitConfig";
 
@@ -66,11 +66,11 @@ http.route({
       const rank = await ctx.runQuery(internal.agent.fns.agentPlanRank, {
         userId: keyRecord.userId,
       });
-      if (rank < RANK_PLUS) {
+      if (rank < RANK_LIFETIME) {
         return new Response(
           JSON.stringify({
             success: false,
-            error: "The Chrome extension requires the Plus plan or higher.",
+            error: "The Chrome extension is part of Premium and Lifetime.",
             upgradeUrl: "https://www.myjobkompass.com/pricing",
           }),
           { status: 402, headers: { "Content-Type": "application/json", ...corsHeaders } }

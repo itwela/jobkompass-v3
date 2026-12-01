@@ -1,5 +1,6 @@
 import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
+import { planRank, RANK_FREE } from "./plans";
 
 const FREE_RESUME_LIMIT = 2;
 
@@ -53,10 +54,8 @@ export const checkFreeResumeLimit = query({
           .withIndex("by_user", (q) => q.eq("userId", uid))
           .first();
         if (!sub) continue;
-        const planId = (sub.planId || "free").toLowerCase();
-        const status = (sub.status || "").toLowerCase();
-        const isActive = ["active", "trialing", "past_due"].includes(status);
-        if (isActive && (planId.includes("plus") || planId.includes("pro"))) {
+        // Any paid plan (Premium, Lifetime, or an old plan) skips the free generator's limit.
+        if (planRank(sub) > RANK_FREE) {
           isPlusOrPro = true;
           break;
         }

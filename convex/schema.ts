@@ -330,6 +330,10 @@ const schema = defineSchema({
     currentPeriodEnd: v.number(),
     trialEnd: v.optional(v.number()),
     cancelAtPeriodEnd: v.boolean(),
+    // Lifetime ($99, one payment). Kept when a Premium subscription is written over the row,
+    // so the person falls back to Lifetime when that subscription ends.
+    lifetimePurchasedAt: v.optional(v.number()),
+    lifetimePaymentId: v.optional(v.string()),
     createdAt: v.number(),
     updatedAt: v.number(),
   }).index("by_user", ["userId"])

@@ -28,7 +28,7 @@ interface JkFreeEmailGateProps {
 const COPY: Record<GateMode, { eyebrow: string; title: string; body: string }> = {
   signup: { eyebrow: "Last step", title: "Your resume is one step away", body: "Add your email and we'll make it. Now and then we send a job search tip. Nothing else." },
   verify: { eyebrow: "Welcome back", title: "Use the email you signed up with", body: "We'll find you on the list and make your resume." },
-  limit: { eyebrow: "Free limit", title: "That's your two free resumes", body: "Make an account to keep going: a tailored resume for every job, cover letters, and one place to track every application. Plans start at $2.99 for a week." },
+  limit: { eyebrow: "Free limit", title: "That's your two free resumes", body: "Make an account to keep going: a tailored resume for every job, cover letters, and one place to track every application. Free to start. Premium from $13 a month, or $99 once." },
 };
 
 function Field({ id, label, ...props }: { id: string; label: string } & React.ComponentProps<"input">) {

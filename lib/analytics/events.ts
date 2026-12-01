@@ -122,19 +122,13 @@ export function buildPaidConversionProperties(input: {
   return properties;
 }
 
-export function checkoutPlanSelection(
-  planIdValue: string,
-  isAnnual: boolean,
-  isOneTime: boolean
-): { plan_id: string; interval: string } | null {
-  if (isOneTime || planIdValue === "starter") {
-    return { plan_id: "starter", interval: "one_time" };
-  }
-  if (planIdValue === "plus") {
-    return { plan_id: isAnnual ? "plus-annual" : "plus", interval: isAnnual ? "year" : "month" };
-  }
-  if (planIdValue === "pro") {
-    return { plan_id: isAnnual ? "pro-annual" : "pro", interval: isAnnual ? "year" : "month" };
-  }
+/**
+ * The plan slug and interval for a checkout, from what the person picked:
+ * "premium-monthly", "premium-quarterly" or "lifetime".
+ */
+export function checkoutPlanSelection(checkout: string): { plan_id: string; interval: string } | null {
+  if (checkout === "premium-monthly") return { plan_id: "premium", interval: "month" };
+  if (checkout === "premium-quarterly") return { plan_id: "premium-quarterly", interval: "quarter" };
+  if (checkout === "lifetime") return { plan_id: "lifetime", interval: "one_time" };
   return null;
 }

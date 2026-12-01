@@ -2,7 +2,7 @@
 
 /**
  * Performance (D11 desktop, M09 phone). Every number comes from the user's jobs and
- * documents through lib/performance/stats.ts. "What JobKompass sees" is Pro only and
+ * documents through lib/performance/stats.ts. "What JobKompass sees" is Premium and Lifetime only and
  * comes from /api/performance/summary (three headline + evidence items).
  */
 
@@ -23,6 +23,7 @@ import JkSectionLabel from '../jk-app/jkSectionLabel'
 import JkArt from '../jkArt'
 import JkUpgradeModal from '../jkUpgradeModal'
 import { JkGauge, JkSankey, JkSparkline, JkWeeklyChart } from '../jk-performance/jkCharts'
+import { RANK_LIFETIME } from '@/convex/plans'
 
 const SCOPES: { value: PerfScope; label: string }[] = [
   { value: 'month', label: 'This month' },
@@ -34,7 +35,8 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 
 export default function JkCW_PerformanceMode() {
   const { isAuthenticated, isLoading: authLoading } = useAuth()
-  const { isPro } = useSubscription()
+  // Performance insights are part of Premium and Lifetime.
+  const hasInsights = useSubscription().rank >= RANK_LIFETIME
   const { allJobs, jobs } = useJobs()
   const { documents, isLoading: docsLoading } = useJobKompassDocuments()
   const [scope, setScope] = useState<PerfScope>('month')
@@ -173,16 +175,16 @@ export default function JkCW_PerformanceMode() {
             </div>
           </section>
 
-          {/* ── What JobKompass sees (Pro) ───────────────────────────────── */}
+          {/* ── What JobKompass sees (Premium, Lifetime) ───────────────────────────────── */}
           <section data-enter className="px-5 pt-6 lg:px-8">
             <div className="jk-enter" style={enter(0)}>
-              <JkSees isPro={isPro} applications={stats.appliedTotal} onUpgrade={() => { trackUpgradeClicked({ surface: 'performance_insights', authenticated: true }); setUpgradeOpen(true) }} />
+              <JkSees hasInsights={hasInsights} applications={stats.appliedTotal} onUpgrade={() => { trackUpgradeClicked({ surface: 'performance_insights', authenticated: true }); setUpgradeOpen(true) }} />
             </div>
           </section>
         </div>
       )}
 
-      <JkUpgradeModal isOpen={upgradeOpen} onClose={() => setUpgradeOpen(false)} feature="What JobKompass sees" currentLimit="Pro plan" />
+      <JkUpgradeModal isOpen={upgradeOpen} onClose={() => setUpgradeOpen(false)} feature="What JobKompass sees" currentLimit="Premium plan" />
     </div>
   )
 }
@@ -231,7 +233,7 @@ export function JkSeesFinding({ item, color }: { item: SeesItem; color: string }
   )
 }
 
-function JkSees({ isPro, applications, onUpgrade }: { isPro: boolean; applications: number; onUpgrade: () => void }) {
+function JkSees({ hasInsights, applications, onUpgrade }: { hasInsights: boolean; applications: number; onUpgrade: () => void }) {
   const [items, setItems] = useState<SeesItem[] | null>(seesMemory)
   const [state, setState] = useState<'idle' | 'loading' | 'error' | 'thin'>('idle')
   const [error, setError] = useState<string | null>(null)
@@ -256,7 +258,7 @@ function JkSees({ isPro, applications, onUpgrade }: { isPro: boolean; applicatio
     }
   }, [])
 
-  useEffect(() => { if (isPro) load() }, [isPro, load])
+  useEffect(() => { if (hasInsights) load() }, [hasInsights, load])
 
   return (
     <div>
@@ -275,11 +277,11 @@ function JkSees({ isPro, applications, onUpgrade }: { isPro: boolean; applicatio
             <span className="rounded-full bg-plan/15 px-2 py-0.5 font-mono text-[9.5px] font-bold tracking-[0.8px] text-plan-text">PRO</span>
           </div>
 
-          {!isPro ? (
+          {!hasInsights ? (
             <div className="mt-4">
               <p className="text-[14px] font-medium text-foreground">Patterns in your own search, read from your jobs.</p>
-              <p className="mt-1 text-[12.5px] text-muted-foreground">Which resumes get callbacks, what goes quiet, which days work. Part of Pro.</p>
-              <Button size="sm" className="mt-4" onClick={onUpgrade}>See Pro</Button>
+              <p className="mt-1 text-[12.5px] text-muted-foreground">Which resumes get callbacks, what goes quiet, which days work. Part of Premium and Lifetime.</p>
+              <Button size="sm" className="mt-4" onClick={onUpgrade}>See Premium</Button>
             </div>
           ) : state === 'loading' ? (
             <div className="mt-5 flex items-center gap-2 text-[13px] text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Reading your numbers…</div>

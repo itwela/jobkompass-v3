@@ -3,7 +3,7 @@ import { httpAction } from "../_generated/server";
 import { AgentError, authenticate, type AuthedKey } from "./auth";
 import { KEY_FORBIDDEN } from "./keyIdentity";
 import { agentRoutes, type AgentRoute, type ParamSpec } from "./routes";
-import { RANK_PRO } from "../plans";
+import { RANK_PREMIUM } from "../plans";
 import { QUESTIONS_RULE } from "./resumeQuestions";
 import { AMBIGUOUS, INVALID } from "./resumeMove";
 import { internal } from "../_generated/api";
@@ -165,7 +165,7 @@ function makeHandler(route: AgentRoute) {
   return httpAction(async (ctx, request) => {
     let key: AuthedKey;
     try {
-      key = await authenticate(ctx, request, { requireRank: RANK_PRO });
+      key = await authenticate(ctx, request, { requireRank: RANK_PREMIUM });
     } catch (err) {
       return errorResponse(err);
     }

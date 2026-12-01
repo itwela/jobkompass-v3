@@ -410,8 +410,8 @@ export function JkOnbReadyStep({ job, result, error, onRetry, onDownload, downlo
         <JkOnbLabel>Next, when you are ready</JkOnbLabel>
         <ul className="mt-[19px] space-y-[17px]">
           {[
-            { title: "Install the Chrome extension", sub: "Save a posting from any site in one click", plan: "Plus", href: "/app?mode=settings" },
-            { title: "Set up the jk CLI", sub: "Let Claude Code or Cursor run your search", plan: "Pro", href: "/app?mode=settings" },
+            { title: "Install the Chrome extension", sub: "Save a posting from any site in one click", plan: "Premium", href: "/app?mode=settings" },
+            { title: "Set up the jk CLI", sub: "Let Claude Code or Cursor run your search", plan: "Premium", href: "/app?mode=settings" },
           ].map((n) => (
             <li key={n.title}>
               <Link href={n.href} className="group flex gap-[13px]">

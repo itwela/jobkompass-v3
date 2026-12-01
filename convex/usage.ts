@@ -2,7 +2,7 @@ import { query, mutation, type QueryCtx } from "./_generated/server";
 import type { Id } from "./_generated/dataModel";
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { v } from "convex/values";
-import { planRank } from "./plans";
+import { effectivePlanId, jobLimitFor, planLimits, planRank, PLAN_SPECS } from "./plans";
 import { documentsUsedSince } from "./documentCount";
 
 /**
@@ -117,19 +117,9 @@ export const canGenerateDocument = query({
         .first();
     }
 
-    const planKey = (subscription?.planId || "free").toLowerCase();
-
-    // Define limits
-    const PLAN_LIMITS: Record<string, number> = {
-      free: 3,
-      starter: 10,
-      plus: 60,
-      "plus-annual": 60,
-      pro: 180,
-      "pro-annual": 180,
-    };
-
-    const limit = PLAN_LIMITS[planKey] || PLAN_LIMITS.free;
+    const planKey = effectivePlanId(subscription);
+    // The plan's monthly AI documents (convex/plans.ts): Free 2, Lifetime 60, Premium 180.
+    const limit = planLimits(subscription).documentsPerMonth;
 
     // Calculate usage inline (can't call other queries from within a query)
     // Get current month start timestamp
@@ -194,53 +184,14 @@ export const canAddJob = query({
         .first();
     }
 
-    const rawPlanId = (subscription?.planId || "free").toLowerCase();
     const rawStatus = (subscription?.status || "").toLowerCase();
 
-    // Pro plans: NEVER demote to free. Pro members always get unlimited jobs.
-    const isProPlan = rawPlanId === "pro" || rawPlanId === "pro-annual";
-    if (isProPlan) {
-      return {
-        allowed: true,
-        used: null,
-        limit: null,
-        planId: rawPlanId,
-        planLabel: "Pro",
-        subscriptionStatus: rawStatus || "active",
-      };
-    }
-
-    // Consider subscription active if status is active, trialing, or past_due
-    const isActive = rawStatus === "active" || rawStatus === "trialing" || rawStatus === "past_due" ||
-                     (rawStatus === "" && rawPlanId !== "free");
-
-    const planId = isActive ? rawPlanId : "free";
-    const status = isActive ? rawStatus || "active" : "inactive";
-
-    const PLAN_LIMITS: Record<string, number | null> = {
-      free: 10,
-      starter: 100,
-      plus: 100,
-      "plus-annual": 100,
-      pro: null,
-      "pro-annual": null,
-    };
-
-    const limit = PLAN_LIMITS[planId] ?? PLAN_LIMITS.free;
-
-    const planLabel =
-      planId === "free" ? "Free"
-        : planId === "starter" ? "Starter"
-        : planId === "plus" || planId === "plus-annual" ? "Plus"
-        : planId === "pro" || planId === "pro-annual" ? "Pro"
-        : planId;
-
-    const upgradeSuggestion =
-      planId === "free"
-        ? "Upgrade to Plus (100 jobs) or Pro (unlimited jobs)."
-        : planId === "starter" || planId === "plus" || planId === "plus-annual"
-          ? "Upgrade to Pro for unlimited job tracking."
-          : "Upgrade your plan to increase job limits.";
+    // Job limits (convex/plans.ts): Free 10, Premium and Lifetime unlimited. A lapsed
+    // Pro never drops back to the free limit (hasProPlanEver).
+    const { planId, limit } = jobLimitFor(subscription);
+    const planLabel = PLAN_SPECS[planId].name;
+    const status = planId === "free" ? "inactive" : rawStatus || "active";
+    const upgradeSuggestion = "Premium and Lifetime track unlimited jobs.";
 
     if (limit === null) {
       return { allowed: true, used: null, limit: null, planId, planLabel, subscriptionStatus: status };

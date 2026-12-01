@@ -9,7 +9,7 @@ import { internal } from "../_generated/api";
 import { AgentError } from "./auth";
 import { shouldSeedBaseResume } from "../baseResume";
 import { nextStatusHistory } from "../jobStatusHistory";
-import { planRank } from "../plans";
+import { planLimits, planRank } from "../plans";
 import { setResumeShared } from "../resumeShares";
 import { foldersWithCounts } from "../documentFolders";
 import { executeCoverLetterMove, executeResumeMove } from "./resumeMove";
@@ -349,15 +349,6 @@ export const resumesShare = internalMutation({
   },
 });
 
-const DOCUMENT_PLAN_LIMITS: Record<string, number> = {
-  free: 3,
-  starter: 10,
-  plus: 60,
-  "plus-annual": 60,
-  pro: 180,
-  "pro-annual": 180,
-};
-
 export const resumesCanGenerate = internalQuery({
   args: { userId: v.string() },
   handler: async (ctx, { userId }) => {
@@ -365,8 +356,8 @@ export const resumesCanGenerate = internalQuery({
       .query("subscriptions")
       .withIndex("by_user", (q) => q.eq("userId", userId))
       .first();
-    const planKey = ((subscription as any)?.planId || "free").toLowerCase();
-    const limit = DOCUMENT_PLAN_LIMITS[planKey] || DOCUMENT_PLAN_LIMITS.free;
+    // The plan's monthly AI documents (convex/plans.ts): Free 2, Lifetime 60, Premium 180.
+    const limit = planLimits(subscription).documentsPerMonth;
 
     const now = Date.now();
     const currentMonth = new Date(now);

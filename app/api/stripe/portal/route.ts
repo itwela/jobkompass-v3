@@ -1,16 +1,24 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import Stripe from "stripe";
+import { billingCaller } from "@/lib/billing/caller";
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || "sk_test_default", {
   apiVersion: "2025-12-15.clover",
 });
 
-export async function POST(request: NextRequest) {
+/**
+ * Opens Stripe's billing portal for the signed-in person. The customer comes from their
+ * session's subscription row, never from the request body: the portal shows a customer's
+ * invoices and can cancel their plan, so it must only ever open for its owner.
+ */
+export async function POST() {
   try {
-    const { customerId } = await request.json();
-    
-    if (!customerId) {
-      return NextResponse.json({ error: "Customer ID is required" }, { status: 400 });
+    const caller = await billingCaller();
+    if (!caller) {
+      return NextResponse.json({ error: "Sign in to manage billing." }, { status: 401 });
+    }
+    if (!caller.customerId) {
+      return NextResponse.json({ error: "No billing account yet." }, { status: 404 });
     }
     
     // Build return URL
@@ -21,7 +29,7 @@ export async function POST(request: NextRequest) {
     
     // Create customer portal session
     const session = await stripe.billingPortal.sessions.create({
-      customer: customerId,
+      customer: caller.customerId,
       return_url: `${baseUrl}/app`, // Return to main app page (settings is a mode, not a route)
     });
     
@@ -36,4 +44,3 @@ export async function POST(request: NextRequest) {
     );
   }
 }
-

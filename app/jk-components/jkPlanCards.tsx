@@ -1,116 +1,180 @@
 'use client'
 
-import { useState } from "react";
-import JkBillingSwitch from "./jkBillingSwitch";
-import { Check } from "lucide-react";
+import { Check, Minus } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { plans, type Plan } from "./jkPricing";
+import { Button } from "@/components/ui/button";
 import { JkTick } from "./jkBars";
-import JkArt, { type JkArtName } from "./jkArt";
+import JkArt from "./jkArt";
+import { PLANS, PREMIUM_QUARTERLY, PRICING_NOTE, type Plan } from "./jkPlanData";
+import type { JkPlanActions } from "./jkPricing";
 
-/** One ship per tier, smallest boat to full-rigged ship. */
-const TIER_SHIP: Record<string, JkArtName> = { free: "ship1", starter: "ship2", plus: "ship3", pro: "ship4" };
+/**
+ * Pricing v2 plan cards (D18 / M19 pricing page, M00 / desktop landing): Free, Premium on
+ * solid brand blue with the quarterly option inside it, Lifetime. One card component for
+ * every place plans are sold.
+ */
 
-/** The free tier, in the same words the pricing page uses for it. */
-export const freePlan: Plan = {
-  id: "free",
-  name: "Free",
-  description: "For trying it out",
-  features: ["3 AI documents per month", "Unlimited edits", "Track up to 10 jobs", "Basic templates"],
-};
-
-export function planPrice(plan: Plan, isAnnual: boolean): { price: string; unit: string; note?: string } {
-  if (plan.id === "free") return { price: "$0", unit: "" };
-  if (plan.isOneTime) return { price: plan.oneTimePrice ?? "", unit: "one-time" };
-  if (!plan.pricing) return { price: "", unit: "" };
-  const p = isAnnual ? plan.pricing.annual : plan.pricing.monthly;
-  return { price: p.price, unit: isAnnual ? "/year" : "/month", note: `${p.trialDays}-day free trial` };
+function PlanButton({ plan, actions, onBlue }: { plan: Plan; actions: JkPlanActions; onBlue: boolean }) {
+  const loading = actions.loading === plan.action;
+  return (
+    <Button
+      type="button"
+      size="lg"
+      variant="secondary"
+      onClick={() => actions.onSelect(plan.action)}
+      disabled={actions.disabled(plan.action)}
+      aria-busy={loading || undefined}
+      className={cn(
+        "relative mt-[18px] h-[46px] w-full text-[14.5px]",
+        onBlue
+          ? "border-0 bg-premium-cta font-semibold text-premium-cta-foreground hover:bg-premium-cta/90"
+          : "jk-fx jk-fx-navy bg-transparent",
+      )}
+    >
+      <span className="relative z-[2]">{actions.label(plan.action, plan.cta)}</span>
+    </Button>
+  );
 }
 
+/** Quarterly billing, inside the Premium card: $13/month, billed $39 every 3 months. */
+function QuarterlyPanel({ actions }: { actions: JkPlanActions }) {
+  const loading = actions.loading === "premium-quarterly";
+  return (
+    <div className="-mx-2 -mb-1.5 mt-auto pt-9">
+      <div className="flex min-h-[76px] flex-wrap items-center gap-3 rounded-2xl border border-premium-foreground/35 bg-premium-pill/22 py-3 pl-[18px] pr-[18px]">
+        {/* The button drops under the text when the card is too narrow for both (phones under ~380px). */}
+        <div className="min-w-[170px] flex-1">
+          <p className="flex items-center gap-3">
+            <span className="font-mono text-[10px] font-bold uppercase tracking-[1.2px]">Quarterly</span>
+            <span className="flex h-5 shrink-0 items-center whitespace-nowrap rounded-full bg-premium-cta px-2.5 font-mono text-[9.5px] font-bold uppercase tracking-[0.8px] text-premium-cta-foreground">
+              Save {PREMIUM_QUARTERLY.save}
+            </span>
+          </p>
+          <p className="mt-[9px] text-[13px] font-medium leading-[17px]">
+            <span className="@min-[336px]:hidden">{PREMIUM_QUARTERLY.perMonth}/mo, {PREMIUM_QUARTERLY.price} every 3 months</span>
+            <span className="hidden @min-[336px]:inline">{PREMIUM_QUARTERLY.perMonth}/month, billed {PREMIUM_QUARTERLY.price} every 3 months</span>
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => actions.onSelect("premium-quarterly")}
+          disabled={actions.disabled("premium-quarterly")}
+          aria-busy={loading || undefined}
+          className="flex h-[34px] shrink-0 items-center justify-center rounded-full border-[1.2px] border-premium-foreground px-[18px] text-[13px] font-semibold transition-colors hover:bg-premium-foreground/10 disabled:opacity-60"
+        >
+          {loading ? "Opening…" : actions.label("premium-quarterly", `Buy ${PREMIUM_QUARTERLY.price}`)}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export function JkPlanCard({ plan, actions }: { plan: Plan; actions: JkPlanActions }) {
+  const premium = plan.id === "premium";
+  return (
+    <div
+      data-plan-card
+      className={cn(
+        "@container relative flex h-full flex-col rounded-[24px] px-6 pb-[22px] pt-4",
+        premium ? "jk-premium-card" : "border border-input bg-card transition-colors hover:border-border-strong",
+      )}
+    >
+      {premium && actions.trialEligible && (
+        <span className="absolute left-1/2 top-0 flex h-[22px] -translate-x-1/2 -translate-y-1/2 items-center whitespace-nowrap rounded-full bg-premium-pill px-[15px] font-mono text-[9.5px] font-bold uppercase tracking-[0.8px] text-premium-foreground">
+          3-day free trial
+        </span>
+      )}
+      {/* The whole ship, top right, faded on every side. Not on the blue card. */}
+      {plan.ship && (
+        <div className="absolute right-5 top-3 size-[104px] max-[359px]:size-[84px] lg:size-[122px] lg:@max-[335px]:size-[92px]">
+          <JkArt name={plan.ship} variant="spot" live hoverHost="[data-plan-card]" />
+        </div>
+      )}
+
+      <p className={cn("relative flex items-center gap-[11px] text-[15px] text-foreground", premium ? "font-semibold text-premium-foreground" : "font-medium")}>
+        <JkTick tone={plan.tone} className={cn("h-3.5", premium && "bg-premium-foreground")} />
+        {plan.name}
+      </p>
+      <p className="relative mt-2 flex items-baseline gap-2.5">
+        <span className={cn("text-[44px] font-medium leading-[52px] tracking-[-1.2px]", premium ? "text-premium-foreground" : "text-foreground")}>{plan.price}</span>
+        {plan.unit && <span className={cn("font-mono text-xs", premium ? "text-premium-foreground/85" : "text-subtle-foreground")}>{plan.unit}</span>}
+      </p>
+      <p className={cn("relative mt-0.5 text-[13.5px]", premium ? "font-medium text-premium-foreground/90" : "text-muted-foreground")}>
+        {plan.description}
+      </p>
+
+      <PlanButton plan={plan} actions={actions} onBlue={premium} />
+
+      <div className={cn("relative mt-6 border-t pt-[18px]", premium ? "border-premium-foreground/30" : "border-border")}>
+        <p className={cn("font-mono text-[10px] uppercase tracking-[1.2px]", premium ? "font-semibold text-premium-foreground" : "font-medium text-subtle-foreground")}>{plan.eyebrow}</p>
+        <ul className="mt-[9px] space-y-[9px]">
+          {plan.features.map((f) => (
+            <li key={f} className={cn("flex items-center gap-[10px] text-[13.5px] leading-[19px]", premium ? "font-medium text-premium-foreground" : "text-foreground")}>
+              <Check className={cn("size-[13px] shrink-0", premium ? "text-premium-foreground" : "text-ok")} strokeWidth={2.5} />
+              {f}
+            </li>
+          ))}
+        </ul>
+        {plan.missing.length > 0 && (
+          <>
+            <p className="mt-6 font-mono text-[10px] font-medium uppercase tracking-[1.2px] text-subtle-foreground">Not included:</p>
+            <ul className="mt-1.5 space-y-[9px]">
+              {plan.missing.map((f) => (
+                <li key={f} className="flex items-center gap-[10px] text-[13.5px] leading-[19px] text-subtle-foreground">
+                  <Minus className="size-[13px] shrink-0 text-border-strong" strokeWidth={2} />
+                  {f}
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      </div>
+
+      {premium && <QuarterlyPanel actions={actions} />}
+    </div>
+  );
+}
+
+/** Phones and narrow screens stack the pick first (M19 / M00): Premium, Lifetime, Free. */
+const STACK_ORDER = ["premium", "lifetime", "free"] as const;
+
 interface JkPlanCardsProps {
-  /** Plan id the signed-in user is on, if any. */
-  current?: string | null;
-  /** columns: every plan side by side. single: paid plans stacked, for modals and narrow panels. */
-  layout?: "columns" | "single";
-  includeFree?: boolean;
-  /** Show each tier's ship painting at the top of its card. */
-  showArt?: boolean;
-  isAnnual?: boolean;
-  onAnnualChange?: (annual: boolean) => void;
-  /** The button (or link) for a plan. The caller owns checkout and analytics. */
-  renderAction: (plan: Plan, opts: { isAnnual: boolean; highlighted: boolean }) => React.ReactNode;
+  actions: JkPlanActions;
+  /** "center": the pricing page note is centred on wide screens. "start": the landing keeps it left. */
+  align?: "center" | "start";
+  /** Index offset for the jk-enter stagger, when the page uses it. */
+  enterFrom?: number;
   className?: string;
 }
 
-/** The one paywall block: landing, /pricing, upgrade modal and Settings all render this. */
-export default function JkPlanCards({ current, layout = "columns", includeFree = true, showArt = false, isAnnual, onAnnualChange, renderAction, className }: JkPlanCardsProps) {
-  const [localAnnual, setLocalAnnual] = useState(false);
-  const annual = isAnnual ?? localAnnual;
-  const setAnnual = (v: boolean) => (onAnnualChange ? onAnnualChange(v) : setLocalAnnual(v));
-  const list = includeFree ? [freePlan, ...plans] : plans;
-
+/** The three cards and the note under them. Three columns from 1100px, stacked below that. */
+export default function JkPlanCards({ actions, align = "center", enterFrom, className }: JkPlanCardsProps) {
+  const enter = (i: number) => (enterFrom === undefined ? {} : { className: "jk-enter", style: { "--i": enterFrom + i } as React.CSSProperties });
+  const byId = (id: string) => PLANS.find((p) => p.id === id)!;
   return (
     <div className={className}>
-      <JkBillingSwitch annual={annual} onChange={setAnnual} className={showArt ? "mb-5 lg:mb-6" : "mb-6"} />
-
-      <div className={cn("grid gap-3 xl:gap-2.5", showArt && "gap-3.5", layout === "columns" ? (includeFree ? "sm:grid-cols-2 xl:grid-cols-4" : "md:grid-cols-3") : "grid-cols-1")}>
-        {list.map((plan, i) => {
-          const highlighted = Boolean(plan.popular);
-          const { price, unit, note } = planPrice(plan, annual);
-          const isCurrent = current != null && (current === plan.id || current === `${plan.id}-annual`);
-          return (
-            <div
-              key={plan.id}
-              data-plan-card
-              className={cn(
-                "relative flex flex-col overflow-hidden rounded-modal border",
-                showArt && "max-lg:rounded-[26px]",
-                highlighted ? "jk-glow border-plan" : "border-border-strong/70 bg-card",
-              )}
-            >
-              {showArt && TIER_SHIP[plan.id] && (
-                // The whole ship in a 162px spot at the card's top right, faded on every side (M00).
-                // Never cropped into a wide band: that zooms the painting.
-                <div className="absolute right-[3px] top-1.5 size-[162px] xl:relative xl:right-auto xl:top-auto xl:mx-auto xl:-mb-3 xl:mt-1.5 xl:size-[180px]">
-                  <JkArt name={TIER_SHIP[plan.id]} variant="spot" live hoverHost="[data-plan-card]" />
-                </div>
-              )}
-              {(isCurrent || highlighted) && (
-                <span className={cn(showArt && !isCurrent && "hidden", "jk-eyebrow absolute right-4 top-4 rounded-full px-2.5 py-1", isCurrent ? "border border-input bg-background/80 text-muted-foreground" : "bg-background/80 font-medium text-plan-text")}>
-                  {isCurrent ? "Your plan" : "Most used"}
-                </span>
-              )}
-              <div className={cn("relative flex flex-1 flex-col p-5 pt-4", showArt && "pb-4 pt-[22px]")}>
-              <p className={cn("mb-2 flex items-center gap-2.5 font-medium text-foreground", showArt && "mb-0 gap-[11px] text-base")}>
-                <JkTick tone={(Math.min(i + (includeFree ? 1 : 2), 4)) as 1 | 2 | 3 | 4} className="h-3.5" />
-                {plan.name}
-                {showArt && highlighted && !isCurrent && (
-                  <span className="ml-1.5 flex h-[18px] items-center rounded-full bg-plan/20 px-[7px] font-mono text-[9.5px] font-bold uppercase tracking-[0.8px] text-plan-text">Most used</span>
-                )}
-              </p>
-              <p className={cn("flex items-baseline gap-1.5", showArt && "mt-[11px] gap-1")}>
-                <span className={cn("text-5xl font-medium tracking-tight text-foreground", showArt && "text-[40px] leading-[48px] tracking-[-1px]")}>{price}</span>
-                {unit && <span className={cn("font-mono text-xs text-subtle-foreground", showArt && "text-[11.5px]")}>{unit}</span>}
-              </p>
-              <p className={cn("mt-2 min-h-10 text-sm text-muted-foreground", showArt && "relative mt-1.5 min-h-[76px] max-w-[165px] text-[13px] leading-[19px] xl:min-h-[38px] xl:max-w-none")}>
-                {plan.description}
-                {note ? `. ${note}.` : ""}
-              </p>
-              <ul className={cn("my-5 flex-1 space-y-2.5 border-t border-border pt-5", showArt && "mb-[22px] mt-[18px] space-y-[7px] pt-2.5", showArt && highlighted && "border-border-strong")}>
-                {plan.features.map((f) => (
-                  <li key={f} className={cn("flex items-start gap-2.5 text-sm text-foreground", showArt && "items-center gap-[11px] text-[13.5px] leading-[19px]")}>
-                    <Check className={cn("mt-0.5 size-4 shrink-0", highlighted ? "text-plan-text" : "text-ok")} />
-                    <span>{f}</span>
-                  </li>
-                ))}
-              </ul>
-              {renderAction(plan, { isAnnual: annual, highlighted })}
-              </div>
-            </div>
-          );
-        })}
+      <div className="grid gap-4 min-[1100px]:hidden">
+        {STACK_ORDER.map((id, i) => (
+          <div key={id} {...enter(i)} className={cn("w-full max-w-[600px]", enter(i).className)}>
+            <JkPlanCard plan={byId(id)} actions={actions} />
+          </div>
+        ))}
       </div>
-      <p className={cn("jk-eyebrow mt-4 text-subtle-foreground", showArt && "mt-[19px] text-[9px] tracking-[1.2px] lg:mt-4 lg:text-[0.6875rem] lg:tracking-[0.14em]")}>Every plan includes unlimited edits · Cancel anytime</p>
+      <div className="hidden grid-cols-3 gap-4 min-[1100px]:grid">
+        {PLANS.map((plan, i) => (
+          <div key={plan.id} {...enter(i)}>
+            <JkPlanCard plan={plan} actions={actions} />
+          </div>
+        ))}
+      </div>
+      <p
+        className={cn(
+          "mt-[18px] font-mono text-[9px] uppercase leading-4 tracking-[1.2px] text-subtle-foreground lg:mt-[30px] lg:text-[10px]",
+          align === "center" ? "min-[1100px]:text-center" : "lg:text-[11px] lg:tracking-[1.5px]",
+        )}
+      >
+        {PRICING_NOTE}
+      </p>
     </div>
   );
 }
