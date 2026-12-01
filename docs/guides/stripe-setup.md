@@ -45,7 +45,11 @@ NEXT_PUBLIC_APP_URL=http://localhost:3000  # or https://yourdomain.com
    - The old Starter, Plus, Plus Annual and Pro Annual prices are no longer sold.
 3. Copy each Price ID and add to `.env.local` (and Vercel).
 4. Customer portal (Settings → Billing → Customer portal): allow switching between the Premium monthly and quarterly prices, and from the old Plus prices to Premium. Checkout sends someone who already has a live subscription to the portal instead of selling a second one.
-5. The 3-day trial is only for a customer's first subscription (checkout checks their Stripe history). Lifetime checkout refuses someone with a running subscription (cancel first) or who already owns Lifetime.
+5. The 3-day trial is only for a customer's first subscription (checkout checks their Stripe history).
+6. Moving between plans never asks the customer to cancel anything:
+   - A subscriber who picks the other Premium price (monthly ↔ quarterly) lands on Stripe's confirm screen for that switch (`flow_data: subscription_update_confirm`). The portal configuration must list both Premium prices, with quantity changes turned off.
+   - Buying Lifetime with a running subscription is allowed. Once Lifetime is paid, the webhook sets that subscription to stop renewing (a trial ends without a charge; a paid period runs out, then Lifetime takes over). Checkout shows a note about this above the pay button.
+7. A full refund or a chargeback on a Lifetime payment takes Lifetime away; a chargeback that is won gives it back. A partial refund keeps it. Checkout refuses a second Lifetime only while the first still counts.
 
 ### 3.2 Configure Webhooks
 
@@ -56,6 +60,8 @@ NEXT_PUBLIC_APP_URL=http://localhost:3000  # or https://yourdomain.com
    - `checkout.session.completed`
    - `customer.subscription.updated`
    - `customer.subscription.deleted`
+   - `charge.refunded` (takes Lifetime away after a full refund)
+   - `charge.dispute.created` and `charge.dispute.closed` (chargebacks on Lifetime)
 4. Copy the Webhook Signing Secret to `.env.local` as `STRIPE_WEBHOOK_SECRET`
 
 ### 3.3 Configure Customer Portal

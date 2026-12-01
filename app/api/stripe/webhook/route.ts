@@ -4,6 +4,7 @@ import { ConvexHttpClient } from "convex/browser";
 import { api } from "@/convex/_generated/api";
 import { planIdForPrice } from "@/lib/billing/catalog";
 import { rowStatusFor } from "@/convex/subscriptionWrites";
+import { lifetimeStillPaid, subscriptionsToStop } from "@/lib/billing/lifetime";
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || "sk_test_default", {
   apiVersion: "2025-12-15.clover",
@@ -29,6 +30,85 @@ function periodOf(subscription: Stripe.Subscription): { start: number; end: numb
 function customerIdOf(customer: string | Stripe.Customer | Stripe.DeletedCustomer | null): string {
   if (!customer) return "";
   return typeof customer === "string" ? customer : customer.id;
+}
+
+function idOf(ref: string | { id: string } | null | undefined): string {
+  if (!ref) return "";
+  return typeof ref === "string" ? ref : ref.id;
+}
+
+/**
+ * Makes the app match Stripe for one Lifetime payment: grants Lifetime while the payment
+ * stands, takes it away after a full refund or a chargeback, and gives it back if the
+ * chargeback is won. Reads Stripe's current state each time, so retried and out-of-order
+ * events all end up in the same place.
+ *
+ * Payments that aren't Lifetime purchases (subscription invoices) are ignored unless the
+ * caller already knows it's Lifetime from the checkout's line items.
+ */
+async function syncLifetime(
+  convex: ConvexHttpClient,
+  paymentIntentId: string,
+  opts: {
+    /** True from the checkout events: the line items already show a Lifetime purchase. */
+    knownLifetime?: boolean;
+    userId?: string;
+    customerId?: string;
+    customerName?: string;
+  } = {}
+) {
+  if (!paymentIntentId) return;
+  const intent = await stripe.paymentIntents.retrieve(paymentIntentId, { expand: ["latest_charge"] });
+  if (!opts.knownLifetime && intent.metadata?.plan !== "lifetime") return;
+
+  const charge = intent.latest_charge && typeof intent.latest_charge !== "string" ? intent.latest_charge : null;
+  const disputes = await stripe.disputes.list({ payment_intent: intent.id, limit: 10 });
+  const stillPaid = lifetimeStillPaid({
+    paymentIntentStatus: intent.status,
+    chargeRefunded: !!charge?.refunded,
+    disputeStatuses: disputes.data.map((d) => d.status),
+  });
+
+  if (!stillPaid) {
+    const result = await convex.mutation(api.subscriptions.revokeLifetime, { serverSecret, paymentId: intent.id });
+    console.log(`[Webhook] Lifetime ${intent.id} no longer paid (refund or chargeback): revoked=${result.revoked}`);
+    return;
+  }
+
+  const userId = opts.userId || intent.metadata?.userId;
+  if (!userId) {
+    // Paid but not linked to an account: fail loudly so it shows in Stripe's webhook log.
+    throw new Error(`Lifetime payment ${intent.id} has no userId in its metadata`);
+  }
+  const stripeCustomerId = customerIdOf(intent.customer) || opts.customerId || "";
+  await convex.mutation(api.subscriptions.grantLifetime, {
+    serverSecret,
+    userId,
+    name: opts.customerName,
+    stripeCustomerId,
+    paymentId: intent.id,
+  });
+  console.log(`[Webhook] Lifetime granted for ${intent.id}`);
+
+  // They own Lifetime now: stop the Premium subscription they had when they bought it, so
+  // they never pay for both and never have to cancel it themselves. Only on the purchase
+  // itself, not on later refund or chargeback events. The subscription events that follow
+  // update the row.
+  if (opts.knownLifetime && stripeCustomerId) {
+    const subs = await stripe.subscriptions.list({ customer: stripeCustomerId, status: "all", limit: 20 });
+    const { stopRenewing, cancelNow } = subscriptionsToStop(subs.data, intent.created);
+    for (const id of stopRenewing) {
+      await stripe.subscriptions.update(id, {
+        cancel_at_period_end: true,
+        metadata: { endedBy: "lifetime" },
+      });
+      console.log(`[Webhook] ${id} stops renewing: the customer bought Lifetime`);
+    }
+    for (const id of cancelNow) {
+      await stripe.subscriptions.cancel(id);
+      console.log(`[Webhook] ${id} cancelled (behind on payment): the customer bought Lifetime`);
+    }
+  }
 }
 
 export async function POST(request: NextRequest) {
@@ -97,23 +177,31 @@ export async function POST(request: NextRequest) {
           const items = await stripe.checkout.sessions.listLineItems(session.id, { limit: 5 });
           const priceIds = items.data.map((i) => i.price?.id || "");
           if (priceIds.some((id) => planIdForPrice(id) === "lifetime")) {
-            if (!userId) {
-              // Paid but not linked to an account: fail loudly so it shows in Stripe's webhook log.
-              throw new Error(`Lifetime checkout ${session.id} has no userId in its metadata`);
-            }
-            const paymentId = typeof session.payment_intent === "string"
-              ? session.payment_intent
-              : session.payment_intent?.id || session.id;
-            await convex.mutation(api.subscriptions.grantLifetime, {
-              serverSecret,
-              userId,
-              name: customerName,
-              stripeCustomerId,
-              paymentId,
-            });
-            console.log(`[Webhook] Lifetime granted for checkout ${session.id}`);
+            const paymentIntentId = idOf(session.payment_intent);
+            if (!paymentIntentId) throw new Error(`Lifetime checkout ${session.id} has no payment intent`);
+            await syncLifetime(convex, paymentIntentId, { knownLifetime: true, userId, customerId: stripeCustomerId, customerName });
           }
         }
+        break;
+      }
+
+      // A refund or chargeback on a Lifetime payment takes Lifetime away; a won chargeback
+      // gives it back. syncLifetime ignores payments that aren't Lifetime.
+      case "charge.refunded": {
+        const charge = event.data.object as Stripe.Charge;
+        await syncLifetime(convex, idOf(charge.payment_intent));
+        break;
+      }
+
+      case "charge.dispute.created":
+      case "charge.dispute.closed": {
+        const dispute = event.data.object as Stripe.Dispute;
+        let paymentIntentId = idOf(dispute.payment_intent);
+        if (!paymentIntentId && dispute.charge) {
+          const charge = await stripe.charges.retrieve(idOf(dispute.charge));
+          paymentIntentId = idOf(charge.payment_intent);
+        }
+        await syncLifetime(convex, paymentIntentId);
         break;
       }
 

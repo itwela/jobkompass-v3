@@ -334,10 +334,14 @@ const schema = defineSchema({
     // so the person falls back to Lifetime when that subscription ends.
     lifetimePurchasedAt: v.optional(v.number()),
     lifetimePaymentId: v.optional(v.string()),
+    // Set when Lifetime was taken away because its payment was fully refunded or charged back.
+    lifetimeRevokedAt: v.optional(v.number()),
+    lifetimeRevokedPaymentId: v.optional(v.string()),
     createdAt: v.number(),
     updatedAt: v.number(),
   }).index("by_user", ["userId"])
-    .index("by_stripe_subscription", ["stripeSubscriptionId"]),
+    .index("by_stripe_subscription", ["stripeSubscriptionId"])
+    .index("by_lifetime_payment", ["lifetimePaymentId"]),
 
   // Referrals table
   referrals: defineTable({

@@ -58,6 +58,7 @@ import type * as rateLimitConfig from "../rateLimitConfig.js";
 import type * as rateLimits from "../rateLimits.js";
 import type * as resources from "../resources.js";
 import type * as resumeShares from "../resumeShares.js";
+import type * as subscriptionWrites from "../subscriptionWrites.js";
 import type * as subscriptions from "../subscriptions.js";
 import type * as tailoring from "../tailoring.js";
 import type * as threads from "../threads.js";
@@ -121,6 +122,7 @@ declare const fullApi: ApiFromModules<{
   rateLimits: typeof rateLimits;
   resources: typeof resources;
   resumeShares: typeof resumeShares;
+  subscriptionWrites: typeof subscriptionWrites;
   subscriptions: typeof subscriptions;
   tailoring: typeof tailoring;
   threads: typeof threads;

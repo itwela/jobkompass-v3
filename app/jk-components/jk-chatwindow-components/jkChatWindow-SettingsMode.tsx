@@ -22,7 +22,7 @@ import { toast } from "@/lib/toast"
 import { cn } from "@/lib/utils"
 import { mainAssets } from "@/app/lib/constants"
 import { RESUME_TEMPLATES, canUseResumeTemplate, resumeTemplateMinRank } from "@/lib/templates"
-import { normalizePlanId, requiredPlanBadge, LIFETIME_PLAN_ID, RANK_LIFETIME, RANK_PREMIUM, type PlanRank } from "@/convex/plans"
+import { hasLifetime, normalizePlanId, requiredPlanBadge, LIFETIME_PLAN_ID, RANK_LIFETIME, RANK_PREMIUM, type PlanRank } from "@/convex/plans"
 import { planName } from "@/lib/upgradeOffer"
 import { BILLING_PRICE } from "../jkPlanData"
 import JkAppPageHeader from "../jk-app/jkAppPageHeader"
@@ -219,10 +219,13 @@ export default function JkCW_SettingsMode() {
     if (base === LIFETIME_PLAN_ID) return `${price} · never renews`
     const end = subscription?.currentPeriodEnd as number | undefined
     const trialEnd = subscription?.trialEnd as number | undefined
-    if (trialEnd && trialEnd > Date.now()) return `${price} · trial ends ${fmtDate(trialEnd)}`
+    // Bought Lifetime while on Premium: Premium runs out, then Lifetime takes over.
+    const thenLifetime = hasLifetime(subscription) ? ", then Lifetime" : ""
+    if (trialEnd && trialEnd > Date.now()) return `${price} · trial ends ${fmtDate(trialEnd)}${thenLifetime}`
     // Rows written before Dec 2026 can carry no period end (NaN): show the price alone.
     if (!end || !Number.isFinite(end)) return price
-    return `${price} · ${subscription?.cancelAtPeriodEnd || subscription?.status === "canceled" || base === "starter" ? "ends" : "renews"} ${fmtDate(end)}`
+    const ending = subscription?.cancelAtPeriodEnd || subscription?.status === "canceled" || base === "starter"
+    return `${price} · ${ending ? "ends" : "renews"} ${fmtDate(end)}${ending ? thenLifetime : ""}`
   }, [paid, base, subscription])
 
   const saveProfile = async () => {

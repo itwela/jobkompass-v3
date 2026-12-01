@@ -24,9 +24,6 @@ export interface JkPlanActions {
   trialEligible: boolean
 }
 
-/** Shown when someone on a running subscription picks Lifetime (the server says the same). */
-export const CANCEL_FIRST_MESSAGE = 'Your Premium plan is still running. Cancel it in Settings under Manage billing, then buy Lifetime.'
-
 /**
  * The 3-day trial is for someone's first subscription only (the checkout route enforces it
  * against Stripe). A row that ever held a subscription means no trial; a Lifetime-only row
@@ -38,23 +35,20 @@ export function trialEligibleFor(subscription: { stripeSubscriptionId?: string |
 }
 
 /**
- * Opens Stripe Checkout for a plan (or the billing portal, when the server says the person
- * already has a live subscription to switch). Signed-out people go to sign-up first.
+ * Opens Stripe Checkout for a plan, or Stripe's confirm screen when someone who already
+ * subscribes switches between monthly and quarterly. Buying Lifetime with a running
+ * subscription goes to checkout too: that subscription stops renewing once Lifetime is
+ * paid. Signed-out people go to sign-up first.
  */
 export function useJkCheckout(surface: 'pricing' | 'pricing_modal') {
   const router = useRouter()
   const { user, isAuthenticated } = useAuth()
-  const { subscription } = useSubscription()
   const [loading, setLoading] = useState<CheckoutPlan | null>(null)
 
   const start = async (checkout: CheckoutPlan): Promise<boolean> => {
     if (!isAuthenticated || !user) {
       trackPlanUpgrade({ surface, checkout, authenticated: false })
       router.push('/auth?mode=signup')
-      return false
-    }
-    if (checkout === 'lifetime' && hasLiveSubscription(subscription)) {
-      toast.error('Cancel Premium first', { description: CANCEL_FIRST_MESSAGE, duration: 6000 })
       return false
     }
     setLoading(checkout)
@@ -68,12 +62,12 @@ export function useJkCheckout(surface: 'pricing' | 'pricing_modal') {
       })
       const data = await res.json()
       if (data.portalUrl) {
-        // Already subscribed: switching between monthly and quarterly happens in billing.
+        // Already subscribed: Stripe's screen to confirm the switch (or the billing portal).
         window.location.href = data.portalUrl
         return true
       }
       if (res.status === 409 && data.error) {
-        // Would double-charge (Lifetime on top of a running plan, or Lifetime twice).
+        // Would double-charge: they already own Lifetime.
         toast.error(data.error, { duration: 6000 })
         setLoading(null)
         return false
@@ -104,6 +98,9 @@ export function useJkPlanActions(surface: 'pricing' | 'pricing_modal', opts: { s
   const current = normalizePlanId(planId)
   const ownsLifetime = hasLifetime(subscription)
   const trialEligible = trialEligibleFor(subscription)
+  // Already paying for Premium: the other Premium price is a switch, not a new purchase.
+  const subscribed = hasLiveSubscription(subscription)
+  const isSwitch = (action: PlanAction) => subscribed && (action === 'premium-monthly' || action === 'premium-quarterly')
 
   const isCurrent = (action: PlanAction) =>
     (action === 'premium-monthly' && (current === 'premium' || current === 'pro')) ||
@@ -115,8 +112,9 @@ export function useJkPlanActions(surface: 'pricing' | 'pricing_modal', opts: { s
     trialEligible,
     label: (action, fallback) => {
       if (action === 'free') return isAuthenticated ? 'Go to the app' : fallback
-      if (loading === action) return 'Opening checkout…'
+      if (loading === action) return isSwitch(action) ? 'Opening billing…' : 'Opening checkout…'
       if (isCurrent(action)) return action === 'lifetime' ? 'You own Lifetime' : action === 'premium-quarterly' ? 'Current' : 'Current plan'
+      if (isSwitch(action)) return action === 'premium-quarterly' ? 'Switch' : 'Switch to monthly'
       if (action === 'premium-monthly' && !trialEligible) return 'Start Premium'
       return fallback
     },

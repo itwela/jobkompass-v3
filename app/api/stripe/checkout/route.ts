@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import Stripe from "stripe";
 import { resolveCheckout } from "@/lib/billing/catalog";
 import { billingCaller } from "@/lib/billing/caller";
-import { hasLifetime, hasLiveSubscription } from "@/convex/plans";
+import { hasLifetime } from "@/convex/plans";
+import { lifetimeCheckoutNote, planSwitch } from "@/lib/billing/lifetime";
 
 // Initialize Stripe
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || "sk_test_default", {
@@ -11,8 +12,6 @@ const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || "sk_test_default", {
 
 const LIVE_STATUSES = new Set(["active", "trialing", "past_due"]);
 
-const CANCEL_FIRST_MESSAGE = "Your Premium plan is still running. Cancel it in Settings under Manage billing, then buy Lifetime.";
-
 /**
  * Starts a Stripe Checkout for one of the plans on sale (lib/billing/catalog.ts).
  * Body: { plan: "premium-monthly" | "premium-quarterly" | "lifetime" }. The person, their
@@ -20,9 +19,10 @@ const CANCEL_FIRST_MESSAGE = "Your Premium plan is still running. Cancel it in S
  * catalog. Nothing in the body is trusted beyond which plan was picked.
  *
  * Returns { checkoutUrl }, or { portalUrl } when the person already has a live
- * subscription (they switch between monthly and quarterly in Stripe's billing portal
- * instead of paying for two subscriptions), or 409 { error } for a Lifetime purchase
- * that would double-charge them.
+ * subscription: switching between monthly and quarterly opens Stripe's confirm screen for
+ * that switch instead of starting a second subscription. Buying Lifetime with a running
+ * subscription is allowed; the webhook stops that subscription from renewing once
+ * Lifetime is paid. 409 { error } only for someone who already owns Lifetime.
  */
 export async function POST(request: NextRequest) {
   try {
@@ -73,22 +73,17 @@ export async function POST(request: NextRequest) {
     const liveInStripe = history.data.some((s) => LIVE_STATUSES.has(s.status));
 
     if (entry.mode === "subscription" && liveInStripe) {
-      const portal = await stripe.billingPortal.sessions.create({
-        customer: customer.id,
-        return_url: `${baseUrl}/app`,
-      });
-      return NextResponse.json({ portalUrl: portal.url });
+      return NextResponse.json({ portalUrl: await switchPlanUrl(customer.id, history.data, entry.priceId, `${baseUrl}/app`) });
     }
 
+    // Shown above the pay button when buying Lifetime with a running subscription: that
+    // subscription stops renewing on its own once Lifetime is paid (see the webhook).
+    let lifetimeNote: string | null = null;
     if (entry.checkout === "lifetime") {
-      // Lifetime doesn't stop a running subscription by itself: ask them to cancel it first
-      // rather than charge $99 on top of a plan that keeps renewing.
-      if (liveInStripe || hasLiveSubscription(caller.subscription)) {
-        return NextResponse.json({ error: CANCEL_FIRST_MESSAGE }, { status: 409 });
-      }
       if (hasLifetime(caller.subscription) || (await ownsLifetimeInStripe(customer.id))) {
         return NextResponse.json({ error: "You already own Lifetime." }, { status: 409 });
       }
+      lifetimeNote = lifetimeCheckoutNote(history.data);
     }
 
     // The 3-day trial is for someone's first subscription only, so it can't be restarted
@@ -111,6 +106,7 @@ export async function POST(request: NextRequest) {
       success_url: `${baseUrl}/stripe/success?session_id={CHECKOUT_SESSION_ID}${planQuery}`,
       cancel_url: `${baseUrl}/pricing`,
       metadata,
+      ...(lifetimeNote ? { custom_text: { submit: { message: lifetimeNote } } } : {}),
       ...(entry.mode === "subscription"
         ? {
             subscription_data: {
@@ -134,14 +130,67 @@ export async function POST(request: NextRequest) {
   }
 }
 
-/** A paid Lifetime on this Stripe customer that the row may not show yet (webhook still in flight). */
+/**
+ * The billing page for someone who already subscribes and picked a Premium price: Stripe's
+ * confirm screen for switching to that price when it's a clean switch, else the portal home
+ * (a subscription they already cancelled can be renewed there).
+ */
+async function switchPlanUrl(
+  customerId: string,
+  subscriptions: Stripe.Subscription[],
+  priceId: string,
+  returnUrl: string
+): Promise<string> {
+  const target = planSwitch(
+    subscriptions.map((s) => ({
+      id: s.id,
+      status: s.status,
+      cancel_at_period_end: s.cancel_at_period_end,
+      cancel_at: s.cancel_at,
+      items: s.items.data.map((i) => ({ id: i.id, priceId: i.price.id })),
+    })),
+    priceId
+  );
+  if (target.kind === "confirm") {
+    try {
+      const confirm = await stripe.billingPortal.sessions.create({
+        customer: customerId,
+        return_url: returnUrl,
+        flow_data: {
+          type: "subscription_update_confirm",
+          subscription_update_confirm: {
+            subscription: target.subscriptionId,
+            items: [{ id: target.itemId, price: priceId, quantity: 1 }],
+          },
+          after_completion: { type: "redirect", redirect: { return_url: returnUrl } },
+        },
+      });
+      return confirm.url;
+    } catch (e) {
+      // e.g. a subscription on an old price the portal can't switch from.
+      console.error("Plan switch screen failed, opening the billing portal instead:", e);
+    }
+  }
+  const portal = await stripe.billingPortal.sessions.create({ customer: customerId, return_url: returnUrl });
+  return portal.url;
+}
+
+/**
+ * A Lifetime on this Stripe customer that the row may not show yet (webhook still in
+ * flight). A refunded or charged-back one doesn't count: they can buy Lifetime again.
+ */
 async function ownsLifetimeInStripe(customerId: string): Promise<boolean> {
   try {
     const found = await stripe.paymentIntents.search({
       query: `customer:'${customerId}' AND status:'succeeded' AND metadata['plan']:'lifetime'`,
-      limit: 1,
+      limit: 5,
+      expand: ["data.latest_charge"],
     });
-    return found.data.length > 0;
+    return found.data.some((intent) => {
+      const charge = intent.latest_charge;
+      if (!charge || typeof charge === "string") return true;
+      return !charge.refunded && !charge.disputed;
+    });
   } catch (e) {
     // Search is a convenience on top of the row check above; never block checkout on it.
     console.error("Lifetime lookup failed:", e);

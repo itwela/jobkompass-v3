@@ -1,7 +1,7 @@
 import { ConvexError, v } from "convex/values";
 import { mutation, query, type MutationCtx } from "./_generated/server";
 import { getAuthUserId } from "@convex-dev/auth/server";
-import { lifetimePatch, placeSubscriptionEvent } from "./subscriptionWrites";
+import { lifetimePatch, lifetimeRevokePatch, placeSubscriptionEvent } from "./subscriptionWrites";
 
 // Get user's subscription
 export const getUserSubscription = query({
@@ -221,6 +221,30 @@ export const grantLifetime = mutation({
       createdAt: now,
       updatedAt: now,
     });
+  },
+});
+
+/**
+ * Takes Lifetime away after its payment was fully refunded or charged back. Idempotent, and
+ * keyed by the payment so it only ever touches the row that payment paid for.
+ */
+export const revokeLifetime = mutation({
+  args: {
+    serverSecret: v.string(),
+    /** The Stripe payment intent id the Lifetime was bought with. */
+    paymentId: v.string(),
+  },
+  handler: async (ctx, { serverSecret, paymentId }) => {
+    assertServerSecret(serverSecret);
+    const row = await ctx.db
+      .query("subscriptions")
+      .withIndex("by_lifetime_payment", (q) => q.eq("lifetimePaymentId", paymentId))
+      .first();
+    if (!row) return { revoked: false };
+    const patch = lifetimeRevokePatch(row, { paymentId, now: Date.now() });
+    if (!patch) return { revoked: false };
+    await ctx.db.patch(row._id, patch);
+    return { revoked: true };
   },
 });
 
