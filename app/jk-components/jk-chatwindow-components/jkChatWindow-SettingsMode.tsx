@@ -20,7 +20,7 @@ import { useJobKompassChatWindow } from "@/providers/jkChatWindowProvider"
 import { Button } from "@/components/ui/button"
 import { toast } from "@/lib/toast"
 import { cn } from "@/lib/utils"
-import { mainAssets } from "@/app/lib/constants"
+import { CHROME_EXTENSION_URL, mainAssets } from "@/app/lib/constants"
 import { RESUME_TEMPLATES, canUseResumeTemplate, resumeTemplateMinRank } from "@/lib/templates"
 import { hasLifetime, normalizePlanId, requiredPlanBadge, LIFETIME_PLAN_ID, RANK_LIFETIME, RANK_PREMIUM, type PlanRank } from "@/convex/plans"
 import { planName } from "@/lib/upgradeOffer"
@@ -398,7 +398,11 @@ export default function JkCW_SettingsMode() {
             </div>
           ) : (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-[16px] border border-dashed border-input px-[18px] py-4">
-              <p className="text-[13.5px] text-muted-foreground">{rank < RANK_LIFETIME ? "The extension is part of Premium and Lifetime." : "Create a key, then paste it into the extension."}</p>
+              <p className="text-[13.5px] text-muted-foreground">
+                {rank < RANK_LIFETIME ? "The extension is part of Premium and Lifetime." : (
+                  <>Install it from the <a href={CHROME_EXTENSION_URL} target="_blank" rel="noopener noreferrer" className="font-medium text-foreground underline underline-offset-4 hover:text-primary">Chrome Web Store</a>, then create a key and paste it in.</>
+                )}
+              </p>
               <Button variant="outline" className="h-9 px-5" disabled={busy === "ext"} onClick={newExtensionKey}>{rank < RANK_LIFETIME ? "See Premium" : "Create key"}</Button>
             </div>
           )}

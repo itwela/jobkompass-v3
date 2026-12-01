@@ -1,3 +1,5 @@
+import { CHROME_EXTENSION_URL } from "@/app/lib/constants";
+
 /**
  * What the public menu offers, shared by the desktop dropdowns (jkNavMenu.tsx) and the
  * phone menu (jkMobileMenu.tsx). Top level stays short (Product, Resources, Pricing); the
@@ -10,6 +12,8 @@ export interface NavItem {
   href: string;
   /** Small mono tag after the label. */
   tag?: "Free" | "New";
+  /** Opens another site in a new tab (shown with an arrow). */
+  external?: boolean;
 }
 
 export interface NavGroup {
@@ -47,7 +51,7 @@ export const NAV_MENUS: NavMenu[] = [
       {
         title: "Works where you do",
         items: [
-          { label: "Chrome extension", note: "Save a job from any posting", href: "/#save" },
+          { label: "Chrome extension", note: "Save a job from any posting", href: CHROME_EXTENSION_URL, external: true },
           { label: "jk CLI and AI agents", note: "Claude Code, Cursor or your terminal", href: "/#cli" },
           { label: "Free resume generator", note: "No account needed", href: "/free-resume-generator", tag: "Free" },
         ],

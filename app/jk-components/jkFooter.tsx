@@ -1,6 +1,6 @@
 import Link from "next/link"
 import Image from "next/image"
-import { mainAssets } from "../lib/constants"
+import { CHROME_EXTENSION_URL, mainAssets } from "../lib/constants"
 import JkThemeSwitch from "./jkThemeSwitch"
 
 const COLUMNS: { heading: string; links: { label: string; href: string }[] }[] = [
@@ -40,7 +40,7 @@ const PHONE_COLUMNS: typeof COLUMNS = [
       { label: "My Jobs", href: "/app?mode=my-jobs" },
       { label: "My Documents", href: "/app?mode=documents" },
       { label: "Interview Prep", href: "/app?mode=interview-prep" },
-      { label: "Chrome extension", href: "/#product" },
+      { label: "Chrome extension", href: CHROME_EXTENSION_URL },
       { label: "CLI", href: "/#cli" },
     ],
   },
@@ -56,6 +56,15 @@ const PHONE_COLUMNS: typeof COLUMNS = [
     ],
   },
 ]
+
+/** In-site links use next/link; another site (the Chrome Web Store) opens in a new tab. */
+function FooterLink({ label, href }: { label: string; href: string }) {
+  const className = "text-muted-foreground transition-colors hover:text-foreground"
+  if (href.startsWith("http")) {
+    return <a href={href} target="_blank" rel="noopener noreferrer" className={className}>{label}</a>
+  }
+  return <Link href={href} className={className}>{label}</Link>
+}
 
 export default function JkFooter() {
   return (
@@ -75,7 +84,7 @@ export default function JkFooter() {
                 <p className="font-mono text-[9.5px] font-medium uppercase tracking-[1.4px] text-subtle-foreground">{c.heading}</p>
                 <ul className="mt-2 space-y-[7px] text-[13.5px] leading-[19px]">
                   {c.links.map((l) => (
-                    <li key={l.label}><Link href={l.href} className="text-muted-foreground transition-colors hover:text-foreground">{l.label}</Link></li>
+                    <li key={l.label}><FooterLink {...l} /></li>
                   ))}
                 </ul>
               </nav>
@@ -87,7 +96,7 @@ export default function JkFooter() {
                 <p className="jk-eyebrow text-subtle-foreground">{c.heading}</p>
                 <ul className="mt-4 space-y-2.5 text-sm">
                   {c.links.map((l) => (
-                    <li key={l.label}><Link href={l.href} className="text-muted-foreground transition-colors hover:text-foreground">{l.label}</Link></li>
+                    <li key={l.label}><FooterLink {...l} /></li>
                   ))}
                 </ul>
               </nav>

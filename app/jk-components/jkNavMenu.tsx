@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { ChevronDown, ChevronRight } from "lucide-react";
+import { ArrowUpRight, ChevronDown, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { NAV_MENUS, NAV_PRICING, type NavItem, type NavMenu } from "./jkNavData";
 
@@ -18,19 +18,38 @@ export function JkNavTag({ tag }: { tag: NonNullable<NavItem["tag"]> }) {
   );
 }
 
+/** A menu link: in-site with next/link, another site in a new tab with an arrow after the label. */
+export function JkNavLink({ item, onPick, className, children }: { item: NavItem; onPick: () => void; className: string; children: React.ReactNode }) {
+  if (item.external) {
+    return (
+      <a href={item.href} target="_blank" rel="noopener noreferrer" onClick={onPick} className={className}>
+        {children}
+      </a>
+    );
+  }
+  return <Link href={item.href} onClick={onPick} className={className}>{children}</Link>;
+}
+
+export function JkNavLabel({ item, className }: { item: NavItem; className: string }) {
+  return (
+    <span className={cn("flex items-center gap-2", className)}>
+      {item.label}
+      {item.external && <ArrowUpRight aria-label="opens in a new tab" className="-ml-1 size-3.5 text-subtle-foreground transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5" />}
+      {item.tag && <JkNavTag tag={item.tag} />}
+    </span>
+  );
+}
+
 function PanelItem({ item, onPick }: { item: NavItem; onPick: () => void }) {
   return (
-    <Link
-      href={item.href}
-      onClick={onPick}
+    <JkNavLink
+      item={item}
+      onPick={onPick}
       className="group -mx-3 block rounded-[14px] px-3 py-2.5 outline-none transition-colors hover:bg-foreground/[0.05] focus-visible:bg-foreground/[0.07]"
     >
-      <span className="flex items-center gap-2 text-[16px] font-medium leading-6 tracking-[-0.2px] text-foreground">
-        {item.label}
-        {item.tag && <JkNavTag tag={item.tag} />}
-      </span>
+      <JkNavLabel item={item} className="text-[16px] font-medium leading-6 tracking-[-0.2px] text-foreground" />
       <span className="block text-[13.5px] leading-5 text-muted-foreground transition-colors group-hover:text-foreground/80">{item.note}</span>
-    </Link>
+    </JkNavLink>
   );
 }
 

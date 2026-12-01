@@ -11,7 +11,7 @@ import JkThemeSwitch from "./jkThemeSwitch";
 import JkGetStartedButton from "./jkGetStartedButton";
 import { HERO_LOOP_FRAGMENT, HERO_LOOP_SECONDS, HERO_LOOP_SPACE } from "./jk-landing/jkHeroLoopShader";
 import { NAV_MENUS, NAV_PRICING, type NavMenu } from "./jkNavData";
-import { JkNavTag } from "./jkNavMenu";
+import { JkNavLabel, JkNavLink } from "./jkNavMenu";
 
 // Anchored on Open (full-screen, oversized links), Tesla (one-line subtitle under each
 // item) and Peacock (the page blurs behind the menu). Product and Resources open in place
@@ -51,13 +51,10 @@ function MenuGroup({ menu, expanded, onToggle, onClose, reduce }: { menu: NavMen
                   <ul>
                     {g.items.map((item) => (
                       <li key={item.label}>
-                        <Link href={item.href} onClick={onClose} className="-mx-3 block rounded-[14px] px-3 py-2 transition-colors hover:bg-card/80">
-                          <span className="flex items-center gap-2 text-[17px] font-medium leading-6 text-foreground">
-                            {item.label}
-                            {item.tag && <JkNavTag tag={item.tag} />}
-                          </span>
+                        <JkNavLink item={item} onPick={onClose} className="group -mx-3 block rounded-[14px] px-3 py-2 transition-colors hover:bg-card/80">
+                          <JkNavLabel item={item} className="text-[17px] font-medium leading-6 text-foreground" />
                           <span className="block text-[13px] leading-[18px] text-muted-foreground">{item.note}</span>
-                        </Link>
+                        </JkNavLink>
                       </li>
                     ))}
                   </ul>
