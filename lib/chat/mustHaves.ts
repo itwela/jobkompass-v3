@@ -162,13 +162,27 @@ export function scoreMustHaves(terms: string[], baseResume: unknown): MustHaves 
   return { total: met.length + missing.length, met, missing, matched };
 }
 
+/**
+ * unpdf's bundled pdf.js calls Promise.try, which Node only has from v24. On older
+ * runtimes every count failed silently and came back undefined.
+ */
+function ensurePromiseTry(): void {
+  const P = Promise as unknown as { try?: unknown };
+  if (typeof P.try === "function") return;
+  P.try = <T>(fn: (...args: unknown[]) => T | PromiseLike<T>, ...args: unknown[]) =>
+    new Promise<T>((resolve) => resolve(fn(...args)));
+}
+
 /** Page count of a PDF. */
 export async function countPdfPages(pdf: Uint8Array): Promise<number | undefined> {
   try {
+    ensurePromiseTry();
     const { getDocumentProxy } = await import("unpdf");
     const doc = await getDocumentProxy(new Uint8Array(pdf));
     return doc.numPages;
-  } catch {
+  } catch (e) {
+    // A silent failure here hid every page count on Node < 24; say so in the logs.
+    console.warn("[countPdfPages] could not read the PDF:", e instanceof Error ? e.message.slice(0, 200) : e);
     return undefined;
   }
 }

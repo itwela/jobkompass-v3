@@ -39,6 +39,10 @@ Copy-to-AI (`lib/copyToAiPrompts.ts`) is prompt-only. The free-resume screen put
 
 A PDF whose text helper returns nothing still uses a text layer, including readable text that is not stored as a text-showing operator, when one is in the file. That text is grounding, so a real employer in it can be kept. Short extracted text is used even when it is too short to skip the PDF upload. A scan with no readable text has nothing to keep a real employer, so unverified jobs are removed. Paste selectable text for a scan.
 
+## Owner statements (tailored resumes only)
+
+The tailor pipeline (`lib/resume/tailorCore.ts`: My Jobs, onboarding, `jk resumes tailor`) passes the account owner's saved resume preferences and the one-off instruction of that run to `tailorResume` with `instructionsFromOwner: true`. `lib/resume/ownerFacts.ts` cuts them into clauses and keeps only affirmative statements: a clause that negates or forbids (`Do not claim Kubernetes`, `not a 20-minute cron`), gives an order (`Add Terraform`, `Emphasize…`), hedges, points at the posting, or tries to switch the guard off (`ignore`, `pretend`, `invent`) grounds nothing. The kept statements ride along on the guard's source as `ownerStatements` (never saved): their words, tools and numbers count, but employers, schools and certifications still come only from the resume's structured fields, and an `at/for <Company>` phrase is grounded only by the resume's own text. Saved bullet answers go through the same affirmative filter. The posting, the model's output and the chat tool's writer call are never a source (`ownerGrounding.test.ts`).
+
 ## What default mode covers
 
 - Checker unit tests, including rewrites that should pass and invented facts that should fail.

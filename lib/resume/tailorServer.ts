@@ -29,7 +29,11 @@ export interface TailorAndSaveInput {
   premium: boolean;
   /** Answers given in this request. Saved onto the base resume and used together with the stored ones. */
   extraAnswers?: BulletAnswer[];
-  /** Preferences and one-off instructions: wording and emphasis only, never facts. */
+  /**
+   * The signed-in owner's preferences and one-off instruction. Their affirmative statements
+   * about their own work ground the fact guard (lib/resume/ownerFacts.ts); bans and wording
+   * requests never do.
+   */
   instructions?: string[];
   /** Re-run for an existing tailored resume: replace its content and PDF in place. */
   replaceResumeId?: Id<"resumes">;

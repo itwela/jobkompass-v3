@@ -61,6 +61,11 @@ type Allow = {
   allDates: DateFacts;
   /** Concept phrases the source resume shows evidence of (lower case). */
   conceptNames: Set<string>;
+  /**
+   * The resume's own text without the owner's statements (lib/resume/ownerFacts.ts). Used
+   * where wording could name an employer, which a statement must never introduce.
+   */
+  resumeOnlyCorpus: string;
 };
 
 const MONTHS: Record<string, string> = {
@@ -599,7 +604,12 @@ function checkResume(
  */
 function withoutApplicationTarget(sentence: string, target: CheckOptions["applicationTarget"]): string {
   let scanned = sentence;
-  if (target?.role) scanned = removePhrase(scanned, target.role);
+  if (target?.role) {
+    scanned = removePhrase(scanned, target.role);
+    // "Senior AI Platform Engineer (Forward Deployment Engineer)" is often written without the aside.
+    const short = target.role.replace(/\s*\([^)]*\)\s*$/, "").trim();
+    if (short && short !== target.role) scanned = removePhrase(scanned, short);
+  }
   if (target?.company) {
     scanned = removePhrase(scanned, target.company);
     const leading = target.company.split(/\s+/).find((part) => part.length > 3);
@@ -672,7 +682,7 @@ function checkFreeText(raw: string, allow: Allow, where: string, accomplishments
     out.push({ kind: "title", value: titleMatch[0], where });
   }
   for (const org of orgHits(text)) {
-    if (unsupportedEmployer(org, allow)) out.push({ kind: "employer", value: org, where });
+    if (unsupportedEmployer(org, allow) && !sourceSaysSame(text, org, allow) && !knownToolAfterWith(text, org, allow)) out.push({ kind: "employer", value: org, where });
   }
   if (accomplishments) {
     const claim = accomplishmentViolation(text, allow, where);
@@ -748,7 +758,7 @@ function checkProse(
       out.push({ kind: "title", value: titleMatch[0], where: loc });
     }
     for (const org of orgHits(scanned)) {
-      if (unsupportedEmployer(org, allow)) out.push({ kind: "employer", value: org, where: loc });
+      if (unsupportedEmployer(org, allow) && !sourceSaysSame(scanned, org, allow) && !knownToolAfterWith(scanned, org, allow)) out.push({ kind: "employer", value: org, where: loc });
     }
     if (
       claimedWork &&
@@ -988,6 +998,10 @@ function buildAllow(input: unknown): Allow {
     educationDates: dateFacts(educationDateText),
     allDates: dateFacts(allDateText),
     conceptNames: evidencedConcepts(textSource ? [input as string] : resumeStrings(input), tokens),
+    resumeOnlyCorpus:
+      resume && "ownerStatements" in (resume as object)
+        ? resumeCorpus({ ...(resume as ResumeShape), ownerStatements: undefined } as ResumeShape)
+        : corpus,
   };
 }
 
@@ -1163,6 +1177,13 @@ function conceptHits(text: string): string[] {
   return hits;
 }
 
+/** Whole-word containment with all punctuation flattened to spaces ("CI/CD" finds "ci/cd" and "CI / CD"). */
+function flatHas(corpus: string, phrase: string): boolean {
+  const flat = (v: string) => ` ${v.toLowerCase().replace(/[^a-z0-9+#]+/g, " ").trim()} `;
+  const needle = flat(phrase);
+  return needle.trim().length > 0 && flat(corpus).includes(needle);
+}
+
 function oneSkillOk(phrase: string, allow: Allow): boolean {
   const norm = normSkill(phrase);
   if (!norm) return true;
@@ -1171,7 +1192,14 @@ function oneSkillOk(phrase: string, allow: Allow): boolean {
   const canonical = canon(norm);
   if (allow.skillCanons.has(canonical)) return true;
   if (corpusHas(allow.corpus, norm)) return true;
-  const tokens = norm.split(" ").filter((token) => token.length >= 3 && !SKILL_FILLERS.has(token) && !STOP.has(token));
+  // "PL/SQL", "CI/CD", "UI/UX": a slash compound is one skill. It passes when the resume
+  // has the same compound; otherwise every part counts, including two-letter ones, so
+  // "PL/SQL" is not waved through because "SQL" is on the resume.
+  const slashCompound = /[a-z0-9]\s*\/\s*[a-z0-9]/i.test(phrase);
+  if (slashCompound && flatHas(allow.corpus, phrase)) return true;
+  const tokens = norm
+    .split(" ")
+    .filter((token) => (token.length >= 3 || (slashCompound && token.length === 2)) && !SKILL_FILLERS.has(token) && !STOP.has(token));
   if (tokens.length === 0) {
     return norm.length <= 2 ? allow.tokens.has(norm) || allow.skillCanons.has(canonical) : true;
   }
@@ -1421,8 +1449,14 @@ function namedOrgHits(text: string): string[] {
   const re = /\b([A-Z][A-Za-z0-9'&.-]*(?:\s+[A-Z][A-Za-z0-9'&.-]*){1,4})\b/g;
   let match: RegExpExecArray | null;
   while ((match = re.exec(text))) {
-    const phrase = match[1].replace(/^(?:The|A|An)\s+/, "");
+    let phrase = match[1].replace(/^(?:The|A|An)\s+/, "");
     if (/^(?:Hi|Hello|Hey|Dear|Thanks|Thank)\b/.test(phrase)) continue;
+    // A bullet's opening verb is capitalised: "Built AgentCore agents" names AgentCore, not
+    // a company called "Built AgentCore". Only the first word of the text, and only a verb.
+    const lead = phrase.split(/\s+/)[0] ?? "";
+    if (match.index === text.search(/\S/) && (VERBS.has(lead.toLowerCase()) || /^[A-Z][a-z]{2,}ed$/.test(lead))) {
+      phrase = phrase.slice(lead.length).trim();
+    }
     const tokens = phrase.split(/\s+/).filter((token) => !/^(?:of|and|for|the|at)$/i.test(token));
     if (tokens.length < 2) continue;
     if (!ORG_SUFFIX.test(phrase) && tokens.every((token) => ROLE_WORD.test(token))) continue;
@@ -1431,9 +1465,29 @@ function namedOrgHits(text: string): string[] {
   return hits;
 }
 
+/**
+ * "AgentCore AI Agents", "AI Agent Workflow Orchestration": the writer uses the posting's
+ * Title Case for skills the resume shows, which reads like a company name. A phrase is a
+ * skill phrase, not an organisation, when every word is already a word of the source and it
+ * names a listed skill or tool, or an evidenced concept. An unknown word ("Acme Robotics",
+ * "Palantir Foundry") or an organisation suffix keeps it an employer claim.
+ */
+function skillPhraseNotOrg(phrase: string, allow: Allow): boolean {
+  if (ORG_SUFFIX.test(phrase)) return false;
+  const tokens = words(phrase).filter((t) => !FILLER.has(t));
+  if (tokens.length < 2) return false;
+  if (!tokens.every((t) => allow.tokens.has(t) || allow.tokens.has(stem(t)))) return false;
+  const lower = phrase.toLowerCase();
+  const namesSkill =
+    allow.skillCanons.has(canon(phrase)) || tokens.some((t) => allow.skillCanons.has(canon(t)) || LEXICON.includes(t));
+  const namesConcept = [...allow.conceptNames].some((c) => lower.includes(c) || lower.includes(c.replace(/s$/, "")));
+  return namesSkill || namesConcept;
+}
+
 function namedOrgUnsupported(phrase: string, allow: Allow): boolean {
   if (phraseIn(phrase, allow.corpus)) return false;
   if (isEvidencedConcept(phrase, allow)) return false;
+  if (skillPhraseNotOrg(phrase, allow)) return false;
   if (employerSupported(phrase, allow) || schoolOk(phrase, allow)) return false;
   return true;
 }
@@ -1451,6 +1505,37 @@ function schoolHits(text: string): string[] {
     if (re.test(text)) found.push(elite);
   }
   return found;
+}
+
+/**
+ * "with Next.js", "with API-key auth", "for CitySwipe": orgHits reads any capitalised word
+ * after at/with/for as a possible employer. When the source resume (a saved resume, not
+ * pasted text, whose instruction lines are not evidence) already says the same thing with
+ * the same word in front, it is the candidate's own wording, not a new employer.
+ * Without this the real base resume failed its own check and every project rewrite was
+ * thrown away.
+ */
+function sourceSaysSame(text: string, org: string, allow: Allow): boolean {
+  if (allow.textSource) return false;
+  const escaped = org.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const m = new RegExp(`\\b(at|with|for)\\s+${escaped}`, "i").exec(text);
+  if (!m) return false;
+  const phrase = `${m[1]} ${org}`.toLowerCase().replace(/\s+/g, " ");
+  return allow.resumeOnlyCorpus.toLowerCase().replace(/\s+/g, " ").includes(phrase);
+}
+
+/**
+ * "agents with AgentCore", "telemetry with CloudWatch": one word after "with" that the
+ * source already names (a listed skill, or the owner's own statement) is a tool, not an
+ * employer. "at X" and "for X" are still employer claims, and so is any longer name.
+ */
+function knownToolAfterWith(text: string, org: string, allow: Allow): boolean {
+  const escaped = org.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  // "at X" always stays an employer claim.
+  if (!new RegExp(`\\b(?:with|for|using|via|on)\\s+${escaped}\\b`, "i").test(text)) return false;
+  if (/\s/.test(org.trim())) return skillPhraseNotOrg(org, allow);
+  if (!new RegExp(`\\bwith\\s+${escaped}\\b`, "i").test(text)) return false;
+  return allow.skillCanons.has(canon(org)) || corpusHas(allow.corpus, org);
 }
 
 function orgHits(sentence: string): string[] {

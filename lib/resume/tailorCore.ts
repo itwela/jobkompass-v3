@@ -13,6 +13,7 @@ import { mustHavesForJob, scoreMustHaves, countPdfPages, type MustHaves } from "
 import { canUseResumeTemplate, isValidResumeTemplateId } from "../templates";
 import type { PlanRank } from "../../convex/plans";
 import { sanitizeAnswers, type BulletAnswer, type BulletQuestion } from "./bulletQuestions";
+import { ownerStatementLines } from "./ownerFacts";
 import { scoreResume, type ResumeScorecard } from "./scorecard";
 import { tailorResume } from "./tailorResume";
 import type { ResumeContent } from "./types";
@@ -97,7 +98,11 @@ export interface TailorCoreInput {
   premium: boolean;
   /** Answers given in this request. Saved onto the base resume and used together with the stored ones. */
   extraAnswers?: BulletAnswer[];
-  /** Preferences and one-off instructions: wording and emphasis only, never facts. */
+  /**
+   * The account owner's saved preferences and one-off instruction. Their affirmative
+   * statements of fact ground the fact guard (see ownerFacts.ts); bans and wording
+   * requests never do. Callers must only pass text the owner wrote.
+   */
   instructions?: string[];
   /** Re-run for an existing tailored resume: replace its content and PDF in place. */
   replaceResumeId?: Id<"resumes">;
@@ -219,6 +224,8 @@ export async function tailorAndSaveWith(store: TailorStore, input: TailorCoreInp
       answers,
       premium,
       instructions: input.instructions,
+      // Only the signed-in owner's saved preferences and one-off instruction reach here.
+      instructionsFromOwner: true,
     }),
     mustHavesForJob(
       job,
@@ -228,8 +235,10 @@ export async function tailorAndSaveWith(store: TailorStore, input: TailorCoreInp
   if (!tailored) throw new TailorFailedError();
 
   const content = tailored.resume as ResumeContent;
-  // Must-haves count only when the candidate's own resume (plus their answers) shows them.
-  const mustHaves = scoreMustHaves(mustHaveTerms, { base: baseContent, answers: answers.map((a) => a.answer) });
+  // Must-haves count only when the candidate's own words show them: the base resume, their
+  // answers and their own affirmative statements. Never the posting or the model's rewrite.
+  const ownerStatements = ownerStatementLines(input.instructions);
+  const mustHaves = scoreMustHaves(mustHaveTerms, { base: baseContent, answers: answers.map((a) => a.answer), ownerStatements });
   const scorecard = scoreResume(content, { mustHaves });
   const { changes, marks } = describeResumeChanges(baseContent, content, { role: job.title });
 
