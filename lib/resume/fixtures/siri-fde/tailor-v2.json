@@ -1,0 +1,402 @@
+{
+  "resume": {
+    "additionalInfo": null,
+    "certifications": [
+      {
+        "credentialId": "",
+        "date": "2026",
+        "issuer": "Anthropic (Skilljar)",
+        "name": "Claude 101"
+      },
+      {
+        "credentialId": "",
+        "date": "2026",
+        "issuer": "Anthropic (Skilljar)",
+        "name": "AI Fluency Framework: Foundations"
+      },
+      {
+        "credentialId": "dnnD3p8wzQnuFPuB7",
+        "date": "2024",
+        "issuer": "Forage",
+        "name": "J.P. Morgan Software Engineering Job Simulation"
+      }
+    ],
+    "coreCompetencies": [
+      "Forward Deployed Engineering",
+      "AI/LLM Integration",
+      "Agentic Workflows",
+      "Cloud Architecture (AWS)",
+      "Full-Stack Development",
+      "Technical Project Management",
+      "Scoping, Delivery",
+      "Client, Vendor Communication",
+      "Payments, Integrations",
+      "Technical Mentoring"
+    ],
+    "earlyCareer": null,
+    "education": [
+      {
+        "degree": "B.S. Software Engineering",
+        "details": [
+          "Relevant coursework: Data Structures & Algorithms, Python, Java, Front-End Web Development, JavaScript",
+          "59 competency units completed"
+        ],
+        "endDate": "Expected May 2027",
+        "field": "Software Engineering",
+        "location": "Salt Lake City, UT",
+        "name": "Western Governors University",
+        "startDate": ""
+      },
+      {
+        "degree": "Professional training program (accepted, upcoming)",
+        "details": [
+          "Accepted; orientation Mar 1-4, 2027, classes begin Mar 8, 2027"
+        ],
+        "endDate": "",
+        "field": "",
+        "location": "",
+        "name": "Year Up United",
+        "startDate": "Mar 2027"
+      }
+    ],
+    "experience": [
+      {
+        "company": "Crescent People (Vous Êtes Héritage)",
+        "date": "Jul 2026 - Present",
+        "details": [
+          "Took a personalized-book platform from first commit to live production in 4 months as the sole engineer embedded with the client, translating founder goals into Jira scope and shippable increments across 548 commits and 38 production releases",
+          "Built LLM pipelines on Amazon Bedrock and AgentCore that turn AWS Transcribe interviews into written chapters with AI proofreading, image styling, and per-request cost telemetry to keep generation spend visible",
+          "Built throttle-aware retry around Amazon Bedrock model calls so generation waits out throttle and quota errors",
+          "Integrated Stripe checkout, subscriptions, and webhooks with a print-on-demand fulfillment API through an order state machine that builds, submits, and reconciles orders, resolving payment and API issues directly with the vendor",
+          "Built the PostgreSQL data layer on Aurora Serverless v2 in raw SQL, with 49 versioned migrations defining 65 tables with foreign keys, indexes, CHECK constraints, triggers, and functions through a custom idempotent migration runner in CodeBuild",
+          "Wrote transactional SQL for orders and payments using upserts, row locks, and window functions behind a Stripe webhook handler, plus materialized views covering orders, revenue, and generation cost",
+          "Supported a live in-person launch where about 30 attendees created personalized books at the same time and used the full product end to end without issues, raising the per-IP rate limit when attendees shared the same network",
+          "Architected the full AWS stack in CDK (Lambda, S3, Cognito, SQS, Step Functions, SES, DynamoDB, Postgres) with separate dev/prod environments and a CodeBuild/Docker release pipeline I own end to end",
+          "Engineered an automated print-ready PDF engine (Puppeteer, pdf-lib, sharp) and protected payments, orders, and fulfillment with 30+ automated verification suites run before each release"
+        ],
+        "location": "Remote",
+        "title": "Forward Deployed Engineer / Technical Lead (Contract)"
+      },
+      {
+        "company": "Caveman Creative",
+        "date": "Jan 2026 - Present",
+        "details": [
+          "Cut a music brand's social video production from 45 minutes of manual editing per clip to roughly one minute, over 90% faster, across 40+ clips and saving days of editing per person by replacing the hand-built workflow with an automated render service",
+          "Built and shipped JobKompass, a live AI career platform used by about 10 real job seekers to generate tailored resumes and cover letters, track applications, and reduce manual resume writing by an average of 60%",
+          "Replaced juggling ten scattered terminal windows with one saved Mosaic workspace that reopens in the right directories, ready to work",
+          "Built and launched Kodawari's artist site, kodawarisound.com, with a music section, a Shopify-backed shop, and a contact page, credited \"Made by Caveman Creative\"",
+          "Built The Bellhop Standard's listening-room site, thebellhopstandard.com, as a client project",
+          "Building a Nym site with a Shopify-backed merch store and digital music sales, in progress and scheduled to launch January 2027"
+        ],
+        "location": "Atlanta, GA",
+        "title": "Founder / Full Stack Engineer"
+      },
+      {
+        "company": "Dope Marketing",
+        "date": "Jul 2025 - Dec 2025",
+        "details": [
+          "Built an internal enterprise knowledge assistant that let about 5 leadership users query company data conversationally for the first time, pairing RAG with custom connectors to internal systems that had no off-the-shelf integrations",
+          "Designed and shipped APIs giving agents instant access to millions of housing and client records, cutting manual lookup time from hours to minutes, over 60% faster",
+          "Replaced one-by-one item lookup with batch AI requests across three production tools adopted company-wide, saving users hours while partnering with department leads to scope requirements and train staff"
+        ],
+        "location": "Minneapolis, MN",
+        "title": "Full Stack Engineer"
+      },
+      {
+        "company": "Headstarter",
+        "date": "Jul 2024 - Sep 2024",
+        "details": [
+          "Built the SQL and PostgreSQL data layer hosted on Supabase for the fellowship's web apps",
+          "Won three hackathons during the fellowship, including first place out of 300+ teams for CitySwipe, an AI vacation planner built while coaching a team of three",
+          "Shipped five AI web apps with Next.js, LangChain, and Supabase, reaching 200+ users and 50K+ impressions"
+        ],
+        "location": "San Francisco, CA",
+        "title": "Full Stack Engineering Fellow"
+      },
+      {
+        "company": "Dataforce",
+        "date": "Apr 2024 - Jun 2024",
+        "details": [
+          "Reduced captioning error rates by 20% across 200 videos per day through workflow optimization",
+          "Automated recurring quality assurance checks across the captioning pipeline, standardizing data processing and helping grading catch bugs that improved captioning model accuracy"
+        ],
+        "location": "Atlanta, GA",
+        "title": "AI Engineer"
+      },
+      {
+        "company": "Macy's",
+        "date": "2023",
+        "details": [
+          "Closed sales across multiple departments by learning enough of each category to answer guests wherever they stopped me",
+          "Settled returns, price disputes, and complaints at the register while handling cash and card transactions accurately"
+        ],
+        "location": "Atlanta, GA",
+        "title": "Sales Associate & Merchandiser"
+      },
+      {
+        "company": "Lowe's",
+        "date": "2022",
+        "details": [
+          "Reset and maintained dozens of bays per day across departments, traveling between stores to keep planogram compliance current",
+          "Placed product to spec on the first pass working from digital and physical planograms"
+        ],
+        "location": "Atlanta, GA",
+        "title": "Merchandiser"
+      },
+      {
+        "company": "ZOA Energy",
+        "date": "2021",
+        "details": [
+          "Won product placement in over a dozen new stores across my territory by pitching store managers directly",
+          "Logged consumer feedback and sales metrics in Salesforce daily"
+        ],
+        "location": "Atlanta, GA",
+        "title": "Brand Ambassador / Field Sales Representative"
+      },
+      {
+        "company": "Jimmy Jazz",
+        "date": "2019 - 2020",
+        "details": [
+          "Beat the weekly sales goals set by store leadership on a consistent basis",
+          "Built repeat customers with real product knowledge in a sneaker and streetwear store"
+        ],
+        "location": "Atlanta, GA",
+        "title": "Sales Associate"
+      },
+      {
+        "company": "Chick-fil-A",
+        "date": "2018 - 2019",
+        "details": [
+          "Held order accuracy and food quality through peak lunch and dinner rushes on kitchen and back-of-house stations"
+        ],
+        "location": "Atlanta, GA",
+        "title": "Team Member"
+      },
+      {
+        "company": "Independent Studio",
+        "date": "2016 - 2024",
+        "details": [
+          "Recorded and produced independent artists using Pro Tools and Logic Pro"
+        ],
+        "location": "Atlanta, GA",
+        "title": "Recording Engineer & Producer"
+      }
+    ],
+    "internships": null,
+    "personalInfo": {
+      "email": "",
+      "firstName": "Sample",
+      "github": "",
+      "lastName": "Candidate",
+      "linkedin": "",
+      "location": "",
+      "phone": "",
+      "portfolio": "",
+      "summary": "Forward Deployed Engineer who embeds with clients and ships production AI applications, AI workflows, and cloud-native runtime services on AWS. Built distributed AI agent architecture, LLM pipelines, APIs, asynchronous systems, retries, state management, and telemetry across AWS Lambda, Amazon Bedrock, AgentCore, Step Functions, Docker, and PostgreSQL."
+    },
+    "projects": [
+      {
+        "date": "",
+        "description": "Live multi-tenant AI career platform with real users",
+        "details": [
+          "Engineered a distributed AI agent architecture backed by 12 custom tools that generates tailored resumes and cover letters, tracks applications, and delivers coached analytics",
+          "Built send-failure recovery that returns a failed email send to the approval queue so it can be retried",
+          "Built an agent-first CLI with API-key auth and per-user ownership checks that exposes the platform to AI agents",
+          "Built a document-generation pipeline pairing language models with a containerized LaTeX microservice on Railway, plus a Chrome extension that parses live job listings into the tracker in one click"
+        ],
+        "name": "JobKompass - AI Job Tracker & Analytics Platform",
+        "technologies": [
+          "Next.js",
+          "React",
+          "Convex",
+          "OpenAI Agents SDK",
+          "Claude",
+          "Stripe",
+          "LaTeX",
+          "Railway",
+          "Docker"
+        ]
+      },
+      {
+        "date": "",
+        "description": "Direct-to-consumer storefront with order fulfillment",
+        "details": [
+          "Generated five figures in sales for my father's business, selling the audiobook produced in Lotus alongside book bundles",
+          "Held order accuracy above 95% with a fulfillment system that ingests carrier tracking numbers, automates shipment-status emails, and centralizes order management",
+          "Built the full authentication system and customer support flow so accounts and customer issues are handled in one place"
+        ],
+        "name": "Integrity - Ecommerce Store & Order Fulfillment",
+        "technologies": [
+          "React",
+          "Convex",
+          "Stripe",
+          "Authentication",
+          "Email Automation"
+        ]
+      },
+      {
+        "date": "",
+        "description": "Consumer iOS app with a language-model-driven content pipeline",
+        "details": [
+          "Designed the full user interface and built an API-driven agent pipeline that orchestrates multiple language models and multimodal generators to produce titles, audiobook-style content, narration, and images",
+          "Published on the Apple App Store with about 10 users"
+        ],
+        "name": "Lotus - iOS AI Wellness App",
+        "technologies": [
+          "React Native",
+          "Expo",
+          "Replicate",
+          "OpenAI",
+          "Convex"
+        ]
+      },
+      {
+        "date": "",
+        "description": "Desktop app that turns scattered terminal windows into saved, ready-to-work workspaces",
+        "details": [
+          "Replaced juggling ten scattered terminal windows with a single saved workspace that reopens in the right directories",
+          "Extended the same workspace model to gather class links, study guides, and reference videos per course into one launcher"
+        ],
+        "name": "Mosaic - Terminal Workspace Desktop App",
+        "technologies": [
+          "Tauri",
+          "Rust",
+          "React",
+          "TypeScript",
+          "Vite"
+        ]
+      },
+      {
+        "date": "",
+        "description": "Private multi-tenant platform built as a gift for my family",
+        "details": [
+          "Directed Claude to design and build a private, multi-tenant family platform as a gift for my family with photo galleries, a guestbook, a privacy-toggled directory, live polls, and an admin-managed event sign-up board",
+          "Designed multi-tenancy from the start with invite-code family groups and the first creator as admin so it can extend to other families"
+        ],
+        "name": "Family Archive - Private Family Platform",
+        "technologies": [
+          "Next.js",
+          "TypeScript",
+          "Convex",
+          "Clerk",
+          "Tailwind"
+        ]
+      },
+      {
+        "date": "",
+        "description": "Voice-activated AI travel assistant",
+        "details": [
+          "Built a voice-activated travel assistant combining speech recognition, LLM itinerary planning, and third-party travel APIs to return itineraries and spoken answers",
+          "Won 1st place at a hackathon during the Headstarter fellowship"
+        ],
+        "name": "Globetrotter AI - Voice Travel Assistant",
+        "technologies": [
+          "Flask",
+          "Python",
+          "OpenAI",
+          "Google TTS",
+          "React Three Fiber"
+        ]
+      },
+      {
+        "date": "",
+        "description": "Automated subtitles and burned-in captions",
+        "details": [
+          "Built an automated captioning pipeline using Whisper for speech recognition and OpenCV for frame alignment, outputting SRT subtitles and burned-in captions",
+          "Won 1st place at a hackathon during the Headstarter fellowship"
+        ],
+        "name": "Jelly Up! - Instant Video Caption Generator",
+        "technologies": [
+          "Next.js",
+          "Whisper",
+          "OpenCV",
+          "Docker",
+          "FFmpeg"
+        ]
+      },
+      {
+        "date": "",
+        "description": "Retrieval-augmented chat application using vector search",
+        "details": [
+          "Built a RAG chat application that answers questions from vector-searched content in real time"
+        ],
+        "name": "RAG Chat App - AI \"Rate My Professor\"",
+        "technologies": [
+          "Next.js",
+          "TypeScript",
+          "Pinecone",
+          "OpenAI"
+        ]
+      },
+      {
+        "date": "Jul 2025 - Nov 2025",
+        "description": "Automated trading system with a custom execution server",
+        "details": [
+          "Built a Node.js execution server that integrates with Topstep's trading API to place orders, manage positions and enforce risk limits programmatically",
+          "Wrote the trading signal logic in PineScript, drawing on 10 years of futures trading experience, and bridged the signals into the execution server for fully automated trading",
+          "Passed 3 Topstep Trading Combine evaluations using the automated system, progressing to a funded Express account and generating $14K in profit",
+          "Implemented risk controls (position sizing and drawdown limits) so the system stayed within the Combine's risk parameters without manual intervention"
+        ],
+        "name": "Automated Futures Trading System (Topstep Combine)",
+        "technologies": [
+          "JavaScript",
+          "Node.js",
+          "PineScript",
+          "REST API Integration",
+          "Algorithmic Trading",
+          "Risk Management"
+        ]
+      }
+    ],
+    "skills": {
+      "additional": [],
+      "technical": [
+        "AI, Agents: Amazon Bedrock, AgentCore, LLM-powered applications, OpenAI Agents SDK, Claude API, OpenAI, LangChain, MCP, Replicate, Whisper, Google TTS, asynchronous systems, retries, telemetry",
+        "Cloud, DevOps: AWS CDK, AWS Lambda, AWS API Gateway, Amazon S3, Cognito, SQS, Step Functions, SES, CodeBuild, Docker, Railway, Containers, Microservices",
+        "Backend, APIs: Node.js, REST API design, Zod, Convex, Supabase, Flask, Clerk, APIs, state management",
+        "Data: PostgreSQL, DynamoDB, Pinecone, RAG / vector search",
+        "Languages: TypeScript, JavaScript, Python, Java, SQL",
+        "Frontend: Next.js, React, React Native, Tailwind CSS, GSAP, Three.js, Expo, React Three Fiber",
+        "Payments, Integrations: Stripe, webhooks, third-party fulfillment APIs",
+        "Engineering Practices: testing, CI/CD, Git, Claude API, LLM-powered applications, OpenAI Codex, Google Antigravity CLI",
+        "Documents, Media: Puppeteer, pdf-lib, sharp, LaTeX, ffmpeg, OpenCV, Pro Tools, Logic Pro",
+        "Web, Data: HTML, XML, SQL (Headstarter, Vous Êtes Héritage), data analysis, FastAPI",
+        "Desktop, Tools: Tauri, Rust, PineScript, Salesforce"
+      ]
+    }
+  },
+  "pages": 5,
+  "template": "mar",
+  "model": "openai/gpt-5.6-luna",
+  "mustHaves": {
+    "matched": [
+      {
+        "evidence": "AI/LLM Integration",
+        "term": "LLMs"
+      },
+      {
+        "evidence": "Agentic Workflows",
+        "term": "AI Agents"
+      },
+      {
+        "evidence": "Built send-failure recovery that returns a failed email send to the approval queue so it can be retried",
+        "term": "Queues"
+      }
+    ],
+    "met": [
+      "LLMs",
+      "AI Agents",
+      "Queues"
+    ],
+    "missing": [
+      "Function Calling",
+      "Workflow Orchestration",
+      "Asynchronous systems",
+      "State management",
+      "Retries",
+      "Observability",
+      "Kubernetes"
+    ],
+    "total": 10
+  }
+}

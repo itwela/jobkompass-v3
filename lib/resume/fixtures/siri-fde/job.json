@@ -1,0 +1,17 @@
+{
+ "title": "Senior AI Platform Engineer (Forward Deployment Engineer)",
+ "company": "Siri Info Solutions (end client undisclosed)",
+ "description": "Senior AI Platform Engineer (Forward Deployment Engineer), full-time, via Siri Info Solutions (end client undisclosed). Location: New York, NY. Hybrid (3 days onsite). Salary not stated.\nPosition Overview: Build the execution layer powering enterprise AI agent capabilities: scalable runtime services and distributed systems supporting long-running AI workflows in secure production environments.\nKey Responsibilities:\n- Design and build runtime services for long-running, asynchronous AI workloads.\n- Develop model routing and abstraction layers across multiple LLM providers.\n- Implement tool invocation, execution state management, retries, checkpointing, and failure recovery.\n- Build APIs and SDKs enabling reusable AI workflows.\n- Develop tracing, telemetry, and evaluation capabilities.\n- Collaborate with Security, Identity, and Platform Engineering teams.\n- Experience with knowledge graph.\nRequired Qualifications:\n- Strong software engineering and distributed systems background.\n- Experience building production AI applications using LLMs, AI Agents, Function Calling, or Workflow Orchestration.\n- Experience with asynchronous systems, queues, state management, retries, and observability.\n- Understanding of model APIs, structured outputs, prompt/context management, and AI performance optimization.\n- Cloud-native development experience (Containers, APIs, Kubernetes, Microservices).",
+ "mustHaves": [
+  "LLMs",
+  "AI Agents",
+  "Function Calling",
+  "Workflow Orchestration",
+  "Asynchronous systems",
+  "Queues",
+  "State management",
+  "Retries",
+  "Observability",
+  "Kubernetes"
+ ]
+}

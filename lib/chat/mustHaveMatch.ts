@@ -81,6 +81,9 @@ function numberVariant(term: string): string | null {
   const m = /^(.*?)([a-z0-9]+)$/.exec(term.toLowerCase().trim());
   if (!m) return null;
   const [, head, last] = m;
+  // "retries" ↔ "retry", "dependencies" ↔ "dependency".
+  if (last.length > 4 && last.endsWith("ies")) return head + last.slice(0, -3) + "y";
+  if (last.length > 2 && /[^aeiou]y$/.test(last)) return head + last.slice(0, -1) + "ies";
   if (last.length > 3 && /[^siu]s$/.test(last)) return head + last.slice(0, -1);
   if (/[a-z]$/.test(last) && !last.endsWith("s") && last.length >= 2) return head + last + "s";
   return null;
@@ -169,6 +172,70 @@ export const MUST_HAVE_CONCEPTS: MustHaveConcept[] = [
     evidence: [
       /\b(?:enterprise|internal) (?:knowledge|ai) assistants?\b/,
       /\b(?:internal|enterprise|company[- ]wide)\b[^\n]{0,60}\b(?:ai|llm|rag|gpt|chat\w*|copilot)\b[^\n]{0,100}\b(?:quer\w*|search\w*|ask\w*|answer\w*)\b[^\n]{0,40}\b(?:company|internal|enterprise|knowledge|documents?|data)\b/,
+    ],
+  },
+  // Runtime and platform practices an AI-platform posting names ("Function Calling",
+  // "Workflow Orchestration", "Retries") that a resume shows by naming the mechanism.
+  // Each pattern needs the mechanism itself: "tools" only next to agents or models,
+  // "orchestrat…" only next to workflows, pipelines, agents or models. Kubernetes is
+  // deliberately absent: containers or Docker never stand in for it.
+  {
+    names: ["function calling", "tool calling", "function/tool calling", "llm function calling", "llm tool calling", "tool invocation"],
+    evidence: [
+      /\b(?:function|tool)[- ]call(?:ing|s)?\b/,
+      /\btool (?:use|invocation)\b/,
+      /\binvok\w*\b[^\n]{0,30}\btools\b/,
+      /\b(?:agents?|agentic|llms?|models?|assistants?)\b[^\n]{0,60}\b(?:\d+ |custom |its own |their own )?tools\b/,
+      /\b\d+ custom tools\b/,
+    ],
+  },
+  {
+    names: ["workflow orchestration", "agent workflow orchestration", "ai workflow orchestration", "agent orchestration", "llm orchestration"],
+    evidence: [
+      /\borchestrat\w*\b[^\n]{0,60}\b(?:workflows?|pipelines?|agents?|models?|llms?|jobs?|tasks?|steps?|services?)\b/,
+      /\b(?:workflows?|pipelines?|agents?|models?|llms?|jobs?|tasks?|steps?|services?)\b[^\n]{0,60}\borchestrat\w*\b/,
+      /\b(?:step functions|airflow|temporal\.io|prefect|dagster|argo workflows|langgraph)\b/,
+    ],
+  },
+  {
+    names: ["asynchronous systems", "async systems", "asynchronous processing", "asynchronous workloads", "asynchronous workflows", "async jobs"],
+    evidence: [
+      /\basync(?:hronous)?\b/,
+      /\b(?:sqs|sns|kafka|rabbitmq|kinesis|celery|sidekiq|bullmq|pub\/sub)\b/,
+      /\bmessage (?:queues?|bus|broker)\b/,
+      /\bbackground (?:jobs?|workers?|tasks?)\b/,
+      /\b(?:scheduled|cron) (?:functions?|jobs?)\b/,
+      /\bevent[- ]driven\b/,
+    ],
+  },
+  {
+    names: ["state management", "execution state management", "workflow state management"],
+    evidence: [
+      /\bstate machines?\b/,
+      /\bcheckpoint\w*\b/,
+      /\b(?:execution|workflow|run|job|session|order|application) state\b/,
+      /\bstate (?:tracking|persistence)\b/,
+      /\b(?:redux|zustand|mobx|xstate)\b/,
+    ],
+  },
+  {
+    names: ["retries", "retry logic", "failure recovery", "retries and failure recovery"],
+    evidence: [
+      /\bretr(?:y|ies|ied|ying)\b/,
+      /\b(?:exponential )?backoff\b/,
+      /\bfailure recovery\b/,
+      /\b(?:failed|failures?)\b[^\n]{0,40}\brecover\w*\b/,
+    ],
+  },
+  {
+    names: ["observability", "observability/logging/tracing"],
+    evidence: [
+      /\bobservability\b/,
+      /\btelemetry\b/,
+      /\b(?:distributed )?tracing\b/,
+      /\b(?:cloudwatch|datadog|opentelemetry|prometheus|grafana|sentry|new relic|honeycomb|langsmith|langfuse|x-ray)\b/,
+      /\b(?:structured|centralized|application|error) logging\b/,
+      /\bmonitor(?:ing|ed)?\b[^\n]{0,40}\b(?:production|services?|systems?|pipelines?|latency|errors?|metrics|alerts?|uptime)\b/,
     ],
   },
 ];
