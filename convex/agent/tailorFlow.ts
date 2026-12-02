@@ -24,7 +24,11 @@ export interface AgentTailorArgs {
   base: Id<"resumes">;
   jobId: Id<"jobs">;
   template?: string;
-  /** One-off instruction for this resume (wording and emphasis, never facts). */
+  /**
+   * One-off instruction for this resume, in the account owner's words. A plain statement of
+   * fact about their own work grounds the fact guard; "do not claim X" and wording requests
+   * never do (lib/resume/ownerFacts.ts).
+   */
   instructions?: string;
   /** Replaces the account's saved resume preferences for this call. Omit to use the saved ones. */
   preferences?: string[];

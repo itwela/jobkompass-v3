@@ -1,0 +1,144 @@
+{
+  "pages": 1,
+  "template": "mar",
+  "model": "anthropic/claude-sonnet-5.5",
+  "budget": {
+    "pages": 1,
+    "years": 2,
+    "reason": "2 years of relevant experience (under 10): 1 page",
+    "trim": {
+      "level": 9,
+      "droppedItems": [
+        {
+          "section": "experience",
+          "name": "Headstarter"
+        },
+        {
+          "section": "experience",
+          "name": "Dataforce"
+        },
+        {
+          "section": "projects",
+          "name": "Lotus - iOS AI Wellness App"
+        },
+        {
+          "section": "projects",
+          "name": "Globetrotter AI - Voice Travel Assistant"
+        },
+        {
+          "section": "projects",
+          "name": "Automated Futures Trading System (Topstep Combine)"
+        }
+      ],
+      "droppedBullets": 27,
+      "droppedSkillLines": 6,
+      "bullets": 8
+    },
+    "fits": true
+  },
+  "mustHaves": {
+    "met": [
+      "LLMs",
+      "AI Agents",
+      "Function Calling",
+      "Workflow Orchestration",
+      "Asynchronous systems",
+      "Queues",
+      "State management",
+      "Retries",
+      "Observability"
+    ],
+    "missing": [
+      "Kubernetes"
+    ]
+  },
+  "resume": {
+    "additionalInfo": null,
+    "certifications": [],
+    "coreCompetencies": [],
+    "earlyCareer": null,
+    "education": [
+      {
+        "degree": "B.S. Software Engineering",
+        "details": [],
+        "endDate": "Expected May 2027",
+        "field": "Software Engineering",
+        "location": "Salt Lake City, UT",
+        "name": "Western Governors University",
+        "startDate": ""
+      },
+      {
+        "degree": "Professional training program (accepted, upcoming)",
+        "details": [],
+        "endDate": "",
+        "field": "",
+        "location": "",
+        "name": "Year Up United",
+        "startDate": "Mar 2027"
+      }
+    ],
+    "experience": [
+      {
+        "company": "Crescent People (Vous Êtes Héritage)",
+        "date": "Jul 2026 - Present",
+        "details": [
+          "Built LLM pipelines on Amazon Bedrock and AgentCore with multi-LLM routing across Claude Opus and Gemma and agents that invoke tools, turning interviews processed by AWS Transcribe into written chapters with AI proofreading, image styling, and per-request cost telemetry on Amazon CloudWatch to keep generation spend visible",
+          "Orchestrated long-running AI workflows with Step Functions and AgentCore, checkpointing runs and using SQS queues for asynchronous work, with web and worker containers",
+          "Architected the full AWS stack in CDK (Lambda, AWS API Gateway, S3, Cognito, SQS, Step Functions, SES, DynamoDB, Postgres) with separate dev/prod environments and a CodeBuild/Docker release pipeline owned end to end"
+        ],
+        "location": "Remote",
+        "title": "Forward Deployed Engineer / Technical Lead (Contract)"
+      },
+      {
+        "company": "Caveman Creative",
+        "date": "Jan 2026 - Present",
+        "details": [
+          "Built and shipped JobKompass, a live AI career platform with about 10 users where real job seekers generate tailored resumes and cover letters, track every application, and cut the need to write resumes manually by an average of 60%",
+          "Deliver client engineering that cut a music brand's social video production from 45 minutes of manual editing per clip to roughly one minute, a cut of over ~90%, with an automated render service replacing the hand-built workflow and producing 40+ clips while saving days of editing per person"
+        ],
+        "location": "Atlanta, GA",
+        "title": "Founder / Full Stack Engineer"
+      },
+      {
+        "company": "Dope Marketing",
+        "date": "Jul 2025 - Dec 2025",
+        "details": [
+          "Built an internal AI platform serving as an enterprise knowledge assistant that let leadership query company data conversationally for the first time, pairing RAG with custom connectors to internal systems that had no off-the-shelf integrations, for about 5 users"
+        ],
+        "location": "Minneapolis, MN",
+        "title": "Full Stack Engineer"
+      }
+    ],
+    "internships": null,
+    "personalInfo": {
+      "email": "",
+      "firstName": "Sample",
+      "github": "",
+      "lastName": "Candidate",
+      "linkedin": "",
+      "location": "",
+      "phone": "",
+      "portfolio": "",
+      "summary": "Forward-deployed engineer targeting Senior AI Platform Engineer roles, building production AI applications with LLM, AI Agents, Function Calling, and Workflow Orchestration, including multi-LLM routing across Claude Opus and Gemma on Amazon Bedrock."
+    },
+    "projects": [
+      {
+        "date": "",
+        "description": "Live multi-tenant AI career platform with real users",
+        "details": [
+          "Engineered a distributed AI agent architecture with Function Calling across 12 custom tools, built on the OpenAI Agents SDK, that orchestrates agent workflows to generate tailored resumes and cover letters, track applications, and deliver coached analytics",
+          "Built send-failure recovery that returns a failed email send to the approval queue so it can be retried"
+        ],
+        "name": "JobKompass - AI Job Tracker & Analytics Platform",
+        "technologies": []
+      }
+    ],
+    "skills": {
+      "additional": [],
+      "technical": [
+        "AI & Agents: LLM, AI Agents, Function Calling, Workflow Orchestration, Multi-LLM routing, Structured outputs, Prompt/context management, Amazon Bedrock, AgentCore, Claude API, Claude Opus, Gemma, OpenAI, OpenAI Agents SDK, LangChain, MCP, Replicate",
+        "Engineering Practices: Asynchronous programming, Queues, Retries, State management, Checkpointing, Observability, Telemetry, LLM-powered applications, Testing, CI/CD, Git"
+      ]
+    }
+  }
+}

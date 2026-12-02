@@ -177,7 +177,7 @@ export const commands: CommandSpec[] = [
       { flag: "--base <id>", api: "base", type: "str", required: true, desc: "Resume to tailor from (not modified)" },
       { flag: "--job <id>", api: "jobId", type: "str", required: true },
       { flag: "--template <id>", api: "template", type: "str", desc: "jake, joseph or mar (default: your default template, then the base's)" },
-      { flag: "--instructions <text>", api: "instructions", type: "str", desc: "One-off instruction (wording and emphasis only, never new facts); added after your saved resume preferences" },
+      { flag: "--instructions <text>", api: "instructions", type: "str", desc: "One-off instruction in your own words, added after your saved resume preferences. Plain statements about your own work (\"Crescent's telemetry used CloudWatch\") can be used; \"do not claim X\" keeps X out; nothing from the job posting counts" },
     ] },
 
   { name: "resumes move", desc: "File resumes into a folder (only the folder changes; nothing is deleted). Bulk is a dry run unless --yes", method: "POST", path: "/agent/resumes/move",

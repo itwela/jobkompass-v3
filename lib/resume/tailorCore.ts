@@ -12,7 +12,9 @@ import { tailoredResumeName } from "../emailAgent/draftMessage";
 import { mustHavesForJob, scoreMustHaves, countPdfPages, type MustHaves } from "../chat/mustHaves";
 import { canUseResumeTemplate, isValidResumeTemplateId } from "../templates";
 import type { PlanRank } from "../../convex/plans";
-import { sanitizeAnswers, type BulletAnswer, type BulletQuestion } from "./bulletQuestions";
+import { sanitizeAnswers, sourceWithAnswers, type BulletAnswer, type BulletQuestion } from "./bulletQuestions";
+import { fillBetween, MAX_TRIM_LEVEL, pageBudget, remapAnswers, remapQuestions, trimForBudget, type PageBudget, type TrimReport } from "./lengthBudget";
+import { affirmativeAnswerText, ownerStatementLines } from "./ownerFacts";
 import { scoreResume, type ResumeScorecard } from "./scorecard";
 import { tailorResume } from "./tailorResume";
 import type { ResumeContent } from "./types";
@@ -97,7 +99,11 @@ export interface TailorCoreInput {
   premium: boolean;
   /** Answers given in this request. Saved onto the base resume and used together with the stored ones. */
   extraAnswers?: BulletAnswer[];
-  /** Preferences and one-off instructions: wording and emphasis only, never facts. */
+  /**
+   * The account owner's saved preferences and one-off instruction. Their affirmative
+   * statements of fact ground the fact guard (see ownerFacts.ts); bans and wording
+   * requests never do. Callers must only pass text the owner wrote.
+   */
   instructions?: string[];
   /** Re-run for an existing tailored resume: replace its content and PDF in place. */
   replaceResumeId?: Id<"resumes">;
@@ -118,6 +124,8 @@ export interface TailorAndSaveResult {
   marks: ResumeMarks;
   pages?: number;
   model: string;
+  /** The page budget and what was trimmed to meet it. */
+  budget?: PageBudget & { trim?: TrimReport; fits: boolean };
 }
 
 /** Plan rank 1 (starter) and above gets the stronger writer. */
@@ -210,32 +218,89 @@ export async function tailorAndSaveWith(store: TailorStore, input: TailorCoreInp
   // Answers are the user's facts: keep them on the base even if this write fails.
   if (baseResume._id && newAnswers.length) await store.saveAnswers(baseResume._id, newAnswers);
 
-  const [tailored, mustHaveTerms] = await Promise.all([
-    tailorResume({
-      baseContent,
-      company: job.company,
-      role: job.title,
-      jobDescription: job.description,
-      answers,
-      premium,
-      instructions: input.instructions,
-    }),
-    mustHavesForJob(
-      job,
-      job._id && store.saveJobMustHaves ? (terms, key) => store.saveJobMustHaves!(job._id!, terms, key) : undefined
-    ).catch(() => [] as string[]),
-  ]);
+  // The posting's must-haves come first: they drive which parts of the base the writer sees.
+  const mustHaveTerms = await mustHavesForJob(
+    job,
+    job._id && store.saveJobMustHaves ? (terms, key) => store.saveJobMustHaves!(job._id!, terms, key) : undefined
+  ).catch(() => [] as string[]);
+  const relevance = { mustHaves: mustHaveTerms, text: `${job.title}\n${job.description ?? ""}` };
+  const budget = pageBudget(baseContent, relevance, input.instructions);
+
+  // The writer gets the base without what says nothing to this job (and without very long
+  // items), so its output stays well inside its token limit. The fact guard still reads
+  // the full base plus the owner's answers.
+  const { resume: writerBase } = trimForBudget(baseContent, relevance, 0, 2);
+  const factSource = sourceWithAnswers(
+    baseContent,
+    answers.map((a) => ({ ...a, answer: affirmativeAnswerText(a.answer) })).filter((a) => a.answer)
+  );
+
+  const tailored = await tailorResume({
+    baseContent: writerBase,
+    factSource,
+    company: job.company,
+    role: job.title,
+    jobDescription: job.description,
+    answers: remapAnswers(answers, baseContent, writerBase),
+    premium,
+    instructions: input.instructions,
+    instructionsFromOwner: true,
+    pages: budget.pages,
+  });
   if (!tailored) throw new TailorFailedError();
 
-  const content = tailored.resume as ResumeContent;
-  // Must-haves count only when the candidate's own resume (plus their answers) shows them.
-  const mustHaves = scoreMustHaves(mustHaveTerms, { base: baseContent, answers: answers.map((a) => a.answer) });
+  // Must-haves count only when the candidate's own words show them: the base resume, their
+  // answers and their own affirmative statements. Never the posting or the model's rewrite.
+  const ownerStatements = ownerStatementLines(input.instructions);
+  const mustHaves = scoreMustHaves(mustHaveTerms, { base: baseContent, answers: answers.map((a) => a.answer), ownerStatements });
+
+  // Enforce the page budget on the RENDERED PDF: trim by relevance, render, count pages,
+  // and step to a stricter level until it fits (or the ladder runs out).
+  const written = tailored.resume as ResumeContent;
+  type Attempt = { content: ResumeContent; pdf: Uint8Array; pages: number | undefined; trim: TrimReport };
+  const render = async (candidate: ResumeContent, trimReport: TrimReport): Promise<Attempt> => {
+    const rendered = await store.renderPdf(candidate, templateId);
+    return { content: candidate, pdf: rendered, pages: await countPdfPages(new Uint8Array(rendered)), trim: trimReport };
+  };
+  let best: Attempt | null = null;
+  let loosest: Attempt | null = null;
+  for (let level = 0; level <= MAX_TRIM_LEVEL; level++) {
+    const next = trimForBudget(written, relevance, level, budget.pages);
+    const attempt = await render(next.resume as ResumeContent, next.report);
+    // Unknown page count: nothing to compare against, keep the gentlest trim.
+    if (attempt.pages === undefined) {
+      best = attempt;
+      break;
+    }
+    if (!best || best.pages === undefined || attempt.pages < best.pages) best = attempt;
+    if (attempt.pages <= budget.pages) {
+      // The ladder steps in whole levels, and the late rungs cut skills and summary
+      // rather than bullets, so the level that fits can leave part of the page empty.
+      // Put back the most relevant bullets the gentlest level kept in the items still
+      // shown, while the render still fits (binary search: a few renders).
+      if (loosest && level > 0) {
+        const fill = fillBetween(attempt.content, loosest.content, relevance);
+        let lo = 0;
+        let hi = fill.count;
+        while (lo < hi) {
+          const mid = Math.ceil((lo + hi) / 2);
+          const filled = await render(fill.withBullets(mid) as ResumeContent, { ...attempt.trim, bullets: attempt.trim.bullets + mid, droppedBullets: attempt.trim.droppedBullets - mid });
+          if (filled.pages !== undefined && filled.pages <= budget.pages) {
+            lo = mid;
+            best = filled;
+          } else hi = mid - 1;
+        }
+      }
+      break;
+    }
+    loosest ??= attempt;
+  }
+  // Nothing fit: the gentlest trim with the fewest pages, never a harsher one for no gain.
+  const { content, pdf, pages, trim } = best!;
+  const questions = remapQuestions(tailored.questions, written, content);
   const scorecard = scoreResume(content, { mustHaves });
   const { changes, marks } = describeResumeChanges(baseContent, content, { role: job.title });
-
-  const pdf = await store.renderPdf(content, templateId);
   const storageId = await store.storePdf(pdf);
-  const pages = await countPdfPages(new Uint8Array(pdf));
 
   const named = tailoredResumeName({ content, company: job.company, role: job.title });
   const fileName = input.replaceFileName || named.fileName;
@@ -272,7 +337,7 @@ export async function tailorAndSaveWith(store: TailorStore, input: TailorCoreInp
     .setTailorMeta({
       resumeId,
       ...(baseResume._id ? { tailoredFrom: { baseResumeId: baseResume._id, ...(job._id ? { jobId: job._id } : {}) } } : {}),
-      pendingQuestions: tailored.questions.map((q) => ({
+      pendingQuestions: questions.map((q) => ({
         id: q.id,
         section: q.section,
         index: q.index,
@@ -289,12 +354,13 @@ export async function tailorAndSaveWith(store: TailorStore, input: TailorCoreInp
     fileName,
     displayName: named.displayName,
     content,
-    questions: tailored.questions,
+    questions,
     scorecard,
     mustHaves,
     changes,
     marks,
     pages,
     model: tailored.model,
+    budget: { ...budget, trim, fits: pages === undefined || pages <= budget.pages },
   };
 }
