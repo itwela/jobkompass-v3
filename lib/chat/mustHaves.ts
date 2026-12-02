@@ -181,7 +181,7 @@ export async function countPdfPages(pdf: Uint8Array): Promise<number | undefined
     const doc = await getDocumentProxy(new Uint8Array(pdf));
     return doc.numPages;
   } catch (e) {
-    // Callers enforce page budgets on this number; a silent failure would switch that off.
+    // A silent failure here hid every page count on Node < 24; say so in the logs.
     console.warn("[countPdfPages] could not read the PDF:", e instanceof Error ? e.message.slice(0, 200) : e);
     return undefined;
   }

@@ -29,15 +29,6 @@ function joinNames(names: string[]): string {
   return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 }
 
-const itemKey = (item: any) =>
-  `${String(item?.company ?? item?.name ?? "")}|${String(item?.title ?? "")}`.toLowerCase().replace(/[^a-z0-9|]/g, "");
-
-/** The base item with the same identity, else the one at the same index. */
-function sameItem<T>(baseItems: T[], item: unknown, index: number): T | undefined {
-  const k = itemKey(item);
-  return baseItems.find((b) => itemKey(b) === k) ?? baseItems[index];
-}
-
 /**
  * Compares the base resume with its tailored copy and says, in plain words, what
  * moved. Derived from the two documents, never from the model, so every note is true.
@@ -67,10 +58,8 @@ export function describeResumeChanges(
 
   const baseExp = base.experience ?? [];
   let expRewritten = false;
-  // A tailored resume can leave out jobs and projects (page budget), so each item is
-  // compared with the base item of the same company/name and title, not the same index.
   (tailored.experience ?? []).forEach((job, i) => {
-    const before = sameItem(baseExp, job, i);
+    const before = baseExp[i];
     if (!before) return;
     const was = list(before.details);
     const now = list(job.details);
@@ -89,7 +78,7 @@ export function describeResumeChanges(
   const baseProjects = base.projects ?? [];
   let projRewritten = false;
   (tailored.projects ?? []).forEach((p, i) => {
-    const before = sameItem(baseProjects, p, i);
+    const before = baseProjects[i];
     if (!before) return;
     const descChanged = norm(before.description) !== norm(p.description);
     const was = list(before.details);

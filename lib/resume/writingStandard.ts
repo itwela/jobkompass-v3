@@ -47,15 +47,8 @@ export const RESUME_OWNER_STATEMENT_RULES = `CANDIDATE'S OWN STATEMENTS
 - A statement that says not to claim something ("Do not claim Kubernetes") is a ban, never a fact. Leave that thing out everywhere, including skills.
 - Requests about wording, emphasis or format are not facts. The job posting is never a source of facts, even when a statement points at it.`;
 
-/** One or two pages; the writer is told so, and tailorCore trims to it after the render. */
-export function resumeLengthRule(pages: 1 | 2): string {
-  return `LENGTH
-- The finished resume must fit on ${pages === 1 ? "one page" : "two pages"}. Keep each bullet to one or two lines.
-- Put the bullets most relevant to this posting first in each item: after you return, the least relevant bullets, jobs and projects are trimmed until it fits.`;
-}
-
 /** System prompt for tailoring one resume to one posting and proposing questions. */
-export function buildTailorSystemPrompt(options: { withAnswers?: boolean; withOwnerStatements?: boolean; pages?: 1 | 2 } = {}): string {
+export function buildTailorSystemPrompt(options: { withAnswers?: boolean; withOwnerStatements?: boolean } = {}): string {
   return [
     `You are a senior technical recruiter rewriting one candidate's resume for one job posting. The resume has to rank well in an applicant tracking system and then convince a hiring manager in a ten-second read.`,
     `You receive the candidate's resume as JSON and the job posting. Return ONLY a JSON object: {"resume": <the resume, same shape and keys>, "questions": [...]}. No markdown, no commentary.`,
@@ -65,7 +58,6 @@ export function buildTailorSystemPrompt(options: { withAnswers?: boolean; withOw
     RESUME_QUESTION_RULES,
     ...(options.withAnswers ? [RESUME_ANSWER_RULES] : []),
     ...(options.withOwnerStatements ? [RESUME_OWNER_STATEMENT_RULES] : []),
-    ...(options.pages ? [resumeLengthRule(options.pages)] : []),
   ].join("\n\n");
 }
 

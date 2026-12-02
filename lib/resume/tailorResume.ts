@@ -36,13 +36,6 @@ export interface TailorInput {
    * for any caller whose instructions could come from a model or a posting.
    */
   instructionsFromOwner?: boolean;
-  /**
-   * The fact source when the writer is given a trimmed copy of the base: the full base
-   * (with the owner's answers already attached). Defaults to baseContent plus answers.
-   */
-  factSource?: any;
-  /** Page budget the writer is told about. tailorCore enforces it after rendering. */
-  pages?: 1 | 2;
   /** Paid plans get the stronger writer. */
   premium?: boolean;
 }
@@ -69,7 +62,7 @@ export async function tailorResume(input: TailorInput): Promise<TailorResult | n
 
   const answers = sanitizeAnswers(input.answers);
   const ownerStatements = input.instructionsFromOwner ? ownerStatementLines(input.instructions) : [];
-  const system = buildTailorSystemPrompt({ withAnswers: answers.length > 0, withOwnerStatements: ownerStatements.length > 0, pages: input.pages });
+  const system = buildTailorSystemPrompt({ withAnswers: answers.length > 0, withOwnerStatements: ownerStatements.length > 0 });
   const posting = input.jobDescription?.trim()
     ? `\n\nJob posting (what the employer wants; not a source of facts about the candidate):\n${input.jobDescription.trim().slice(0, 12000)}`
     : "";
@@ -92,7 +85,7 @@ export async function tailorResume(input: TailorInput): Promise<TailorResult | n
   // Fact source: the base, the owner's answers (only what they affirmatively say) and the
   // owner's affirmative statements. Never the posting, never model output.
   const groundedAnswers = answers.map((a) => ({ ...a, answer: affirmativeAnswerText(a.answer) })).filter((a) => a.answer);
-  const source = sourceWithOwnerStatements(input.factSource ?? sourceWithAnswers(input.baseContent ?? {}, groundedAnswers), ownerStatements);
+  const source = sourceWithOwnerStatements(sourceWithAnswers(input.baseContent ?? {}, groundedAnswers), ownerStatements);
   const guardOptions = { applicationTarget: { company: input.company, role: input.role } };
 
   // The plan's writer first, then the standard writer as a fallback. Output is
@@ -114,10 +107,12 @@ export async function tailorResume(input: TailorInput): Promise<TailorResult | n
             { role: "user", content: user },
           ],
           temperature: 0.2,
-          // Reasoning models (the premium writer) spent 7.5k-10k tokens thinking, so at 12k they
+          // Reasoning models (the premium writer) spent 7k-11k tokens thinking, so at 12k they
           // ran out before the JSON closed and every premium run fell back. Ask for less thinking
-          // (not every provider honours it) and leave room for a full resume either way.
-          max_tokens: 20000,
+          // (Sonnet via OpenRouter does not honour it) and leave room for the whole resume: a
+          // full-length base came to ~17k tokens in total (11k thinking + 6k JSON). 28k keeps
+          // headroom and, at ~180 tokens/s, still finishes inside the 180s timeout below.
+          max_tokens: 28000,
           reasoning: { max_tokens: 4000 },
         }),
         signal: AbortSignal.timeout(180000),

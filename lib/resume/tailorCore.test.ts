@@ -137,7 +137,7 @@ describe("tailorAndSaveWith", () => {
     expect(out.pages).toBe(1);
   });
 
-  it("re-renders at stricter trim levels until the rendered PDF fits the page budget", async () => {
+  it("gives the writer the full base, renders once and keeps every job, however long", async () => {
     const long = {
       ...base,
       experience: [
@@ -147,8 +147,7 @@ describe("tailorAndSaveWith", () => {
       ],
     };
     vi.mocked(tailorResume).mockResolvedValue({ resume: long, questions: [], model: "m" } as any);
-    // Levels 0 and 1 overflow, level 2 fits; every bullet put back from level 0 overflows again.
-    vi.mocked(countPdfPages).mockResolvedValueOnce(3).mockResolvedValueOnce(2).mockResolvedValueOnce(1).mockResolvedValue(2);
+    vi.mocked(countPdfPages).mockResolvedValueOnce(3);
     const store = fakeStore();
     const out = await tailorAndSaveWith(store, {
       baseResume: { _id: "base1" as any, name: "Base", content: long, bulletAnswers: [] },
@@ -157,63 +156,34 @@ describe("tailorAndSaveWith", () => {
       premium: false,
       instructions: ["Do not claim Kubernetes", "Acme used React Query"],
     });
-    expect(store.calls.renderPdf.length).toBeGreaterThan(3);
-    const sizes = store.calls.renderPdf.map((c: any) => c.content.experience.reduce((n: number, e: any) => n + e.details.length, 0));
-    expect(sizes[0]).toBeGreaterThan(sizes[2]);
-    // The fill renders sit between level 2 and level 0.
-    for (const n of sizes.slice(3)) expect(n).toBeGreaterThan(sizes[2]);
-    expect(out.pages).toBe(1);
-    expect(out.budget).toMatchObject({ pages: 1, fits: true, trim: { level: 2 } });
-    // The saved content is the one that fit, and the job with nothing for this posting is gone.
-    expect(store.calls.insertResume[0].content).toEqual(store.calls.renderPdf[2].content);
-    vi.mocked(countPdfPages).mockReset();
-    expect(store.calls.insertResume[0].content.experience.map((e: any) => e.company)).not.toContain("Shop");
-    // The writer is told the instructions are the owner's, and how many pages it has.
-    expect(vi.mocked(tailorResume).mock.calls[0][0]).toMatchObject({ instructionsFromOwner: true, pages: 1 });
+    // No length budget: the writer sees the whole base and the owner flag, nothing is trimmed.
+    expect(vi.mocked(tailorResume).mock.calls[0][0]).toMatchObject({ baseContent: long, instructionsFromOwner: true });
+    expect(vi.mocked(tailorResume).mock.calls[0][0]).not.toHaveProperty("pages");
+    expect(store.calls.renderPdf).toHaveLength(1);
+    expect(store.calls.insertResume[0].content).toEqual(long);
+    expect(out.pages).toBe(3);
+    expect(out).not.toHaveProperty("budget");
   });
 
-  it("puts back bullets from the gentlest level while the render still fits", async () => {
-    const long = {
-      ...base,
-      experience: [
-        { company: "Acme", title: "Engineer", date: "2024 - Present", details: Array.from({ length: 9 }, (_, i) => `Built React API ${i} for the platform team`) },
-        { company: "Initech", title: "Engineer", date: "2023 - 2024", details: Array.from({ length: 6 }, (_, i) => `Shipped React dashboard ${i}`) },
-      ],
-    };
-    vi.mocked(tailorResume).mockResolvedValue({ resume: long, questions: [], model: "m" } as any);
-    // Level 0 overflows, level 1 fits, and so does every fill render.
-    vi.mocked(countPdfPages).mockResolvedValueOnce(2).mockResolvedValue(1);
-    const store = fakeStore();
-    const out = await tailorAndSaveWith(store, {
-      baseResume: { content: long },
-      job: { title: "React Engineer", company: "Globex", description: "React API platform engineer" },
-      templateId: "jake",
-      premium: false,
-    });
-    const sizes = store.calls.renderPdf.map((c: any) => c.content.experience.reduce((n: number, e: any) => n + e.details.length, 0));
-    const saved = store.calls.insertResume[0].content.experience.reduce((n: number, e: any) => n + e.details.length, 0);
-    expect(saved).toBe(sizes[0]);
-    expect(saved).toBeGreaterThan(sizes[1]);
-    expect(out).toMatchObject({ pages: 1, budget: { fits: true } });
-    vi.mocked(countPdfPages).mockReset();
-  });
-
-  it("when no level fits, saves the gentlest trim with the fewest pages", async () => {
+  it("counts a must-have the owner states, never one they ban", async () => {
     vi.mocked(tailorResume).mockResolvedValue({ resume: tailoredContent, questions: [], model: "m" } as any);
-    // 3 pages, then 2 at every stricter level: level 1 is kept, not the harshest.
-    vi.mocked(countPdfPages).mockResolvedValueOnce(3).mockResolvedValue(2);
-    const store = fakeStore();
-    const out = await tailorAndSaveWith(store, {
+    const out = await tailorAndSaveWith(fakeStore(), {
       baseResume: { content: base },
-      job: { title: "Frontend Engineer", company: "Globex", description: "React" },
+      job: { title: "Frontend Engineer", company: "Globex", description: "React, Kubernetes" },
       templateId: "jake",
       premium: false,
+      instructions: ["Do not claim Kubernetes"],
     });
-    expect(store.calls.renderPdf.length).toBeGreaterThan(2);
-    expect(out.pages).toBe(2);
-    expect(out.budget).toMatchObject({ fits: false, trim: { level: 1 } });
-    vi.mocked(countPdfPages).mockReset();
-    vi.mocked(countPdfPages).mockResolvedValue(1);
+    expect(out.mustHaves).toMatchObject({ met: ["React"], missing: ["Kubernetes"] });
+
+    const stated = await tailorAndSaveWith(fakeStore(), {
+      baseResume: { content: base },
+      job: { title: "Frontend Engineer", company: "Globex", description: "React, Kubernetes" },
+      templateId: "jake",
+      premium: false,
+      instructions: ["Acme deployed the API on Kubernetes."],
+    });
+    expect(stated.mustHaves).toMatchObject({ met: ["React", "Kubernetes"], missing: [] });
   });
 
   it("throws TailorFailedError and saves nothing when the writer fails", async () => {
