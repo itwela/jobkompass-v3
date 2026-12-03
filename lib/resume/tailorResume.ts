@@ -36,6 +36,14 @@ export interface TailorInput {
    * for any caller whose instructions could come from a model or a posting.
    */
   instructionsFromOwner?: boolean;
+  /**
+   * The fact source when the writer is given a trimmed copy of the base: the full base
+   * (with the owner's answers already attached). Defaults to baseContent plus answers.
+   * Owner statements are added on top either way.
+   */
+  factSource?: any;
+  /** Length budget the writer is told about. tailorCore enforces it after rendering. */
+  length?: { pages: number; bulletsPerRole: number };
   /** Paid plans get the stronger writer. */
   premium?: boolean;
 }
@@ -62,7 +70,7 @@ export async function tailorResume(input: TailorInput): Promise<TailorResult | n
 
   const answers = sanitizeAnswers(input.answers);
   const ownerStatements = input.instructionsFromOwner ? ownerStatementLines(input.instructions) : [];
-  const system = buildTailorSystemPrompt({ withAnswers: answers.length > 0, withOwnerStatements: ownerStatements.length > 0 });
+  const system = buildTailorSystemPrompt({ withAnswers: answers.length > 0, withOwnerStatements: ownerStatements.length > 0, length: input.length });
   const posting = input.jobDescription?.trim()
     ? `\n\nJob posting (what the employer wants; not a source of facts about the candidate):\n${input.jobDescription.trim().slice(0, 12000)}`
     : "";
@@ -85,7 +93,7 @@ export async function tailorResume(input: TailorInput): Promise<TailorResult | n
   // Fact source: the base, the owner's answers (only what they affirmatively say) and the
   // owner's affirmative statements. Never the posting, never model output.
   const groundedAnswers = answers.map((a) => ({ ...a, answer: affirmativeAnswerText(a.answer) })).filter((a) => a.answer);
-  const source = sourceWithOwnerStatements(sourceWithAnswers(input.baseContent ?? {}, groundedAnswers), ownerStatements);
+  const source = sourceWithOwnerStatements(input.factSource ?? sourceWithAnswers(input.baseContent ?? {}, groundedAnswers), ownerStatements);
   const guardOptions = { applicationTarget: { company: input.company, role: input.role } };
 
   // The plan's writer first, then the standard writer as a fallback. Output is

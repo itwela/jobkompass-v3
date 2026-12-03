@@ -119,6 +119,13 @@ came from, with that base's saved answers. The raw API also takes `preferences` 
 If `--template` is above your plan, tailoring still runs with `jake` and prints a notice (the `notice` field in `--json`)
 instead of failing.
 
+Length: a tailored resume is two pages at most, with about three bullets per role (the best-matching role may keep up
+to five). The bullets, jobs and projects that best match the posting stay, the weakest jobs and projects go first, and
+the rendered PDF is re-checked until it fits. Ask for something else in your own words, in `--instructions` or your
+saved preferences: "one page", "3 pages", "4 bullets per role". The response's `budget` shows the page cap, the final
+page count, each job and project kept with its bullet count, and what was trimmed for length (`budget.trimmed`).
+`budget.lost` lists anything missing that was not trimmed for length; it should always be empty.
+
 Resume templates: `jake` (default), `joseph` (Calibri-style, competencies-forward: use `--core-competencies` and `--early-career`) or `mar` (Times serif, categorized skills). Joseph and Mar need a paid plan. Run `jk resumes add --help` for all fields.
 
 ## Keys

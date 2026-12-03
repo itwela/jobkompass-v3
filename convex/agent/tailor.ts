@@ -16,7 +16,7 @@ import type { ResumeScorecard } from "../../lib/resume/scorecard";
 import { consumeOrFailOpen } from "../rateLimit";
 import { RATE_LIMIT_FRIENDLY } from "../rateLimitConfig";
 import { pointQuestionsAt, scorecardFor, storedToAnswers, QUESTIONS_RULE } from "./resumeQuestions";
-import type { TailorStore } from "../../lib/resume/tailorCore";
+import type { TailorBudget, TailorStore } from "../../lib/resume/tailorCore";
 import { exportResumePdf } from "./resumePdf";
 import { agentTailor } from "./tailorFlow";
 
@@ -120,6 +120,7 @@ export const resumesTailor = internalAction({
     marks: unknown;
     mustHaves: unknown;
     pages?: number;
+    budget: TailorBudget;
     instructionsUsed: number;
     answersUsed: number;
     rule: string;
@@ -174,6 +175,7 @@ export const resumesTailor = internalAction({
       marks: result.marks,
       mustHaves: result.mustHaves,
       pages: result.pages,
+      budget: result.budget,
       instructionsUsed: out.instructions.length,
       answersUsed: storedToAnswers(baseRow.bulletAnswers).length,
       rule: QUESTIONS_RULE,

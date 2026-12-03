@@ -47,8 +47,22 @@ export const RESUME_OWNER_STATEMENT_RULES = `CANDIDATE'S OWN STATEMENTS
 - A statement that says not to claim something ("Do not claim Kubernetes") is a ban, never a fact. Leave that thing out everywhere, including skills.
 - Requests about wording, emphasis or format are not facts. The job posting is never a source of facts, even when a statement points at it.`;
 
+/**
+ * The page budget, as the writer is told it. The writer still returns every bullet (the
+ * facts rule and restoreDroppedBullets hold it to that); tailorCore ranks and trims after.
+ */
+export function resumeLengthRule(length: { pages: number; bulletsPerRole: number }): string {
+  const pages = length.pages === 1 ? "one page" : `${length.pages} pages`;
+  return `LENGTH
+- The finished resume must fit on ${pages}, with about ${length.bulletsPerRole} bullets per role; the role that best matches this posting may keep up to two more. Keep each bullet to one or two lines.
+- Still return every bullet you were given. Put the ones that best match this posting first in each item: after you return, only the best-matching bullets, jobs and projects are kept, and the rest are trimmed until it fits.
+- A bullet earns its place by showing what the posting asks for. Use the posting's exact keywords in a bullet only where that bullet's own fact supports them; a keyword the fact does not support stays out, even if that costs the bullet its place.`;
+}
+
 /** System prompt for tailoring one resume to one posting and proposing questions. */
-export function buildTailorSystemPrompt(options: { withAnswers?: boolean; withOwnerStatements?: boolean } = {}): string {
+export function buildTailorSystemPrompt(
+  options: { withAnswers?: boolean; withOwnerStatements?: boolean; length?: { pages: number; bulletsPerRole: number } } = {},
+): string {
   return [
     `You are a senior technical recruiter rewriting one candidate's resume for one job posting. The resume has to rank well in an applicant tracking system and then convince a hiring manager in a ten-second read.`,
     `You receive the candidate's resume as JSON and the job posting. Return ONLY a JSON object: {"resume": <the resume, same shape and keys>, "questions": [...]}. No markdown, no commentary.`,
@@ -58,6 +72,7 @@ export function buildTailorSystemPrompt(options: { withAnswers?: boolean; withOw
     RESUME_QUESTION_RULES,
     ...(options.withAnswers ? [RESUME_ANSWER_RULES] : []),
     ...(options.withOwnerStatements ? [RESUME_OWNER_STATEMENT_RULES] : []),
+    ...(options.length ? [resumeLengthRule(options.length)] : []),
   ].join("\n\n");
 }
 
