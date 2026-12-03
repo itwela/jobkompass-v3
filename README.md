@@ -59,7 +59,8 @@ Some of these depend on the plan. The gates are listed in [docs/ARCHITECTURE.md]
 3. The output is checked before anything is saved. If the model added, removed or reordered a job or a project, the attempt is thrown away and retried.
 4. A fact guard ([`lib/resume/noInventedFacts.ts`](lib/resume/noInventedFacts.ts)) compares the output with the source resume. A bullet that states something the source does not is replaced with your original wording.
 5. The result is turned into LaTeX for the chosen template and compiled to PDF by a separate service.
-6. The PDF and its JSON are saved to Documents, along with a record of what changed and which questions are still open.
+6. Length: two pages at most, about three bullets per role (the role that best matches the posting may keep up to five). The bullets, jobs and projects that best match the posting stay; the weakest jobs and projects go first. The PDF is rendered, its pages are counted, and it is trimmed and rendered again until it fits. Trimming only removes what the fact guard already passed. "One page", "3 pages" or "4 bullets per role" in your resume preferences or instructions changes the budget. The code is in [`lib/resume/lengthBudget.ts`](lib/resume/lengthBudget.ts).
+7. The PDF and its JSON are saved to Documents, along with a record of what changed (including what was left out for length) and which questions are still open.
 
 <p>
   <img src="public/images/jobkompass_preview_resume_jake.png" alt="Sample resume in the Jake template" width="260">
@@ -68,7 +69,7 @@ Some of these depend on the plan. The gates are listed in [docs/ARCHITECTURE.md]
 
 Sample output from two of the three templates. Both use placeholder people.
 
-The code for steps 2 to 4 is [`lib/resume/tailorResume.ts`](lib/resume/tailorResume.ts). Steps 5 and 6 are in [`lib/resume/tailorServer.ts`](lib/resume/tailorServer.ts).
+The code for steps 2 to 4 is [`lib/resume/tailorResume.ts`](lib/resume/tailorResume.ts). Steps 5 to 7 are in [`lib/resume/tailorCore.ts`](lib/resume/tailorCore.ts), shared by the app routes ([`lib/resume/tailorServer.ts`](lib/resume/tailorServer.ts)) and the agent API.
 
 ### The writer never invents a fact
 
