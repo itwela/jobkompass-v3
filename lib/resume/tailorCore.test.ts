@@ -143,8 +143,37 @@ describe("tailorAndSaveWith", () => {
   const long = {
     ...base,
     experience: [
-      { company: "Acme", title: "Engineer", date: "2024 - Present", details: Array.from({ length: 11 }, (_, i) => `Built React API ${i} for the platform team`) },
-      { company: "Initech", title: "Engineer", date: "2023 - 2024", details: Array.from({ length: 6 }, (_, i) => `Shipped React dashboard ${i} on the API platform`) },
+      {
+        company: "Acme",
+        title: "Engineer",
+        date: "2024 - Present",
+        details: [
+          "Built the React billing portal on the payments API",
+          "Rewrote the search API in TypeScript for the platform team",
+          "Cut React bundle size by splitting vendor chunks",
+          "Designed the API rate limiter shared across services",
+          "Migrated the admin console to React hooks",
+          "Added API contract tests to the release pipeline",
+          "Led the platform design review for the notifications API",
+          "Ported the onboarding wizard to React Server Components",
+          "Instrumented API latency dashboards for on-call",
+          "Mentored two interns on React testing",
+          "Documented the platform API style guide",
+        ],
+      },
+      {
+        company: "Initech",
+        title: "Engineer",
+        date: "2023 - 2024",
+        details: [
+          "Shipped the React reporting dashboard on the analytics API",
+          "Built a CSV export API for finance",
+          "Moved charts to a React canvas renderer",
+          "Added platform feature flags to the API gateway",
+          "Wrote React accessibility fixes across forms",
+          "Paged on the API platform rotation",
+        ],
+      },
       { company: "Shop", title: "Cashier", date: "2020", details: ["Handled the register", "Stocked shelves"] },
     ],
   };

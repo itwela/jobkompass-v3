@@ -14,6 +14,7 @@ import {
   lineScore,
   MAX_TRIM_LEVEL,
   MIN_ITEM_SCORE,
+  nearDuplicate,
   ownerFactTerms,
   pageBudget,
   remapAnswers,
@@ -252,6 +253,35 @@ describe("fixed sections shrink before bullets go under the target", () => {
     expect(resume.coreCompetencies ?? []).toEqual([]);
     const gentle = trimForBudget(v2, rel, 0).resume;
     expect(gentle.certifications.length).toBe(v2.certifications.length);
+  });
+});
+
+describe("near-duplicate bullets", () => {
+  // From a live Siri run: the guard put the original stack bullet back next to its rewrite.
+  const rewrite =
+    "Architected the full AWS stack in CDK (AWS Lambda, Amazon S3, Cognito, Amazon SQS, AWS Step Functions, SES, DynamoDB, Postgres) with AWS API Gateway exposing the Lambda functions, separate dev/prod environments, web/worker containers, and a CodeBuild/Docker release pipeline owned end to end";
+  const original =
+    "Architected the full AWS stack in CDK (Lambda, S3, Cognito, SQS, Step Functions, SES, DynamoDB, Postgres) with separate dev/prod environments and a CodeBuild/Docker release pipeline I own end to end";
+  const others = [
+    "Built LLM pipelines on Amazon Bedrock with multi-LLM routing and AgentCore agents that invoke tools",
+    "Orchestrated long-running AI workflows with Step Functions and SQS, checkpointing long-running runs",
+    "Built throttle-aware retry around Bedrock model calls with CloudWatch telemetry",
+  ];
+
+  it("tells a repeat from a different bullet", () => {
+    expect(nearDuplicate(rewrite, original)).toBe(true);
+    expect(nearDuplicate(original, others[1])).toBe(false);
+    expect(nearDuplicate("", original)).toBe(false);
+  });
+
+  it("a repeat gives its place to the next distinct bullet, and only comes back if nothing else is left", () => {
+    const item = { company: "Crescent", title: "FDE", date: "2026 - Present", details: [others[0], rewrite, original, others[1], others[2]] };
+    const kept = trimForBudget({ experience: [item, { company: "B", title: "x", details: [] }] }, rel, 0, 2).resume.experience[0].details;
+    // Crescent is the best match: 2 + 2 = 4 bullets, and not both stack bullets.
+    expect(kept).toHaveLength(4);
+    expect(kept.filter((d: string) => d.startsWith("Architected"))).toHaveLength(1);
+    const tight = trimForBudget({ experience: [{ ...item, details: [rewrite, original] }, { company: "B", title: "x", details: [] }] }, rel, 9, 2).resume;
+    expect(tight.experience[0].details).toHaveLength(1);
   });
 });
 

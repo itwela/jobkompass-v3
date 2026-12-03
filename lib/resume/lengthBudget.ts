@@ -222,16 +222,38 @@ export const MAX_TRIM_LEVEL = ladder(DEFAULT_BULLETS_PER_ROLE).length - 1;
 
 const cap = (caps: number[], rank: number) => caps[Math.min(rank, caps.length - 1)];
 
-/** Keeps the n highest-scoring bullets (pinned ones first), in the order the writer put them. */
+/**
+ * Two bullets that say mostly the same thing: at least 60% of their distinctive words are
+ * shared. A rewritten bullet and the original the guard put back next to it look like this.
+ */
+export function nearDuplicate(a: string, b: string): boolean {
+  const x = new Set(tokens(a));
+  const y = new Set(tokens(b));
+  if (!x.size || !y.size) return false;
+  let shared = 0;
+  for (const t of x) if (y.has(t)) shared++;
+  return shared / (x.size + y.size - shared) >= 0.6;
+}
+
+/**
+ * Keeps the n highest-scoring bullets (pinned ones first), in the order the writer put them.
+ * A bullet that repeats one already kept gives its place to the next distinct bullet, and
+ * comes back only if there are not enough distinct ones.
+ */
 function topBullets(bullets: string[], n: number, job: JobRelevance, jt: Set<string>, pinned: Set<string> = new Set()): string[] {
   if (bullets.length <= n) return bullets;
-  const keep = new Set(
-    bullets
-      .map((b, i) => ({ i, s: (pinned.has(norm(b)) ? 1000 : 0) + lineScore(b, job, jt) - i * 0.01 }))
-      .sort((a, b) => b.s - a.s)
-      .slice(0, n)
-      .map((x) => x.i),
-  );
+  const ranked = bullets
+    .map((b, i) => ({ b, i, s: (pinned.has(norm(b)) ? 1000 : 0) + lineScore(b, job, jt) - i * 0.01 }))
+    .sort((a, b) => b.s - a.s);
+  const picked: typeof ranked = [];
+  const repeats: typeof ranked = [];
+  for (const r of ranked) {
+    if (picked.length >= n) break;
+    if (!pinned.has(norm(r.b)) && picked.some((p) => nearDuplicate(p.b, r.b))) repeats.push(r);
+    else picked.push(r);
+  }
+  for (const r of repeats) if (picked.length < n) picked.push(r);
+  const keep = new Set(picked.map((x) => x.i));
   return bullets.filter((_, i) => keep.has(i));
 }
 
@@ -476,8 +498,12 @@ export function fillBetween(fitted: AnyResume, looser: AnyResume, job: JobReleva
     for (const item of itemsOf(fitted, section)) {
       const wide = itemsOf(looser, section).find((it) => itemKey(it) === itemKey(item));
       if (!wide) continue;
-      const have = new Set(bulletsOf(item));
-      for (const b of bulletsOf(wide)) if (!have.has(b)) candidates.push({ section, key: itemKey(item), bullet: b, score: lineScore(b, job, jt) });
+      const have = bulletsOf(item);
+      for (const b of bulletsOf(wide)) {
+        // Never refill a bullet that repeats one already on the page.
+        if (have.includes(b) || have.some((h) => nearDuplicate(h, b))) continue;
+        candidates.push({ section, key: itemKey(item), bullet: b, score: lineScore(b, job, jt) });
+      }
     }
   }
   candidates.sort((a, b) => b.score - a.score);
