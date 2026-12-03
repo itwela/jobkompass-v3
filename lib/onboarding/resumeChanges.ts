@@ -2,7 +2,7 @@ import type { ResumeContent } from "../resume/types";
 
 /** One line in "What changed and why". */
 export interface ResumeChange {
-  section: "summary" | "skills" | "experience" | "projects";
+  section: "summary" | "skills" | "experience" | "projects" | "length" | "missing";
   title: string;
   note: string;
 }
@@ -20,13 +20,40 @@ export interface ResumeMarks {
 const norm = (s: unknown) => (typeof s === "string" ? s.trim().replace(/\s+/g, " ") : "");
 const list = (a: unknown): string[] => (Array.isArray(a) ? a.map(norm).filter(Boolean) : []);
 const same = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
-// Same bullets in a different order. Anything added, dropped or reworded is a rewrite.
-const reorderedOnly = (a: string[], b: string[]) => a.length === b.length && [...a].sort().join("\n") === [...b].sort().join("\n");
+// Some of the same bullets, possibly reordered, none reworded or added: picked for the
+// role (the length budget keeps the best-matching ones). Anything added or reworded is a rewrite.
+const selectedOnly = (was: string[], now: string[]) => now.length <= was.length && now.every((b) => was.includes(b));
 const skillsOf = (c: Partial<ResumeContent>) => [...list(c.skills?.technical), ...list(c.skills?.additional)];
 
 function joinNames(names: string[]): string {
   if (names.length <= 1) return names[0] ?? "";
   return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
+const itemKey = (item: any) =>
+  `${String(item?.company ?? item?.name ?? "")}|${String(item?.title ?? "")}`.toLowerCase().replace(/[^a-z0-9|]/g, "");
+
+/** The base item with the same identity, else the one at the same index. */
+function sameItem<T>(baseItems: T[], item: unknown, index: number): T | undefined {
+  const k = itemKey(item);
+  return baseItems.find((b) => itemKey(b) === k) ?? baseItems[index];
+}
+
+type Named = { section: "experience" | "projects"; name: string };
+
+/** What the length budget took out, and anything missing that it did not take out. */
+export interface LengthChanges {
+  pages: number;
+  trimmed: { items: Named[]; bullets: number };
+  lost?: { items: Named[]; bullets: Array<Named & { count: number }> };
+}
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** "Macy's, Lowe's and 3 more" */
+function someNames(names: string[], max = 3): string {
+  if (names.length <= max) return joinNames(names);
+  return `${names.slice(0, max).join(", ")} and ${names.length - max} more`;
 }
 
 /**
@@ -36,7 +63,7 @@ function joinNames(names: string[]): string {
 export function describeResumeChanges(
   base: Partial<ResumeContent>,
   tailored: Partial<ResumeContent>,
-  target: { role: string },
+  target: { role: string; length?: LengthChanges },
 ): { changes: ResumeChange[]; marks: ResumeMarks } {
   const changes: ResumeChange[] = [];
   const marks: ResumeMarks = { summary: false, skills: false, experience: [], projects: [] };
@@ -58,14 +85,16 @@ export function describeResumeChanges(
 
   const baseExp = base.experience ?? [];
   let expRewritten = false;
+  // A tailored resume can leave out jobs and projects (length budget), so each item is
+  // compared with the base item of the same company/name and title, not the same index.
   (tailored.experience ?? []).forEach((job, i) => {
-    const before = baseExp[i];
+    const before = sameItem(baseExp, job, i);
     if (!before) return;
     const was = list(before.details);
     const now = list(job.details);
     if (same(was, now)) return;
     marks.experience.push(i);
-    if (!reorderedOnly(was, now)) expRewritten = true;
+    if (!selectedOnly(was, now)) expRewritten = true;
   });
   if (marks.experience.length) {
     const companies = marks.experience.map((i) => norm(tailored.experience?.[i]?.company)).filter(Boolean).slice(0, 2);
@@ -78,17 +107,37 @@ export function describeResumeChanges(
   const baseProjects = base.projects ?? [];
   let projRewritten = false;
   (tailored.projects ?? []).forEach((p, i) => {
-    const before = baseProjects[i];
+    const before = sameItem(baseProjects, p, i);
     if (!before) return;
     const descChanged = norm(before.description) !== norm(p.description);
     const was = list(before.details);
     const now = list(p.details);
     if (!descChanged && same(was, now)) return;
     marks.projects.push(i);
-    if (descChanged || !reorderedOnly(was, now)) projRewritten = true;
+    if (descChanged || !selectedOnly(was, now)) projRewritten = true;
   });
   if (marks.projects.length) {
     changes.push({ section: "projects", title: "Projects", note: projRewritten ? "Described for this role" : "The most relevant work on top" });
+  }
+
+  const length = target.length;
+  if (length) {
+    const roles = length.trimmed.items.filter((i) => i.section === "experience").map((i) => i.name);
+    const projects = length.trimmed.items.filter((i) => i.section === "projects").map((i) => i.name);
+    const parts = [
+      ...(roles.length ? [`left out ${someNames(roles)} (${plural(roles.length, "role")})`] : []),
+      ...(projects.length ? [`${plural(projects.length, "project")} (${someNames(projects, 2)})`] : []),
+      ...(length.trimmed.bullets ? [`${plural(length.trimmed.bullets, "lower-match bullet")}`] : []),
+    ];
+    if (parts.length) {
+      const pages = length.pages === 1 ? "one page" : `${length.pages} pages`;
+      changes.push({ section: "length", title: "Trimmed for length", note: `Kept to ${pages}: ${joinNames(parts)}` });
+    }
+    // Never folded into the length note: a job, project or bullets nobody chose to cut.
+    const lostNames = [...(length.lost?.items ?? []).map((i) => i.name), ...(length.lost?.bullets ?? []).map((b) => `${plural(b.count, "bullet")} from ${b.name}`)];
+    if (lostNames.length) {
+      changes.push({ section: "missing", title: "Missing from this copy", note: `Not trimmed for length, check before sending: ${joinNames(lostNames)}` });
+    }
   }
 
   return { changes, marks };

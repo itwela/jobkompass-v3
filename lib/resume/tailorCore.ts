@@ -12,8 +12,23 @@ import { tailoredResumeName } from "../emailAgent/draftMessage";
 import { mustHavesForJob, scoreMustHaves, countPdfPages, type MustHaves } from "../chat/mustHaves";
 import { canUseResumeTemplate, isValidResumeTemplateId } from "../templates";
 import type { PlanRank } from "../../convex/plans";
-import { sanitizeAnswers, type BulletAnswer, type BulletQuestion } from "./bulletQuestions";
-import { ownerStatementLines } from "./ownerFacts";
+import { sanitizeAnswers, sourceWithAnswers, type BulletAnswer, type BulletQuestion } from "./bulletQuestions";
+import {
+  accountForLength,
+  droppedAtLevel,
+  fillBetween,
+  MAX_TRIM_LEVEL,
+  ownerFactTerms,
+  pageBudget,
+  remapAnswers,
+  remapQuestions,
+  trimForBudget,
+  writerBase,
+  type ItemCount,
+  type PageBudget,
+  type TrimReport,
+} from "./lengthBudget";
+import { affirmativeAnswerText, ownerStatementLines } from "./ownerFacts";
 import { scoreResume, type ResumeScorecard } from "./scorecard";
 import { tailorResume } from "./tailorResume";
 import type { ResumeContent } from "./types";
@@ -123,6 +138,24 @@ export interface TailorAndSaveResult {
   marks: ResumeMarks;
   pages?: number;
   model: string;
+  /**
+   * The length budget and what meeting it took: the page cap and bullets-per-role target,
+   * whether the rendered PDF fits, the ladder level used, each job and project kept with
+   * its bullet count, and what was trimmed for length. `lost` lists anything missing that
+   * the budget did not trim (should always be empty: the writer must keep every item).
+   */
+  budget: TailorBudget;
+}
+
+export interface TailorBudget extends PageBudget {
+  /** Rendered page count of the saved PDF (undefined when it could not be read). */
+  finalPages?: number;
+  fits: boolean;
+  trim: TrimReport;
+  kept: ItemCount[];
+  bulletsKept: number;
+  trimmed: { items: Array<{ section: "experience" | "projects"; name: string }>; bullets: number };
+  lost: { items: Array<{ section: "experience" | "projects"; name: string }>; bullets: Array<{ section: "experience" | "projects"; name: string; count: number }> };
 }
 
 /** Plan rank 1 (starter) and above gets the stronger writer. */
@@ -215,36 +248,136 @@ export async function tailorAndSaveWith(store: TailorStore, input: TailorCoreInp
   // Answers are the user's facts: keep them on the base even if this write fails.
   if (baseResume._id && newAnswers.length) await store.saveAnswers(baseResume._id, newAnswers);
 
-  const [tailored, mustHaveTerms] = await Promise.all([
-    tailorResume({
-      baseContent,
-      company: job.company,
-      role: job.title,
-      jobDescription: job.description,
-      answers,
-      premium,
-      instructions: input.instructions,
-      // Only the signed-in owner's saved preferences and one-off instruction reach here.
-      instructionsFromOwner: true,
-    }),
-    mustHavesForJob(
-      job,
-      job._id && store.saveJobMustHaves ? (terms, key) => store.saveJobMustHaves!(job._id!, terms, key) : undefined
-    ).catch(() => [] as string[]),
-  ]);
+  // The posting's must-haves come first: they decide which bullets the writer sees and
+  // which survive the length budget.
+  const mustHaveTerms = await mustHavesForJob(
+    job,
+    job._id && store.saveJobMustHaves ? (terms, key) => store.saveJobMustHaves!(job._id!, terms, key) : undefined
+  ).catch(() => [] as string[]);
+  const ownerStatements = ownerStatementLines(input.instructions);
+  const relevance = {
+    mustHaves: mustHaveTerms,
+    text: `${job.title}\n${job.description ?? ""}`,
+    ownerFacts: ownerFactTerms(ownerStatements, baseContent),
+  };
+  const budget = pageBudget(input.instructions);
+
+  // The writer sees every job and project, each with its most relevant bullets (and every
+  // bullet the owner answered a question about). The fact guard still reads the full base
+  // plus the owner's answers; trimming never adds to it.
+  const writerInput = writerBase(baseContent, relevance, budget.bulletsPerRole, answers.map((a) => a.bullet)) as ResumeContent;
+  const factSource = sourceWithAnswers(
+    baseContent,
+    answers.map((a) => ({ ...a, answer: affirmativeAnswerText(a.answer) })).filter((a) => a.answer)
+  );
+
+  const tailored = await tailorResume({
+    baseContent: writerInput,
+    factSource,
+    company: job.company,
+    role: job.title,
+    jobDescription: job.description,
+    answers: remapAnswers(answers, baseContent, writerInput),
+    premium,
+    instructions: input.instructions,
+    // Only the signed-in owner's saved preferences and one-off instruction reach here.
+    instructionsFromOwner: true,
+    length: { pages: budget.pages, bulletsPerRole: budget.bulletsPerRole },
+  });
   if (!tailored) throw new TailorFailedError();
 
-  const content = tailored.resume as ResumeContent;
   // Must-haves count only when the candidate's own words show them: the base resume, their
   // answers and their own affirmative statements. Never the posting or the model's rewrite.
-  const ownerStatements = ownerStatementLines(input.instructions);
   const mustHaves = scoreMustHaves(mustHaveTerms, { base: baseContent, answers: answers.map((a) => a.answer), ownerStatements });
-  const scorecard = scoreResume(content, { mustHaves });
-  const { changes, marks } = describeResumeChanges(baseContent, content, { role: job.title });
 
-  const pdf = await store.renderPdf(content, templateId);
+  // Enforce the budget on the RENDERED PDF: trim by relevance, render, count pages, and
+  // step to a stricter level until it fits (or the ladder runs out). Trimming only removes
+  // what the writer returned, after the fact guard, so it can never add a claim.
+  const written = tailored.resume as ResumeContent;
+  type Attempt = { content: ResumeContent; pdf: Uint8Array; pages: number | undefined; level: number };
+  const render = async (candidate: ResumeContent, level: number): Promise<Attempt> => {
+    const rendered = await store.renderPdf(candidate, templateId);
+    return { content: candidate, pdf: rendered, pages: await countPdfPages(new Uint8Array(rendered)), level };
+  };
+  let best: Attempt | null = null;
+  let loosest: Attempt | null = null;
+  for (let level = 0; level <= MAX_TRIM_LEVEL; level++) {
+    const attempt = await render(trimForBudget(written, relevance, level, budget.bulletsPerRole).resume as ResumeContent, level);
+    // Unknown page count: nothing to compare against, keep the target shape.
+    if (attempt.pages === undefined) {
+      best = attempt;
+      break;
+    }
+    if (!best || best.pages === undefined || attempt.pages < best.pages) best = attempt;
+    if (attempt.pages <= budget.pages) {
+      // The ladder steps in whole levels, so the level that fits can leave part of the
+      // page empty. While the render still fits (binary search: a few renders each), put
+      // back first the jobs and projects this level dropped, best match first, then the
+      // most relevant bullets the target shape kept in the items now shown.
+      if (loosest && level > 0) {
+        const fits = (a: Attempt) => a.pages !== undefined && a.pages <= budget.pages;
+        const dropped = droppedAtLevel(written, relevance, level, budget.bulletsPerRole);
+        let lo = 0;
+        let hi = dropped.length;
+        while (lo < hi) {
+          const mid = Math.ceil((lo + hi) / 2);
+          const keys = dropped.slice(0, mid).map((d) => d.key);
+          const filled = await render(trimForBudget(written, relevance, level, budget.bulletsPerRole, keys).resume as ResumeContent, level);
+          if (fits(filled)) {
+            lo = mid;
+            best = filled;
+          } else hi = mid - 1;
+        }
+        const fill = fillBetween(best.content, loosest.content, relevance);
+        lo = 0;
+        hi = fill.count;
+        while (lo < hi) {
+          const mid = Math.ceil((lo + hi) / 2);
+          const filled = await render(fill.withBullets(mid) as ResumeContent, level);
+          if (fits(filled)) {
+            lo = mid;
+            best = filled;
+          } else hi = mid - 1;
+        }
+      }
+      break;
+    }
+    loosest ??= attempt;
+  }
+  // Nothing fit: the gentlest trim with the fewest pages, never a harsher one for no gain.
+  const { content, pdf, pages, level } = best!;
+  const questions = remapQuestions(tailored.questions, written, content);
+  const accounting = accountForLength({ base: baseContent, writerInput, written, final: content });
+  if (accounting.lost.items.length || accounting.lost.bullets.length) {
+    console.warn("[tailorAndSave] content missing that the length budget did not trim", JSON.stringify(accounting.lost).slice(0, 400));
+  }
+  const bulletsKept = accounting.kept.reduce((n, k) => n + k.bullets, 0);
+  const writtenBullets = (["experience", "projects"] as const).reduce(
+    (n, section) => n + (written[section] ?? []).reduce((m: number, item: any) => m + (Array.isArray(item?.details) ? item.details.length : 0), 0),
+    0
+  );
+  const budgetResult: TailorBudget = {
+    ...budget,
+    finalPages: pages,
+    fits: pages === undefined || pages <= budget.pages,
+    trim: {
+      level,
+      droppedItems: accounting.trimmed.items,
+      droppedBullets: Math.max(0, writtenBullets - bulletsKept),
+      droppedSkillLines: trimForBudget(written, relevance, level, budget.bulletsPerRole).report.droppedSkillLines,
+      bullets: bulletsKept,
+    },
+    kept: accounting.kept,
+    bulletsKept,
+    trimmed: accounting.trimmed,
+    lost: accounting.lost,
+  };
+  const scorecard = scoreResume(content, { mustHaves });
+  const { changes, marks } = describeResumeChanges(baseContent, content, {
+    role: job.title,
+    length: { pages: budget.pages, trimmed: accounting.trimmed, lost: accounting.lost },
+  });
   const storageId = await store.storePdf(pdf);
-  const pages = await countPdfPages(new Uint8Array(pdf));
 
   const named = tailoredResumeName({ content, company: job.company, role: job.title });
   const fileName = input.replaceFileName || named.fileName;
@@ -281,7 +414,7 @@ export async function tailorAndSaveWith(store: TailorStore, input: TailorCoreInp
     .setTailorMeta({
       resumeId,
       ...(baseResume._id ? { tailoredFrom: { baseResumeId: baseResume._id, ...(job._id ? { jobId: job._id } : {}) } } : {}),
-      pendingQuestions: tailored.questions.map((q) => ({
+      pendingQuestions: questions.map((q) => ({
         id: q.id,
         section: q.section,
         index: q.index,
@@ -298,12 +431,13 @@ export async function tailorAndSaveWith(store: TailorStore, input: TailorCoreInp
     fileName,
     displayName: named.displayName,
     content,
-    questions: tailored.questions,
+    questions,
     scorecard,
     mustHaves,
     changes,
     marks,
     pages,
     model: tailored.model,
+    budget: budgetResult,
   };
 }
