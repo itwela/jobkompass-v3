@@ -39,6 +39,7 @@ export const RESUME_ANSWER_RULES = `CANDIDATE ANSWERS
 - The user message may include answers the candidate gave about specific bullets. These are facts from the candidate, with the same standing as the resume.
 - Work each answer into its bullet. Use the candidate's numbers exactly as given; do not round them, combine them or derive new numbers from them.
 - An answer describes the candidate's own part. Keep it scoped that way.
+- An answer whose "bullet" starts with "#" (for example "#graphql") is not an existing bullet: it is a skill the candidate confirmed they used in that item. Name the skill in the skills section and work the answer into the most relevant bullet of that item only.
 - Do not ask again about a bullet that has an answer.`;
 
 export const RESUME_OWNER_STATEMENT_RULES = `CANDIDATE'S OWN STATEMENTS

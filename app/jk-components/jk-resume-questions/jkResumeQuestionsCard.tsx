@@ -8,12 +8,13 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "convex/react";
-import { X } from "lucide-react";
+import { ChevronDown, X } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { BulletAnswer, BulletQuestion, ResumeAnswersResult } from "./types";
 import { usableQuestions, usableScorecard } from "./types";
+import { JkMustHaveList, useMustHaves } from "./jkMustHavesList";
 
 type Phase = "asking" | "sending" | "done" | "error";
 
@@ -196,11 +197,44 @@ export default function JkResumeQuestionsCard({ resumeId, questions: initial, on
   );
 }
 
-/** "6 of 8 bullets have a number · 7/9 must-haves". Small and literal. */
-export function JkResumeScorecardLine({ scorecard, className }: { scorecard?: ReturnType<typeof usableScorecard>; className?: string }) {
+/**
+ * "6 of 8 bullets have a number · 7/9 must-haves". Small and literal. The must-haves count
+ * opens the list of what matched and what was left out (with "I have this" when resumeId
+ * is given). expandMustHaves={false} keeps it plain where the list is already on screen.
+ */
+export function JkResumeScorecardLine({ scorecard, resumeId, onUpdated, expandMustHaves = true, className }: {
+  scorecard?: ReturnType<typeof usableScorecard>;
+  resumeId?: string;
+  onUpdated?: (result: ResumeAnswersResult) => void;
+  expandMustHaves?: boolean;
+  className?: string;
+}) {
+  const mh = useMustHaves(resumeId, scorecard?.mustHaves);
+  const [open, setOpen] = useState(false);
   if (!scorecard || scorecard.bullets === 0) return null;
   const parts = [`${scorecard.quantified} of ${plural(scorecard.bullets, "bullet")} ${scorecard.quantified === 1 ? "has" : "have"} a number`];
   if (scorecard.dutyStyle > 0) parts.push(`${scorecard.dutyStyle} still ${scorecard.dutyStyle === 1 ? "reads" : "read"} as a duty`);
-  if (scorecard.mustHaves && scorecard.mustHaves.total > 0) parts.push(`${scorecard.mustHaves.met}/${scorecard.mustHaves.total} must-haves`);
-  return <p className={cn("font-mono text-[11.5px] leading-[16px] text-subtle-foreground", className)}>{parts.join(" · ")}</p>;
+  const view = mh.view;
+  const count = view ? `${view.metCount}/${view.total} must-haves` : null;
+  if (count && !expandMustHaves) parts.push(count);
+  return (
+    <div className={className}>
+      <p className="font-mono text-[11.5px] leading-[16px] text-subtle-foreground">
+        {parts.join(" · ")}
+        {count && expandMustHaves && (
+          <>
+            {" · "}
+            <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open}
+              className="inline-flex items-center gap-1 underline decoration-dotted underline-offset-[3px] transition-colors hover:text-foreground">
+              {count}
+              <ChevronDown aria-hidden className={cn("size-3 transition-transform", open && "rotate-180")} strokeWidth={2} />
+            </button>
+          </>
+        )}
+      </p>
+      {open && view && (
+        <JkMustHaveList className="mt-3" resumeId={resumeId} view={view} content={mh.content} tailored={mh.tailored} onFresh={mh.setFresh} onUpdated={onUpdated} />
+      )}
+    </div>
+  );
 }

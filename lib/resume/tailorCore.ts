@@ -87,6 +87,11 @@ export interface TailorStore {
     tailoredFrom?: { baseResumeId: Id<"resumes">; jobId?: Id<"jobs"> };
     pendingQuestions: PendingQuestion[];
   }): Promise<void>;
+  /**
+   * Replaces a resume's stored tailoring after an in-place re-run, so changes and
+   * must-haves read the same after a reload. Optional: callers that never replace skip it.
+   */
+  setTailoring?(resumeId: Id<"resumes">, tailoring: TailoringRecord): Promise<void>;
   /** Stores the job's extracted must-have list so every later run scores the same list. */
   saveJobMustHaves?(jobId: Id<"jobs">, mustHaves: string[], mustHavesKey: string): Promise<void>;
 }
@@ -265,6 +270,10 @@ export async function tailorAndSaveWith(store: TailorStore, input: TailorCoreInp
     if (!store.replaceResume) throw new Error("This caller cannot replace a resume in place.");
     resumeId = input.replaceResumeId;
     await store.replaceResume({ resumeId, fileId: storageId, fileName, fileSize: pdf.length, content });
+    // The row still holds the first run's tailoring; without this, must-haves the candidate
+    // just confirmed would read as missing again after a reload.
+    if (store.setTailoring) await store.setTailoring(resumeId, tailoring)
+      .catch((e: unknown) => console.warn("[tailorAndSave] tailoring not updated", e instanceof Error ? e.message.slice(0, 200) : e));
   } else {
     resumeId = await store.insertResume({
       name: named.displayName,

@@ -1438,6 +1438,19 @@ export const setResumeTailorMeta = mutation({
   },
 });
 
+/**
+ * Replaces a tailored resume's stored tailoring (changes, marks, must-haves) after an
+ * in-place rewrite, so what the app shows after a reload matches the new content.
+ */
+export const setResumeTailoring = mutation({
+  args: { resumeId: v.id("resumes"), tailoring: tailoringValidator },
+  handler: async (ctx, args): Promise<null> => {
+    const resume = await ownedResumeForCaller(ctx, args.resumeId);
+    await ctx.db.patch(resume._id, { tailoring: args.tailoring });
+    return null;
+  },
+});
+
 /** Records one in-place AI rewrite of a resume so it counts against the monthly limit. */
 export const recordResumeRerun = mutation({
   args: { resumeId: v.id("resumes") },
