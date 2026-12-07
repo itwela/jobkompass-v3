@@ -12,8 +12,9 @@ import { tailoredResumeName } from "../emailAgent/draftMessage";
 import { mustHavesForJob, scoreMustHaves, countPdfPages, type MustHaves } from "../chat/mustHaves";
 import { canUseResumeTemplate, isValidResumeTemplateId } from "../templates";
 import type { PlanRank } from "../../convex/plans";
-import { rewriteAnsweredBullets, type AppliedAnswer } from "./answerRewrite";
+import { rewriteAnsweredBullets, type AppliedAnswer, type ConfirmedSkill } from "./answerRewrite";
 import { bulletSimilarity, matchBullet, sanitizeAnswers, type BulletAnswer, type BulletQuestion } from "./bulletQuestions";
+import { isMustHaveAnchor } from "./mustHaveConfirm";
 import { ownerStatementLines } from "./ownerFacts";
 import { scoreResume, type ResumeScorecard } from "./scorecard";
 import { tailorResume } from "./tailorResume";
@@ -132,6 +133,8 @@ export interface TailorAndSaveResult {
   model: string;
   /** Answers update only: the bullets it rewrote. */
   applied?: AppliedAnswer[];
+  /** Answers update only: the skills the candidate confirmed ("I have this") that went on the resume. */
+  confirmed?: ConfirmedSkill[];
 }
 
 /** Plan rank 1 (starter) and above gets the stronger writer. */
@@ -398,31 +401,39 @@ export async function updateWithAnswersWith(
   // Answers are the user's facts: keep them on the base even if this write fails.
   if (baseResume._id && newAnswers.length) await store.saveAnswers(baseResume._id, newAnswers);
 
+  const mustHaveTermsP = mustHavesForJob(
+    job,
+    job._id && store.saveJobMustHaves ? (terms, key) => store.saveJobMustHaves!(job._id!, terms, key) : undefined
+  ).catch(() => [] as string[]);
+  // A confirmed must-have ("#graphql") is written the way the posting spells it, so its
+  // terms are needed first. Plain answers do not wait for them.
+  const confirms = newAnswers.some((a) => isMustHaveAnchor(a.bullet));
   const [rewritten, mustHaveTerms] = await Promise.all([
-    (deps.rewrite ?? rewriteAnsweredBullets)({
-      baseContent,
-      tailoredContent,
-      company: job.company,
-      role: job.title,
-      jobDescription: job.description,
-      answers: newAnswers,
-      groundingAnswers: answers,
-      instructions: input.instructions,
-      premium,
-    }),
-    mustHavesForJob(
-      job,
-      job._id && store.saveJobMustHaves ? (terms, key) => store.saveJobMustHaves!(job._id!, terms, key) : undefined
-    ).catch(() => [] as string[]),
+    (async () =>
+      (deps.rewrite ?? rewriteAnsweredBullets)({
+        baseContent,
+        tailoredContent,
+        company: job.company,
+        role: job.title,
+        jobDescription: job.description,
+        answers: newAnswers,
+        groundingAnswers: answers,
+        instructions: input.instructions,
+        premium,
+        ...(confirms ? { skillTerms: await mustHaveTermsP } : {}),
+      }))(),
+    mustHaveTermsP,
   ]);
   if (!rewritten) throw new TailorFailedError();
-  if (!rewritten.applied.length) throw new AnswersNotUsedError(rewritten.rejected.length ? "rejected" : "no_bullet");
+  const confirmed = rewritten.confirmed ?? [];
+  if (!rewritten.applied.length && !confirmed.length) throw new AnswersNotUsedError(rewritten.rejected.length ? "rejected" : "no_bullet");
 
   const content = rewritten.resume as ResumeContent;
   const ownerStatements = ownerStatementLines(input.instructions);
   const mustHaves = scoreMustHaves(mustHaveTerms, { base: baseContent, answers: answers.map((a) => a.answer), ownerStatements });
   const scorecard = scoreResume(content, { mustHaves });
-  const { changes, marks } = describeAnswerUpdate(baseContent, content, { role: job.title }, rewritten.applied);
+  const addedSkills = confirmed.filter((c) => c.skillAdded).map((c) => c.term);
+  const { changes, marks } = describeAnswerUpdate(baseContent, content, { role: job.title }, rewritten.applied, addedSkills);
 
   const pdf = await store.renderPdf(content, templateId);
   const storageId = await store.storePdf(pdf);
@@ -467,5 +478,6 @@ export async function updateWithAnswersWith(
     pages,
     model: rewritten.model,
     applied: rewritten.applied,
+    confirmed,
   };
 }

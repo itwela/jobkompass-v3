@@ -97,6 +97,7 @@ export async function POST(request: NextRequest) {
       changes: result.changes,
       marks: result.marks,
       applied: result.applied?.length ?? 0,
+      confirmed: result.confirmed?.length ?? 0,
     });
   } catch (error) {
     if (error instanceof AnswersNotUsedError) return NextResponse.json({ code: "answers_not_used", error: error.message }, { status: 422 });

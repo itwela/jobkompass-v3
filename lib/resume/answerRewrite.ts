@@ -10,6 +10,13 @@
  * candidate's own answers and their own affirmative statements. Never the posting, never
  * the tailored resume (model output). A rewrite that fails keeps the tailored bullet.
  *
+ * Confirmed skills ("I have this" on a missing must-have, ./mustHaveConfirm.ts) arrive as
+ * answers whose bullet is a "#" anchor such as "#graphql". They match no bullet, so they
+ * take their own path here: the skill goes into the skills section (grounded by the
+ * candidate's own answer and checked by the same checker), and the model tries to work it
+ * into one bullet of the item the candidate picked. A rejected bullet rewrite keeps the
+ * tailored bullet and the skills entry.
+ *
  * Relative imports only: tailorCore.ts, which imports this, is bundled into Convex too.
  */
 import { checkNoInventedExperience } from "../../tests/no-invented-experience/checker";
@@ -17,8 +24,9 @@ import { resumeWriterModels } from "../aiModels";
 import { parseTailoredResumeResponse } from "../emailAgent/draftMessage";
 import { bulletSimilarity, matchBullet, sanitizeAnswers, sourceWithAnswers, type BulletAnswer, type QuestionSection } from "./bulletQuestions";
 import { descriptorPhrases, keepsDescriptor } from "./descriptorGuard";
+import { isMustHaveAnchor, mustHaveAnchor } from "./mustHaveConfirm";
 import { affirmativeAnswerText, ownerStatementLines, sourceWithOwnerStatements } from "./ownerFacts";
-import { dedupeResumeSkills } from "./skills";
+import { dedupeResumeSkills, skillKey } from "./skills";
 import { RESUME_ANSWER_RULES, RESUME_BULLET_RULES, RESUME_FACT_RULES } from "./writingStandard";
 
 type AnyResume = Record<string, any>;
@@ -32,6 +40,8 @@ export interface AnswerTarget {
   position: number;
   bullet: string;
   answer: string;
+  /** Set when this bullet is where a confirmed skill should go; the rewrite must name it. */
+  skill?: string;
 }
 
 /** A bullet the update rewrote, as it was and as it is now. */
@@ -57,6 +67,19 @@ export interface AnswerRewriteInput {
   /** The owner's own saved preferences. Their affirmative statements ground facts (ownerFacts.ts). */
   instructions?: string[];
   premium?: boolean;
+  /** The job's must-have terms, so a confirmed "#graphql" is written the way the posting spells it. */
+  skillTerms?: string[];
+}
+
+/** A skill the candidate confirmed ("I have this") that the update put on the resume. */
+export interface ConfirmedSkill {
+  term: string;
+  section: QuestionSection;
+  index: number;
+  /** False when the skills section already showed it (a combined entry, for example). */
+  skillAdded: boolean;
+  /** The bullet that now names it, when the rewrite passed the checks. */
+  bullet?: { from: string; to: string };
 }
 
 export interface AnswerRewriteResult {
@@ -64,6 +87,8 @@ export interface AnswerRewriteResult {
   applied: AppliedAnswer[];
   /** Targets whose rewrite failed the checks, so the tailored bullet was kept. */
   rejected: AnswerTarget[];
+  /** Confirmed skills that went on the resume (skills section, and a bullet when it passed). */
+  confirmed: ConfirmedSkill[];
   model: string;
 }
 
@@ -84,6 +109,7 @@ const itemKey = (item: any) =>
 export function answerTargets(tailored: AnyResume, answers: BulletAnswer[]): AnswerTarget[] {
   const byBullet = new Map<string, AnswerTarget>();
   for (const a of sanitizeAnswers(answers)) {
+    if (isMustHaveAnchor(a.bullet)) continue;
     const item = itemsOf(tailored, a.section)[a.index];
     if (!item || !Array.isArray(item.details)) continue;
     const bullet = matchBullet(item, a.bullet);
@@ -94,6 +120,137 @@ export function answerTargets(tailored: AnyResume, answers: BulletAnswer[]): Ans
     byBullet.set(id, { id, section: a.section, index: a.index, position, bullet, answer: a.answer });
   }
   return [...byBullet.values()];
+}
+
+/** A regex that finds the term an anchor was made from: "#copilot.studio" finds "Copilot Studio". */
+function anchorPattern(anchor: string): RegExp | null {
+  const token = anchor.replace(/^#/, "").replace(/^\.+|\.+$/g, "");
+  if (!token) return null;
+  const body = token
+    .split(/\.+/)
+    .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+    .join("[^a-z0-9+#]+");
+  return new RegExp(`(?<![a-z0-9])${body}(?![a-z0-9])`, "i");
+}
+
+/**
+ * The skill a "#" answer confirms, spelled as the posting's must-have when one has that
+ * anchor, else as the candidate wrote it. Null when the answer's affirmative words do not
+ * name it ("Never used GraphQL"): only the candidate's own statement grounds a skill.
+ */
+export function confirmedSkillTerm(anchor: string, answer: string, terms: string[] = []): string | null {
+  const said = affirmativeAnswerText(answer);
+  const pattern = anchorPattern(anchor);
+  if (!said || !pattern) return null;
+  const found = said.match(pattern);
+  if (!found) return null;
+  const fromPosting = terms.map(clean).find((t) => t && mustHaveAnchor(t) === anchor.toLowerCase() && pattern.test(t));
+  return fromPosting || clean(found[0]);
+}
+
+/** One "#" answer, resolved: the skill and the item the candidate picked. */
+export interface SkillConfirmation {
+  section: QuestionSection;
+  index: number;
+  anchor: string;
+  term: string;
+  answer: string;
+}
+
+/** The "#" answers whose skill the candidate's own words name. The latest per item and skill wins. */
+export function skillConfirmations(answers: BulletAnswer[], terms: string[] = []): SkillConfirmation[] {
+  const out = new Map<string, SkillConfirmation>();
+  for (const a of sanitizeAnswers(answers)) {
+    if (!isMustHaveAnchor(a.bullet)) continue;
+    const anchor = a.bullet.toLowerCase();
+    const term = confirmedSkillTerm(anchor, a.answer, terms);
+    if (!term) continue;
+    out.set(`${a.section}|${a.index}|${anchor}`, { section: a.section, index: a.index, anchor, term, answer: a.answer });
+  }
+  return [...out.values()];
+}
+
+/**
+ * Where each confirmed skill should go on the tailored resume: one bullet of the picked
+ * item, the one closest to the candidate's answer (ties go to the first, which the tailor
+ * put most relevant). Skipped when the item has no free bullet or one already names it.
+ */
+export function confirmationTargets(tailored: AnyResume, confirmations: SkillConfirmation[], taken: AnswerTarget[] = []): AnswerTarget[] {
+  const used = new Set(taken.map((t) => t.id));
+  const out: AnswerTarget[] = [];
+  for (const c of confirmations) {
+    const item = itemsOf(tailored, c.section)[c.index];
+    const details: unknown[] = Array.isArray(item?.details) ? item.details : [];
+    const pattern = anchorPattern(c.anchor);
+    if (details.some((d) => typeof d === "string" && pattern?.test(d))) continue;
+    let best = -1;
+    let score = -1;
+    details.forEach((d, position) => {
+      if (typeof d !== "string" || !clean(d) || used.has(`${c.section}-${c.index}-${position}`)) return;
+      const s = bulletSimilarity(d, c.answer);
+      if (s > score) {
+        best = position;
+        score = s;
+      }
+    });
+    if (best < 0) continue;
+    const id = `${c.section}-${c.index}-${best}`;
+    used.add(id);
+    out.push({ id, section: c.section, index: c.index, position: best, bullet: details[best] as string, answer: c.answer, skill: c.term });
+  }
+  return out;
+}
+
+/** True when the checker accepts the skill in the skills section against the fact source. */
+function skillGrounded(baseContent: AnyResume, source: AnyResume, term: string, applicationTarget?: { company?: string; role?: string }): boolean {
+  const withSkills = (technical: string[]) => ({ ...structuredClone(baseContent), skills: { technical, additional: [] } });
+  const options = { applicationTarget };
+  const before = violationKeys(source, withSkills([]), options);
+  const after = violationKeys(source, withSkills([term]), options);
+  for (const v of after) if (!before.has(v)) return false;
+  return true;
+}
+
+const skillsKeys = (resume: AnyResume) =>
+  JSON.stringify([resume?.skills?.technical ?? null, resume?.skills?.additional ?? null, resume?.coreCompetencies ?? null]);
+
+/**
+ * Puts each confirmed skill in the skills section (technical, else additional; and the
+ * Joseph template's core competencies when it has them), then runs the shared dedupe, so a
+ * skill already listed or inside a combined entry ("React + GraphQL") is not repeated.
+ * A skill the checker cannot ground in the base and the candidate's answers stays out.
+ */
+export function addConfirmedSkills(args: {
+  resume: AnyResume;
+  baseContent: AnyResume;
+  source: AnyResume;
+  confirmations: SkillConfirmation[];
+  applicationTarget?: { company?: string; role?: string };
+}): { resume: AnyResume; added: SkillConfirmation[]; present: SkillConfirmation[] } {
+  let resume = dedupeResumeSkills(structuredClone(args.resume));
+  const added: SkillConfirmation[] = [];
+  const present: SkillConfirmation[] = [];
+  const seen = new Set<string>();
+  for (const c of args.confirmations) {
+    const key = skillKey(c.term);
+    if (seen.has(key)) {
+      present.push(c);
+      continue;
+    }
+    if (!skillGrounded(args.baseContent, args.source, c.term, args.applicationTarget)) continue;
+    seen.add(key);
+    const before = skillsKeys(resume);
+    const next = structuredClone(resume);
+    const skills = next.skills && typeof next.skills === "object" && !Array.isArray(next.skills) ? next.skills : {};
+    if (Array.isArray(skills.technical)) skills.technical = [...skills.technical, c.term];
+    else if (Array.isArray(skills.additional)) skills.additional = [...skills.additional, c.term];
+    else skills.technical = [c.term];
+    next.skills = skills;
+    if (Array.isArray(next.coreCompetencies) && next.coreCompetencies.length) next.coreCompetencies = [...next.coreCompetencies, c.term];
+    resume = dedupeResumeSkills(next);
+    (skillsKeys(resume) === before ? present : added).push(c);
+  }
+  return { resume, added, present };
 }
 
 /** The fact source for the update: base + the candidate's affirmative answers + their own statements. */
@@ -184,6 +341,7 @@ export function applyAnswerRewrites(args: {
     const rewrite = clean(args.rewrites.get(target.id));
     const ok =
       !!rewrite &&
+      (!target.skill || !!anchorPattern(mustHaveAnchor(target.skill))?.test(rewrite)) &&
       acceptRewrite({
         baseContent: args.baseContent,
         source: args.source,
@@ -207,6 +365,7 @@ export function buildAnswerRewriteSystemPrompt(): string {
     `You are a senior technical recruiter editing a few bullets on a resume that is already tailored to one job posting. You receive the tailored resume as JSON (context only), the posting, and a list of bullets, each with the candidate's answer to a question about it.`,
     `Rewrite ONLY the listed bullets so each one works its answer in. Keep everything the bullet already says, including the posting's wording it already uses; add the answer's facts. Do not touch, return or reorder any other part of the resume.`,
     `Return ONLY a JSON object: {"bullets": [{"id": <the bullet's id>, "text": <the rewritten bullet>}]}. One entry per listed bullet. No markdown, no commentary.`,
+    `A listed bullet with a "skill" field is where a skill the candidate confirmed they used in that job or project should go. Name that skill in the bullet, using only what the bullet already says and the candidate's answer. The skills section is handled separately; do not return it.`,
     RESUME_FACT_RULES,
     RESUME_BULLET_RULES,
     RESUME_ANSWER_RULES,
@@ -217,7 +376,7 @@ export function buildAnswerRewriteUserPrompt(input: AnswerRewriteInput, targets:
   const posting = input.jobDescription?.trim()
     ? `\n\nJob posting (what the employer wants; not a source of facts about the candidate):\n${input.jobDescription.trim().slice(0, 12000)}`
     : "";
-  const list = targets.map((t) => ({ id: t.id, section: t.section, index: t.index, bullet: t.bullet, answer: t.answer }));
+  const list = targets.map((t) => ({ id: t.id, section: t.section, index: t.index, bullet: t.bullet, answer: t.answer, ...(t.skill ? { skill: t.skill } : {}) }));
   return `Target company: ${input.company}\nTarget role: ${input.role}${posting}\n\nBullets to rewrite, with the candidate's answers (facts from the candidate):\n${JSON.stringify(list)}\n\nTailored resume JSON (context only; do not return it):\n${JSON.stringify(input.tailoredContent)}`;
 }
 
@@ -277,20 +436,43 @@ const openRouterComplete: CompleteFn = async ({ model, system, user }) => {
 };
 
 /**
- * Rewrites the answered bullets on the tailored resume. Returns null only when no model
- * produced usable output; an empty `applied` means every rewrite failed the checks and the
- * tailored resume is unchanged (skills deduped).
+ * Rewrites the answered bullets on the tailored resume and puts confirmed skills on it.
+ * Returns null only when no model produced usable output for answers about real bullets;
+ * an empty `applied` and `confirmed` means nothing passed the checks and the tailored
+ * resume is unchanged (skills deduped). With confirmed skills only, a model failure still
+ * adds the skills: the candidate's confirmation grounds them, not the model.
  */
 export async function rewriteAnsweredBullets(
   input: AnswerRewriteInput,
   deps: { complete?: CompleteFn } = {},
 ): Promise<AnswerRewriteResult | null> {
   const complete = deps.complete ?? openRouterComplete;
-  const targets = answerTargets(input.tailoredContent, input.answers);
+  const answerTargetList = answerTargets(input.tailoredContent, input.answers);
+  const confirmations = skillConfirmations(input.answers, input.skillTerms);
+  const skillTargets = confirmationTargets(input.tailoredContent, confirmations, answerTargetList);
+  const targets = [...answerTargetList, ...skillTargets];
   const source = answerFactSource(input);
   const applicationTarget = { company: input.company, role: input.role };
+
+  const finish = (out: { resume: AnyResume; applied: AppliedAnswer[]; rejected: AnswerTarget[] }, model: string): AnswerRewriteResult => {
+    const skills = addConfirmedSkills({ resume: out.resume, baseContent: input.baseContent, source, confirmations, applicationTarget });
+    const bulletFor = (c: SkillConfirmation) => {
+      const t = skillTargets.find((x) => x.section === c.section && x.index === c.index && x.skill === c.term);
+      const hit = t ? out.applied.find((a) => a.section === t.section && a.index === t.index && a.from === t.bullet) : undefined;
+      return hit ? { from: hit.from, to: hit.to } : undefined;
+    };
+    const confirmed: ConfirmedSkill[] = [];
+    for (const c of confirmations) {
+      const bullet = bulletFor(c);
+      const skillAdded = skills.added.includes(c);
+      if (!skillAdded && !skills.present.includes(c) && !bullet) continue;
+      confirmed.push({ term: c.term, section: c.section, index: c.index, skillAdded, ...(bullet ? { bullet } : {}) });
+    }
+    return { resume: skills.resume, applied: out.applied, rejected: out.rejected, confirmed, model };
+  };
+
   if (!targets.length) {
-    return { resume: dedupeResumeSkills(structuredClone(input.tailoredContent)), applied: [], rejected: [], model: "" };
+    return finish({ resume: dedupeResumeSkills(structuredClone(input.tailoredContent)), applied: [], rejected: [] }, "");
   }
 
   const system = buildAnswerRewriteSystemPrompt();
@@ -311,8 +493,11 @@ export async function rewriteAnsweredBullets(
         rewrites,
         applicationTarget,
       });
-      return { ...out, model };
+      return finish(out, model);
     }
   }
-  return null;
+  // No model: answers about real bullets cannot be used, so fail as before. Confirmed
+  // skills alone still go in the skills section, with every tailored bullet kept.
+  if (answerTargetList.length) return null;
+  return finish({ resume: dedupeResumeSkills(structuredClone(input.tailoredContent)), applied: [], rejected: skillTargets }, "");
 }
