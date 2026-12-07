@@ -6,7 +6,6 @@ import {
   assistant,
   run,
   user,
-  webSearchTool,
   withTrace,
   Tool
 } from '@openai/agents';
@@ -15,12 +14,13 @@ import { z } from 'zod';
 
 import { jobKompassDescription, resumeBestPractices, jobKompassInstructions, jobKompassInstructionsMinimal } from '@/app/ai/constants/file';
 import { createAddToResourcesTool, createAddToJobsTool, createResumeJakeTemplateTool, createCoverLetterJakeTemplateTool, createGetUserResumesTool, createGetUserJobsTool, createGetResumeByIdTool, createGetJobByIdTool, createGetUserResumePreferencesTool, createGetUserUsageTool, type ChatTurnContext } from '@/app/ai/tools/file';
-import OpenAI from 'openai';
 import { unwrapToolResult } from '@/lib/chat/toolTrace';
+import { documentLimitFromToolCalls, documentLimitMessage, stopOnDocumentLimit } from '@/lib/chat/documentLimit';
 import { convexAuthNextjsToken } from "@convex-dev/auth/nextjs/server";
 import { ConvexHttpClient } from "convex/browser";
 import { api } from "@/convex/_generated/api";
-import { setDefaultOpenAIKey, setTracingExportApiKey, setDefaultOpenAIClient, setOpenAIAPI, setTracingDisabled } from '@openai/agents';
+import { configureAgentsForOpenRouter, openRouterWebSearchTool } from '@/lib/ai/openrouterAgents';
+import { logAiProviderError } from '@/lib/ai/openrouter';
 import { mcpTools } from '@/app/lib/mcp-tools';
 import { enforceAiRateLimit } from '@/lib/rateLimit/guard';
 import { chatTurnNamesInventedFact, guardChatTurn, resumeJsonFromText, scrubInventedExperience, type FactGuard } from '@/lib/resume/noInventedFacts';
@@ -64,18 +64,9 @@ async function loadSignedInResume(
   }
 }
 
-const OPENAI_KEY = process.env.NODE_ENV === 'production' ? process.env.OPENAI_API_KEY : process.env.NEXT_PUBLIC_OPENAI_API_KEY;
-// Local dev without an OpenAI key runs the same agent through OpenRouter's
-// OpenAI-compatible Chat Completions API. Production keeps the OpenAI key path.
-const VIA_OPENROUTER = !OPENAI_KEY && process.env.NODE_ENV !== 'production' && !!process.env.OPENROUTER_API_KEY;
-if (VIA_OPENROUTER) {
-  setDefaultOpenAIClient(new OpenAI({ apiKey: process.env.OPENROUTER_API_KEY, baseURL: 'https://openrouter.ai/api/v1' }) as never);
-  setOpenAIAPI('chat_completions');
-  setTracingDisabled(true);
-} else {
-  setDefaultOpenAIKey(OPENAI_KEY!);
-  setTracingExportApiKey(OPENAI_KEY!);
-}
+// The agent runs through OpenRouter's OpenAI-compatible Chat Completions API
+// (OPENROUTER_API_KEY), in every environment.
+configureAgentsForOpenRouter();
 
 // Request/Response schemas
 const ChatRequestSchema = z.object({
@@ -152,9 +143,10 @@ export async function POST(request: NextRequest) {
       createGetUserResumePreferencesTool(convexClient),
     ];
 
-    // Hosted web search only exists on OpenAI's Responses API.
+    // OpenAI's hosted web search only exists on the Responses API, so web search is a
+    // function tool backed by OpenRouter's web plugin.
     const normalTools = [
-      ...(VIA_OPENROUTER ? [] : [webSearchTool()]),
+      openRouterWebSearchTool(),
       mcpTools.get_introduction,
     ];
 
@@ -205,12 +197,13 @@ export async function POST(request: NextRequest) {
       instructions: contextInstructions,
       handoffDescription: 'JobKompass - Career Assistant - Specializes in resume creation, job search optimization, and career guidance.',
       tools: tools as Tool<unknown>[],
+      // A resume or cover letter blocked by the monthly limit ends the turn with a fixed
+      // message; the chat window adds the Upgrade button from the tool result.
+      toolUseBehavior: stopOnDocumentLimit,
       model: "gpt-5-mini",
       // model: "gpt-4.1",
       // model: "gpt-4.1-mini",
     });
-
-    if (VIA_OPENROUTER) jobKompassAgent.model = "openai/gpt-5-mini";
 
     // TODO Make a new agent that can handle bigger context windows
 
@@ -383,6 +376,10 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    // Out of AI documents: say so plainly, whatever the model or the guard wrote.
+    const documentLimit = documentLimitFromToolCalls(toolCalls);
+    if (documentLimit) fullMessage = documentLimitMessage(documentLimit);
+
     // Stream the response word-by-word to simulate typing
     const stream = new ReadableStream({
       async start(controller) {
@@ -403,6 +400,8 @@ export async function POST(request: NextRequest) {
             agentName: result.lastAgent?.name || currentAgent.name,
             lastAgentId: result.lastAgent?.name.toLowerCase().replace(/\s+/g, '-') || agentId,
             toolCalls: toolCalls.length > 0 ? toolCalls : undefined,
+            // { used, limit, planId } when this turn hit the monthly AI document limit.
+            limit: documentLimit ?? undefined,
           });
 
           // Stream words with delay
@@ -435,6 +434,7 @@ export async function POST(request: NextRequest) {
 
   } catch (error: any) {
     console.error('JobKompass Chat API error:', error);
+    logAiProviderError('api/chat', error);
     
     // Check for context length exceeded error
     const isContextLengthExceeded = 
@@ -460,6 +460,7 @@ export async function POST(request: NextRequest) {
       {
         success: false,
         error: error instanceof Error ? error.message : 'Unknown error occurred',
+        errorCode: 'CHAT_FAILED',
         message: 'Sorry, I encountered an error processing your request.',
         agentName: 'JobKompass',
         history: [],

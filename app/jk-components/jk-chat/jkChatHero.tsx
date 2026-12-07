@@ -15,8 +15,13 @@ import { useJobs } from "@/providers/jkJobsProvider";
 import { useJobKompassDocuments } from "@/providers/jkDocumentsProvider";
 import { useJobKompassResume } from "@/providers/jkResumeProvider";
 import { cn } from "@/lib/utils";
+import { JkFreeDocsNote, JkFreeDocsUpgrade } from "../jkFreeDocsNote";
+import { useFreeDocs } from "@/hooks/useFreeDocs";
 
 export type JkChatAction = "tailor" | "save" | "letter" | "prep";
+
+/** The actions that write a resume or cover letter, so each uses one AI document. */
+const SPENDS_DOC: ReadonlySet<JkChatAction> = new Set(["tailor", "letter"]);
 
 const CARDS: { id: JkChatAction; tone: string; tick: string; title: string; sub: string; subPhone?: string; phone: boolean }[] = [
   { id: "tailor", tone: "--bar-1", tick: "bg-bar-1", title: "Tailor a resume", sub: "to a job in My Jobs", phone: true },
@@ -109,6 +114,8 @@ export default function JkChatHero({ firstName, fullName, onAction, busy }: { fi
   const [greeting, setGreeting] = useState<number | null>(null);
   useEffect(() => setGreeting(pickGreeting()), []);
   const line = GREETINGS[greeting ?? 0];
+  // With no free AI documents left, tailor and cover letter open the upgrade modal instead.
+  const docs = useFreeDocs();
   const preview = useMemo<JkPreviewData>(() => {
     const newest = <T extends { createdAt?: number }>(xs: T[]) => [...xs].sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0))[0];
     const job = newest(allJobs as any[]);
@@ -156,7 +163,7 @@ export default function JkChatHero({ firstName, fullName, onAction, busy }: { fi
 
         <div className="jk-enter order-1 mt-[22px] sm:order-2 grid grid-cols-1 gap-2 sm:mt-7 sm:grid-cols-2 sm:gap-3 @[760px]:grid-cols-4" style={{ "--i": 4 } as React.CSSProperties}>
           {CARDS.map((c) => (
-            <button key={c.id} type="button" onClick={() => onAction(c.id)}
+            <button key={c.id} type="button" onClick={() => { if (!SPENDS_DOC.has(c.id) || docs.gate()) onAction(c.id); }}
               className={cn(
                 "group relative overflow-hidden rounded-[16px] border border-border bg-card px-4 text-left transition-[border-color,transform] duration-200 hover:-translate-y-0.5 hover:border-input sm:rounded-[18px] sm:px-[18px] sm:pb-[18px] sm:pt-[14px]",
                 "flex h-[52px] items-center gap-[13px] sm:block sm:h-auto",
@@ -194,13 +201,26 @@ export default function JkChatHero({ firstName, fullName, onAction, busy }: { fi
         </div>
         </div>
       </div>
+      <JkFreeDocsUpgrade docs={docs} />
     </div>
   );
 }
 
 /** Pick a saved job to tailor a resume to, write a letter for, or prep. */
-export function JkChatJobPicker({ open, title, onPick, onClose, onSaveJob }: { open: boolean; title: string; onPick: (jobId: string) => void; onClose: () => void; onSaveJob: () => void }) {
+export function JkChatJobPicker({ open, title, usesDoc, onPick, onClose, onSaveJob }: {
+  open: boolean;
+  title: string;
+  /**
+   * Picking a job writes a resume or cover letter: say what that costs a Free user. The
+   * hero card that opens the picker already sent anyone with none left to the upgrade modal.
+   */
+  usesDoc?: boolean;
+  onPick: (jobId: string) => void;
+  onClose: () => void;
+  onSaveJob: () => void;
+}) {
   const { allJobs } = useJobs();
+  const docs = useFreeDocs();
   const [q, setQ] = useState("");
   const jobs = useMemo(() => {
     const needle = q.trim().toLowerCase();
@@ -216,6 +236,7 @@ export function JkChatJobPicker({ open, title, onPick, onClose, onSaveJob }: { o
           <p className="text-[18px] font-medium tracking-[-0.2px] text-foreground">{title}</p>
           <button type="button" onClick={onClose} aria-label="Close" className="flex size-8 items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground"><X className="size-4" /></button>
         </div>
+        {usesDoc && <JkFreeDocsNote docs={docs} className="-mt-1 px-5 pb-3" />}
         {allJobs.length > 6 && (
           <label className="mx-5 mb-2 flex h-11 items-center gap-2 rounded-[14px] border border-input bg-popover px-3">
             <Search className="size-4 text-subtle-foreground" />

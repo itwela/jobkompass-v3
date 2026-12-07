@@ -15,6 +15,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { OPENROUTER_CHAT_COMPLETIONS_URL, orModel } from "../../lib/ai/openrouter";
 import { jobKompassInstructions, jobKompassInstructionsMinimal } from "../../app/ai/constants/file";
 import { draftReplyMessage, tailorResumeContent } from "../../lib/emailAgent/draftMessage";
 import { getCopyPromptForTemplate } from "../../lib/copyToAiPrompts";
@@ -253,17 +254,18 @@ function asObject(raw: string): unknown {
 }
 
 async function openAiText(model: string, system: string, user: string): Promise<string> {
-  const key = process.env.OPENAI_API_KEY || process.env.NEXT_PUBLIC_OPENAI_API_KEY;
-  if (!key) throw new Error("OPENAI_API_KEY or NEXT_PUBLIC_OPENAI_API_KEY is required");
-  const response = await fetch("https://api.openai.com/v1/chat/completions", {
+  const key = process.env.OPENROUTER_API_KEY;
+  if (!key) throw new Error("OPENROUTER_API_KEY is required");
+  // Same provider and model id the routes use (lib/ai/openrouter.ts).
+  const response = await fetch(OPENROUTER_CHAT_COMPLETIONS_URL, {
     method: "POST",
     headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ model, messages: [{ role: "system", content: system }, { role: "user", content: user }] }),
+    body: JSON.stringify({ model: orModel(model), messages: [{ role: "system", content: system }, { role: "user", content: user }] }),
   });
-  if (!response.ok) throw new Error(`OpenAI ${response.status}: ${await response.text()}`);
+  if (!response.ok) throw new Error(`OpenRouter ${response.status}: ${await response.text()}`);
   const data = await response.json();
   const content = data.choices?.[0]?.message?.content;
-  if (!content || typeof content !== "string") throw new Error("OpenAI returned no message content");
+  if (!content || typeof content !== "string") throw new Error("OpenRouter returned no message content");
   return content;
 }
 

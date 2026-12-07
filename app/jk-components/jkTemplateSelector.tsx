@@ -19,6 +19,8 @@ import {
 import { getModelForTemplateGeneration } from '@/lib/aiModels'
 import { resolveInitialTemplateId, templatePreferenceKey } from '@/lib/resume/templatePreference'
 import { toast } from '@/lib/toast'
+import { useFreeDocs } from '@/hooks/useFreeDocs'
+import { JkFreeDocsNote, JkFreeDocsUpgrade } from './jkFreeDocsNote'
 
 export type { TemplateType, Template }
 export const resumeTemplates = getAppResumeTemplateOptions()
@@ -77,6 +79,8 @@ export default function JkTemplateSelector({
     const templates = type === 'resume' ? resumeTemplates : coverLetterTemplates
     const typeLabel = type === 'resume' ? 'Resume' : 'Cover Letter'
     const Icon = type === 'resume' ? FileText : FileCheck
+    // Generate spends one of the Free plan's monthly AI documents (resume or cover letter).
+    const freeDocs = useFreeDocs()
 
     const [selectedTemplateId, setSelectedTemplateId] = useState<string | null>(null)
     const [restoredFromPreference, setRestoredFromPreference] = useState(false)
@@ -152,6 +156,7 @@ export default function JkTemplateSelector({
         if (!selectedTemplateId) return
         if (type === 'resume' && !hasResumeInput) return
         if (isGenerating) return
+        if (!freeDocs.gate()) return
 
         const resumeInput: ResumeInputOptions | undefined = type === 'resume' ? {
             referenceResumeId: resumeInputMode === 'reference' ? selectedReferenceResumeId ?? undefined : undefined,
@@ -165,6 +170,7 @@ export default function JkTemplateSelector({
     }
 
     return (
+        <>
         <AnimatePresence>
             {isOpen && (
                 <motion.div
@@ -376,15 +382,19 @@ export default function JkTemplateSelector({
 
                         {/* Footer */}
                         <div className="border-t bg-muted/20">
-                            <div className="p-5 flex items-center justify-between">
-                                <Button
-                                    disabled={isGenerating || (type === 'resume' && !hasResumeInput)}
-                                    onClick={handleUseTemplate}
-                                    className="gap-2"
-                                >
-                                    <Sparkles className="h-4 w-4" />
-                                    {isGenerating ? 'Generating...' : 'Generate'}
-                                </Button>
+                            <div className="p-5 flex items-center justify-between gap-4">
+                                <div className="flex min-w-0 items-center gap-3">
+                                    <Button
+                                        disabled={isGenerating || (type === 'resume' && !hasResumeInput)}
+                                        onClick={handleUseTemplate}
+                                        className="shrink-0 gap-2"
+                                        aria-describedby={freeDocs.state ? 'template-free-docs' : undefined}
+                                    >
+                                        <Sparkles className="h-4 w-4" />
+                                        {isGenerating ? 'Generating...' : 'Generate'}
+                                    </Button>
+                                    <JkFreeDocsNote docs={freeDocs} id="template-free-docs" />
+                                </div>
                                 <TooltipProvider>
                                     {(() => {
                                         const model = getModelForTemplateGeneration();
@@ -421,5 +431,7 @@ export default function JkTemplateSelector({
                 </motion.div>
             )}
         </AnimatePresence>
+        <JkFreeDocsUpgrade docs={freeDocs} />
+        </>
     )
 }

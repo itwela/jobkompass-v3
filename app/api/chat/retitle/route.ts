@@ -1,18 +1,24 @@
 import { NextRequest, NextResponse } from "next/server";
 import { enforceAiRateLimit } from "@/lib/rateLimit/guard";
+import {
+  OPENROUTER_CHAT_COMPLETIONS_URL,
+  getOpenRouterKey,
+  logAiProviderError,
+  openRouterHeaders,
+  orModel,
+} from "@/lib/ai/openrouter";
 
-const OPENAI_KEY =
-  process.env.NODE_ENV === "production"
-    ? process.env.OPENAI_API_KEY
-    : process.env.NEXT_PUBLIC_OPENAI_API_KEY;
+const ROUTE = "api/chat/retitle";
 
 export async function POST(request: NextRequest) {
   const limited = await enforceAiRateLimit(request, "ai");
   if (limited) return limited;
 
-  if (!OPENAI_KEY) {
+  const key = getOpenRouterKey();
+  if (!key) {
+    logAiProviderError(ROUTE, undefined, "OPENROUTER_API_KEY is not set");
     return NextResponse.json(
-      { error: "OpenAI API key not configured" },
+      { error: "AI provider not configured" },
       { status: 500 }
     );
   }
@@ -37,14 +43,15 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const response = await fetch("https://api.openai.com/v1/chat/completions", {
+    const response = await fetch(OPENROUTER_CHAT_COMPLETIONS_URL, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${OPENAI_KEY}`,
+        Authorization: `Bearer ${key}`,
+        ...openRouterHeaders("JobKompass Chat"),
       },
       body: JSON.stringify({
-        model: "gpt-4o-mini",
+        model: orModel("gpt-4o-mini"),
         messages: [
           {
             role: "system",
@@ -65,7 +72,8 @@ export async function POST(request: NextRequest) {
 
     if (!response.ok) {
       const message =
-        data.error?.message || data.message || "OpenAI request failed";
+        data.error?.message || data.message || "AI request failed";
+      logAiProviderError(ROUTE, response.status, message);
       return NextResponse.json(
         { error: message },
         { status: response.status >= 500 ? 502 : 400 }

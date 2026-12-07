@@ -63,7 +63,7 @@ export function questionId(section: QuestionSection, index: number, bullet: stri
 }
 
 /** The bullet in this item that best matches the text, or null when nothing is close. */
-function matchBullet(item: any, text: string): string | null {
+export function matchBullet(item: any, text: string): string | null {
   const bullets = bulletsOf(item);
   const wanted = clean(text);
   const exact = bullets.find((b) => clean(b) === wanted);

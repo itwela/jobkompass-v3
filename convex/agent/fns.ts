@@ -239,6 +239,8 @@ export const resumesDuplicate = internalMutation({
       label: resume.label,
       tags: resume.tags,
       template: resume.template,
+      // A copy of the user's own resume is still theirs, not an AI document.
+      ...(resume.uploaded ? { uploaded: true } : {}),
     });
   },
 });

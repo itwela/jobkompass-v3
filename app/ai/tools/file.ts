@@ -6,7 +6,6 @@ import {
   user,
   assistant,
   withTrace,
-  webSearchTool,
 } from '@openai/agents';
 import { z } from "zod";
 import path from "path";
@@ -22,8 +21,10 @@ import { describeResumeChanges } from "@/lib/onboarding/resumeChanges";
 import { mustHavesForJob, scoreMustHaves, countPdfPages, type MustHaves } from "@/lib/chat/mustHaves";
 import type { ResumeContent } from "@/lib/resume/types";
 import { tailorResume } from "@/lib/resume/tailorResume";
+import { dedupeSkillsSection } from "@/lib/resume/skills";
 import { scoreResume } from "@/lib/resume/scorecard";
 import type { BulletQuestion } from "@/lib/resume/bulletQuestions";
+import { documentGateResult } from "@/lib/chat/documentLimit";
 
 /**
  * What this chat turn knows beyond the model's arguments: the job and base resume the
@@ -163,14 +164,12 @@ const jakeCoverLetterTemplatePath = path.join(process.cwd(), 'templates/coverlet
         used: canGenerate?.used
       });
       
-      if (!canGenerate?.allowed) {
-        console.warn(`[${toolExecutionId}] [RESUME_TOOL] Document limit reached`);
-        return {
-          success: false,
-          error: 'Document limit reached',
-          message: `You've reached your limit of ${canGenerate.limit} documents this month. Please upgrade your plan to continue generating documents.`,
-          limitReached: true,
-        };
+      // A limit comes back as { limitReached, used, limit, planId }: the chat route ends the
+      // turn on it and the chat window shows the Upgrade button (lib/chat/documentLimit.ts).
+      const blocked = documentGateResult(canGenerate, 'resume');
+      if (blocked) {
+        console.warn(`[${toolExecutionId}] [RESUME_TOOL] Document generation blocked`, blocked.error);
+        return blocked;
       }
 
       const formattedTime = getFormattedTime();
@@ -241,6 +240,9 @@ const jakeCoverLetterTemplatePath = path.join(process.cwd(), 'templates/coverlet
           console.error(`[${toolExecutionId}] [RESUME_TOOL] shared writer failed, using the chat draft`, e instanceof Error ? e.message.slice(0, 160) : e);
         }
       }
+
+      // The chat model's own draft gets the same skills cleanup as the shared writer's output.
+      if ((input as any).skills) (input as any).skills = dedupeSkillsSection((input as any).skills);
 
       const latexTemplate = generateResumeLatex(input as any, templateId);
 
@@ -506,14 +508,8 @@ const createCoverLetterJakeTemplateTool = (convexClient: ConvexHttpClient, factG
     try {
       // Check if user can generate documents
       const canGenerate = await convexClient.query(api.usage.canGenerateDocument, {});
-      if (!canGenerate?.allowed) {
-        return {
-          success: false,
-          error: 'Document limit reached',
-          message: `You've reached your limit of ${canGenerate.limit} documents this month. Please upgrade your plan to continue generating cover letters.`,
-          limitReached: true,
-        };
-      }
+      const blocked = documentGateResult(canGenerate, 'cover letter');
+      if (blocked) return blocked;
 
       // get the time in a human readable format
       const formattedTime = getFormattedTime();

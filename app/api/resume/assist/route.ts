@@ -2,9 +2,10 @@ import {
 	Agent,
 	assistant,
 	run,
-	setDefaultOpenAIKey,
 	user,
 } from '@openai/agents';
+import { configureAgentsForOpenRouter } from '@/lib/ai/openrouterAgents';
+import { logAiProviderError } from '@/lib/ai/openrouter';
 import { NextRequest, NextResponse } from 'next/server';
 import { enforceAiRateLimit } from '@/lib/rateLimit/guard';
 import { resumeContextFromMessage, scrubAssistantMessage } from '@/lib/resume/noInventedFacts';
@@ -55,11 +56,8 @@ Do not include extra commentary inside the updates block. Always keep the readab
 If you have no structured updates, simply omit the updates block.
 `;
 
-setDefaultOpenAIKey(
-	process.env.NODE_ENV === 'production'
-		? process.env.OPENAI_API_KEY!
-		: process.env.NEXT_PUBLIC_OPENAI_API_KEY!,
-);
+// Runs through OpenRouter (OPENROUTER_API_KEY); the agent keeps its OpenAI model name.
+configureAgentsForOpenRouter();
 
 export async function POST(request: NextRequest) {
 	const limited = await enforceAiRateLimit(request, "ai");
@@ -91,6 +89,7 @@ export async function POST(request: NextRequest) {
 		});
 	} catch (error) {
 		console.error('Resume assistant error:', error);
+		logAiProviderError('api/resume/assist', error);
 		return NextResponse.json(
 			{
 				success: false,

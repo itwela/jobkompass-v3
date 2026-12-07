@@ -161,11 +161,13 @@ export default function JkCW_MyJobsMode() {
   const ctx = { resumes: Array.isArray(resumes) ? resumes.length : 0, letters: Array.isArray(coverLetterList) ? coverLetterList.length : 0, jobs: total };
 
   const openWriteResume = useCallback((job: Job) => {
+    // No AI documents left this month: open the upgrade modal instead of a picker that would fail.
+    if (!canGenerateDocument()) return;
     setTemplateSelectorType("resume");
     setJobForGeneration(job);
     setReferenceResumeId(null);
     setIsTemplateModalOpen(true);
-  }, []);
+  }, [canGenerateDocument]);
   const openPrep = useCallback((job: Job) => {
     setSelectedJobId(null);
     setSelectedInterviewPrepJobId(job._id);
@@ -465,7 +467,8 @@ export default function JkCW_MyJobsMode() {
             {asked.scorecard && (
               <div className="rounded-t-[22px] border border-b-0 border-border bg-card px-4 pt-4 sm:rounded-t-[20px] sm:px-5">
                 <p className="text-[13px] font-medium text-foreground">Resume for {asked.company || "this job"} is saved</p>
-                <JkResumeScorecardLine scorecard={asked.scorecard} className="mt-1" />
+                <JkResumeScorecardLine scorecard={asked.scorecard} resumeId={asked.resumeId} className="mt-1"
+                  onUpdated={(r) => setAsked((a) => (a ? { ...a, scorecard: usableScorecard(r.scorecard) ?? a.scorecard } : a))} />
               </div>
             )}
             <JkResumeQuestionsCard

@@ -128,7 +128,15 @@ export default function OnboardingPage() {
       )}
       {step === 3 && result && (
         <div className="mt-6 space-y-3">
-          <JkResumeScorecardLine scorecard={result.scorecard} />
+          <JkResumeScorecardLine
+            scorecard={result.scorecard}
+            resumeId={result.resumeId}
+            onUpdated={(r) => setResult((prev) => prev ? {
+              ...prev,
+              ...(r.content && typeof r.content === "object" ? { content: r.content as ResumeContent } : {}),
+              scorecard: usableScorecard(r.scorecard) ?? prev.scorecard,
+            } : prev)}
+          />
           {result.resumeId && (result.questions?.length ?? 0) > 0 && (
             <JkResumeQuestionsCard
               key="onboarding-questions"
@@ -138,6 +146,8 @@ export default function OnboardingPage() {
                 ...prev,
                 resumeId: r.resumeId || prev.resumeId,
                 ...(r.content && typeof r.content === "object" ? { content: r.content as ResumeContent } : {}),
+                ...(r.changes ? { changes: r.changes } : {}),
+                ...(r.marks ? { marks: r.marks } : {}),
                 scorecard: usableScorecard(r.scorecard) ?? prev.scorecard,
               } : prev)}
             />
