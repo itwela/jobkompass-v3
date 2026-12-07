@@ -7,6 +7,7 @@ import { convexForCaller } from "@/lib/onboarding/server";
 import { sanitizeAnswers } from "@/lib/resume/bulletQuestions";
 import { AnswersNotUsedError, isPremiumRank, tailorInstructions, TailorFailedError, updateWithAnswers, type TailorJob } from "@/lib/resume/tailorServer";
 import { canUseResumeTemplate } from "@/lib/templates";
+import { hasFreeAnswersUpdate } from "@/convex/documentCount";
 import type { PlanRank } from "@/convex/plans";
 
 export const maxDuration = 300;
@@ -67,8 +68,11 @@ export async function POST(request: NextRequest) {
     if (!job) return NextResponse.json({ code: "no_job", error: "The job this resume was written for is no longer saved." }, { status: 404 });
 
     // A re-run is a new AI document, so it is held to the same monthly limit as a generation.
+    // The first answers update on a resume is free (recordResumeRerun decides and records
+    // it), so that one goes ahead even at the limit.
+    const freeUpdate = hasFreeAnswersUpdate(tailored);
     const [can, rank] = await Promise.all([
-      convex.query(api.usage.canGenerateDocument, {}),
+      freeUpdate ? null : convex.query(api.usage.canGenerateDocument, {}),
       convex.query(api.usage.currentPlanRank, {}),
     ]);
     if (can && can.allowed === false) {

@@ -1,8 +1,8 @@
 'use client'
 
 /**
- * The quiet line under a button that spends a free AI document ("Uses 1 free doc. 2 of 2
- * left this month."), and the upgrade modal that button opens once none are left. Free
+ * The quiet line under a button that spends a free AI document ("Uses 1 free AI document.
+ * 2 of 2 left this month."), and the upgrade modal that button opens once none are left. Free
  * plan only: paid plans render nothing. Feed both from one useFreeDocs() per surface.
  */
 import { useEffect, useState } from 'react'
@@ -12,9 +12,11 @@ import { freeDocsLine, type FreeDocsAction } from '@/lib/freeDocs'
 import type { FreeDocs } from '@/hooks/useFreeDocs'
 import { cn } from '@/lib/utils'
 
-export function JkFreeDocsNote({ docs, action = 'generate', id, className }: {
+export function JkFreeDocsNote({ docs, action = 'generate', freeUpdate = false, id, className }: {
   docs: FreeDocs
   action?: FreeDocsAction
+  /** An update on a resume whose first update is still free (useFreeResumeUpdate). */
+  freeUpdate?: boolean
   /** For aria-describedby on the button it sits under. */
   id?: string
   className?: string
@@ -22,7 +24,7 @@ export function JkFreeDocsNote({ docs, action = 'generate', id, className }: {
   if (!docs.state) return null
   return (
     <p id={id} className={cn('text-[12.5px] leading-[17px] text-muted-foreground', className)}>
-      {freeDocsLine(docs.state, action)}
+      {freeDocsLine(docs.state, action, { freeUpdate })}
     </p>
   )
 }

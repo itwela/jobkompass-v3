@@ -1,5 +1,5 @@
 import { v } from "convex/values";
-import { MAX_RERUN_STAMPS } from "./documentCount";
+import { hasFreeAnswersUpdate, MAX_RERUN_STAMPS } from "./documentCount";
 import { mutation, query, internalMutation, internalQuery } from "./_generated/server";
 import { Auth } from "convex/server";
 import { getAuthUserId } from "@convex-dev/auth/server";
@@ -36,6 +36,9 @@ export const saveResume = mutation({
       label: args.label,
       tags: args.tags,
       template: args.template,
+      // The user's own resume (onboarding import), never an AI document: it must not
+      // count even after the editor or a template switch gives it a PDF.
+      uploaded: true,
     });
   },
 });
@@ -272,6 +275,8 @@ export const uploadResumeFile = mutation({
       updatedAt: now,
       // Seed if empty, never steal — see convex/baseResume.ts
       isActive: await shouldSeedBaseResume(ctx, userId),
+      // The user's own file: never counts as an AI document.
+      uploaded: true,
     });
   },
 });
@@ -311,6 +316,45 @@ export const saveGeneratedResumeWithFile = mutation({
       updatedAt: now,
       // Generated resumes are OUTPUTS, not the master base — seed if empty,
       // never steal (see convex/baseResume.ts)
+      isActive: await shouldSeedBaseResume(ctx, userId),
+    });
+  },
+});
+
+// Save a resume the user brought in themselves (Documents upload or paste). Same row
+// shape as saveGeneratedResumeWithFile, marked `uploaded` so it never counts as an AI
+// document (convex/documentCount.ts).
+export const saveUploadedResume = mutation({
+  args: {
+    name: v.string(),
+    fileId: v.optional(v.id("_storage")),
+    fileName: v.optional(v.string()),
+    fileSize: v.optional(v.number()),
+    content: v.any(),
+    template: v.optional(v.string()),
+    label: v.optional(v.string()),
+    tags: v.optional(v.array(v.string())),
+  },
+  handler: async (ctx, args) => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) throw new Error("Not authenticated");
+
+    const now = Date.now();
+    return await ctx.db.insert("resumes", {
+      userId,
+      name: args.name,
+      fileId: args.fileId,
+      fileName: args.fileName,
+      fileType: args.fileId ? "application/pdf" : undefined,
+      fileSize: args.fileSize,
+      content: args.content,
+      template: args.template || "jake",
+      label: args.label,
+      tags: args.tags,
+      uploaded: true,
+      createdAt: now,
+      updatedAt: now,
+      // Seed if empty, never steal (see convex/baseResume.ts)
       isActive: await shouldSeedBaseResume(ctx, userId),
     });
   },
@@ -1286,6 +1330,8 @@ export const duplicateResume = mutation({
       label: resume.label,
       tags: resume.tags,
       template: resume.template,
+      // A copy of the user's own resume is still theirs, not an AI document.
+      ...(resume.uploaded ? { uploaded: true } : {}),
     });
   },
 });
@@ -1451,14 +1497,23 @@ export const setResumeTailoring = mutation({
   },
 });
 
-/** Records one in-place AI rewrite of a resume so it counts against the monthly limit. */
+/**
+ * Records one in-place AI rewrite of a resume (the answers update). The first one on a
+ * resume is free: it only sets freeUpdateUsedAt. Every later one adds a rerunsAt stamp,
+ * which counts against the monthly limit (convex/documentCount.ts).
+ */
 export const recordResumeRerun = mutation({
   args: { resumeId: v.id("resumes") },
-  handler: async (ctx, args): Promise<null> => {
+  handler: async (ctx, args): Promise<{ free: boolean }> => {
     const resume = await ownedResumeForCaller(ctx, args.resumeId);
-    const stamps = [...((resume as { rerunsAt?: number[] }).rerunsAt ?? []), Date.now()].slice(-MAX_RERUN_STAMPS);
+    const now = Date.now();
+    if (hasFreeAnswersUpdate(resume)) {
+      await ctx.db.patch(resume._id, { freeUpdateUsedAt: now });
+      return { free: true };
+    }
+    const stamps = [...(resume.rerunsAt ?? []), now].slice(-MAX_RERUN_STAMPS);
     await ctx.db.patch(resume._id, { rerunsAt: stamps });
-    return null;
+    return { free: false };
   },
 });
 

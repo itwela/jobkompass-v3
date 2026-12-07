@@ -56,6 +56,12 @@ const documentsTables = {
     }))),
     // When this resume was rewritten in place by the AI writer. Each is a used document.
     rerunsAt: v.optional(v.array(v.number())),
+    // When the first answers update on this resume ran. That one is free and adds no
+    // rerunsAt stamp; unset means the free update is still available (convex/documentCount.ts).
+    freeUpdateUsedAt: v.optional(v.number()),
+    // The user's own resume (Documents upload or paste, onboarding import), not written by
+    // the AI. Never counts as an AI document, even once it has a PDF.
+    uploaded: v.optional(v.boolean()),
   }).index("by_user", ["userId"]).index("by_shareId", ["shareId"]),
   resumeIRs: defineTable({
     userId: v.string(),

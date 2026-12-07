@@ -197,7 +197,8 @@ export default function JkCW_DocumentsForm({ initialFilter = "all" }: JkCW_Docum
     // Mutations
     const generateUploadUrl = useMutation(api.documents.generateUploadUrl);
     const uploadResumeFile = useMutation(api.documents.uploadResumeFile);
-    const saveGeneratedResumeWithFile = useMutation(api.documents.saveGeneratedResumeWithFile);
+    // Uploads and pastes are the user's own resume: saved as `uploaded`, never an AI document.
+    const saveUploadedResume = useMutation(api.documents.saveUploadedResume);
     const updateResumeFileMetadata = useMutation(api.documents.updateResumeFileMetadata);
     const updateCoverLetterMetadata = useMutation(api.documents.updateCoverLetterMetadata);
     const deleteCoverLetterMutation = useMutation(api.documents.deleteCoverLetter);
@@ -427,7 +428,7 @@ export default function JkCW_DocumentsForm({ initialFilter = "all" }: JkCW_Docum
                 setUploadProgress(85);
                 setUploadStatusLabel("Saving resume…");
 
-                await saveGeneratedResumeWithFile({
+                await saveUploadedResume({
                     name: resumeName,
                     fileId: storageId,
                     fileName: storedFileName,
@@ -539,7 +540,7 @@ export default function JkCW_DocumentsForm({ initialFilter = "all" }: JkCW_Docum
 
             const pdfFileName = `${resumeName.replace(/[^a-zA-Z0-9-_]/g, "-")}-resume.pdf`;
 
-            await saveGeneratedResumeWithFile({
+            await saveUploadedResume({
                 name: resumeName,
                 fileId: storageId as Id<"_storage">,
                 fileName: pdfFileName,

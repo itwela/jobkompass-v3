@@ -10,7 +10,7 @@ import { useEffect, useRef, useState } from "react";
 import { ChevronDown, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { JkFreeDocsNote, JkFreeDocsUpgrade } from "@/app/jk-components/jkFreeDocsNote";
-import { useFreeDocs } from "@/hooks/useFreeDocs";
+import { useFreeDocs, useFreeResumeUpdate } from "@/hooks/useFreeDocs";
 import { cn } from "@/lib/utils";
 import type { BulletAnswer, BulletQuestion, ResumeAnswersResult } from "./types";
 import { usableChanges, usableQuestions, usableScorecard } from "./types";
@@ -47,8 +47,10 @@ export default function JkResumeQuestionsCard({ resumeId, questions: initial, on
   const [more, setMore] = useState<BulletQuestion[]>([]);
   const input = useRef<HTMLInputElement>(null);
   const touched = useRef(false);
-  // Updating with answers is a new AI document: Free users see what it costs before they click.
+  // Updating with answers is a new AI document, except the first update on a resume, which
+  // is free. Free users see which before they click.
   const docs = useFreeDocs();
+  const freeUpdate = useFreeResumeUpdate(resumeId);
 
   // Focus follows the question, but only once the person has started: never on mount,
   // which would scroll the chat away from what they are reading.
@@ -77,7 +79,8 @@ export default function JkResumeQuestionsCard({ resumeId, questions: initial, on
       .map((x) => ({ section: x.section, index: x.index, bullet: x.bullet, answer: all[x.id] }));
     if (payload.length === 0) { setPhase("done"); setSent(0); return; }
     // None left this month: the upgrade modal opens and the answers stay in the card.
-    if (!docs.gate()) return;
+    // The resume's free first update always goes ahead.
+    if (!docs.gate({ freeUpdate })) return;
     setPhase("sending");
     setError(null);
     try {
@@ -176,7 +179,7 @@ export default function JkResumeQuestionsCard({ resumeId, questions: initial, on
             className="mt-[10px] h-11 w-full rounded-[12px] border border-input bg-background px-[14px] text-[16px] text-foreground outline-none transition-[border-color] placeholder:text-subtle-foreground focus-visible:border-plan sm:h-10 sm:text-[14.5px]"
           />
           {phase === "error" && error && <p role="alert" className="mt-3 text-[13px] leading-[18px] text-destructive">{error}</p>}
-          <JkFreeDocsNote docs={docs} action="update" id={`rq-docs-${resumeId}`} className="mt-3" />
+          <JkFreeDocsNote docs={docs} action="update" freeUpdate={freeUpdate} id={`rq-docs-${resumeId}`} className="mt-3" />
           <div className="mt-4 flex flex-wrap items-center gap-2">
             <Button type="submit" size="sm" className="h-9 px-5 text-[13.5px]" aria-describedby={docs.state && isLast && answeredCount > 0 ? `rq-docs-${resumeId}` : undefined}>
               {isLast ? (answeredCount > 0 ? "Update resume" : "Finish") : "Next"}

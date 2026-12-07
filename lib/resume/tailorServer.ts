@@ -61,7 +61,8 @@ export function convexClientStore(convex: ConvexHttpClient): TailorStore {
     insertResume: (row) => convex.mutation(api.documents.saveGeneratedResumeWithFile, row),
     async replaceResume({ resumeId, fileId, fileName, fileSize, content }) {
       await convex.mutation(api.documents.replaceResumeFile, { resumeId, newFileId: fileId, fileName, fileSize, content });
-      // A rewrite in place is a paid generation: count it against the monthly limit.
+      // A rewrite in place is a paid generation, except the first answers update on a
+      // resume, which is free. recordResumeRerun decides which and records it.
       await convex.mutation(api.documents.recordResumeRerun, { resumeId });
     },
     async setTailorMeta(meta) {

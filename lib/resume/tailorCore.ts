@@ -76,7 +76,7 @@ export interface TailorStore {
     template: string;
     tailoring: TailoringRecord;
   }): Promise<Id<"resumes">>;
-  /** Only needed by callers that pass replaceResumeId. Also counts the re-run against the monthly limit. */
+  /** Only needed by callers that pass replaceResumeId. Also records the re-run (the first one on a resume is free). */
   replaceResume?(row: {
     resumeId: Id<"resumes">;
     fileId: Id<"_storage">;

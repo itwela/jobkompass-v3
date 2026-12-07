@@ -4,7 +4,8 @@
  * Which must-haves a tailored resume shows and which it left out, with "I have this" on
  * each missing one. Confirming is the honest path: the candidate says where they used it
  * (and optionally how), and it goes through POST /api/resume/answers like any other answer.
- * Confirmations are sent together because each rewrite costs an AI document.
+ * Confirmations are sent together because each rewrite costs an AI document (the first
+ * update on a resume is free).
  */
 import { useId, useMemo, useState } from "react";
 import { useQuery } from "convex/react";
@@ -13,6 +14,8 @@ import { api } from "@/convex/_generated/api";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useJobKompassResume } from "@/providers/jkResumeProvider";
+import { useFreeResumeUpdate } from "@/hooks/useFreeDocs";
+import { mustHavesUpdateLine } from "@/lib/freeDocs";
 import {
   confirmationsToAnswers,
   MAX_DETAIL_CHARS,
@@ -71,6 +74,8 @@ export function JkMustHaveList({ resumeId, view, content, tailored, onFresh, onU
   const [error, setError] = useState<string | null>(null);
   const usage = useQuery(api.usage.canGenerateDocument, canConfirm ? {} : "skip");
   const left = usage && Number.isFinite(usage.limit) && typeof usage.used === "number" ? Math.max(0, (usage.limit as number) - usage.used) : null;
+  // The first update on a resume is free, so it is never blocked by the monthly limit.
+  const freeUpdate = useFreeResumeUpdate(resumeId);
 
   const labelFor = (c: MustHaveConfirmation) => options.find((o) => optionKey(o) === optionKey(c))?.label ?? "";
   const queuedFor = (term: string) => queued.find((c) => c.term === term);
@@ -174,14 +179,10 @@ export function JkMustHaveList({ resumeId, view, content, tailored, onFresh, onU
       {queued.length > 0 && phase !== "sending" && (
         <div className="mt-4 border-t border-border pt-3">
           <p className="text-[12.5px] leading-[17px] text-muted-foreground">
-            {left === 0
-              ? "Updating rewrites the resume, which needs an AI document. You have none left this month."
-              : left !== null
-                ? `Updating rewrites the resume and uses 1 of your ${plural(left, "AI document")} left this month.`
-                : "Updating rewrites the resume and uses 1 AI document."}
+            {mustHavesUpdateLine({ freeUpdate, left })}
           </p>
           {phase === "error" && error && <p role="alert" className="mt-2 text-[13px] leading-[18px] text-destructive">{error}</p>}
-          <Button size="sm" className="mt-3 h-9 px-5 text-[13.5px]" onClick={() => void send()} disabled={left === 0}>
+          <Button size="sm" className="mt-3 h-9 px-5 text-[13.5px]" onClick={() => void send()} disabled={left === 0 && !freeUpdate}>
             Update resume with {plural(queued.length, "skill")}
           </Button>
         </div>
