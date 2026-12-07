@@ -142,6 +142,32 @@ async function extractFromModel(job: MustHaveJob): Promise<string[] | null> {
   return null;
 }
 
+/**
+ * How much of the PDF's last page is used, 0 to 1: the lowest line of text on it, measured
+ * from the top of the page. 0.66 means the bottom third is white space. Undefined when the
+ * PDF cannot be read or the last page has no text.
+ */
+export async function lastPageFill(pdf: Uint8Array): Promise<number | undefined> {
+  try {
+    ensurePromiseTry();
+    const { getDocumentProxy } = await import("unpdf");
+    const doc = await getDocumentProxy(new Uint8Array(pdf));
+    const page = await doc.getPage(doc.numPages);
+    const height = page.getViewport({ scale: 1 }).height;
+    const text = await page.getTextContent();
+    let lowest = Infinity;
+    for (const item of text.items as Array<{ str?: string; transform?: number[] }>) {
+      if (!item?.str?.trim() || !Array.isArray(item.transform)) continue;
+      lowest = Math.min(lowest, item.transform[5]);
+    }
+    if (!Number.isFinite(lowest) || !height) return undefined;
+    return Math.max(0, Math.min(1, (height - lowest) / height));
+  } catch (e) {
+    console.warn("[lastPageFill] could not read the PDF:", e instanceof Error ? e.message.slice(0, 200) : e);
+    return undefined;
+  }
+}
+
 export { MUST_HAVE_ALIASES, MUST_HAVE_CONCEPTS, conceptFor, findEvidence, matchMustHave, mentions, resumeText, stripVendor } from "./mustHaveMatch";
 
 /**

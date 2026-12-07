@@ -198,6 +198,13 @@ export function restoreDroppedBullets<T extends AnyResume>(base: AnyResume, tail
  * the base bullets that the writer was not given and did not return, so only the writer's
  * own lines and the selected bullets remain (restoreDroppedBullets then refills from the
  * selection). Items are matched by company/name and title.
+ *
+ * The guard merges a job bullet by bullet, by index, over the full base: past the writer's
+ * last bullet it appends the base's bullets at those indexes. On a selection those are
+ * leftovers, and one of them can be a selected bullet the writer already rewrote (Futran:
+ * the Stripe bullet came back as "…orders; worked…" next to the writer's "…orders, and
+ * worked…"). A base bullet past the writer's count is therefore dropped even when it was
+ * selected; a selected bullet that really went missing is put back by restoreDroppedBullets.
  */
 export function withoutUnselected<T extends AnyResume>(base: AnyResume, given: AnyResume, written: AnyResume, guarded: T): T {
   const out = structuredClone(guarded) as AnyResume;
@@ -206,9 +213,21 @@ export function withoutUnselected<T extends AnyResume>(base: AnyResume, given: A
       if (!Array.isArray(item.details)) continue;
       const key = itemKey(item);
       const find = (r: AnyResume) => itemsOf(r, section).find((i) => itemKey(i) === key);
-      const allowed = new Set([...bulletsOf(find(given)), ...bulletsOf(find(written))].map((b) => clean(b)));
+      const writtenItem = find(written);
+      const writtenBullets = bulletsOf(writtenItem);
+      const writtenSet = new Set(writtenBullets.map((b) => clean(b)));
+      const allowed = new Set([...bulletsOf(find(given)), ...writtenBullets].map((b) => clean(b)));
       const baseBullets = new Set(bulletsOf(find(base)).map((b) => clean(b)));
-      item.details = item.details.filter((d: unknown) => typeof d !== "string" || !baseBullets.has(clean(d)) || allowed.has(clean(d)));
+      let position = -1;
+      item.details = item.details.filter((d: unknown) => {
+        if (typeof d !== "string") return true;
+        position++;
+        const line = clean(d);
+        if (!baseBullets.has(line)) return true;
+        // Backfill past the writer's last bullet: not something the writer returned.
+        if (writtenItem && position >= writtenBullets.length && !writtenSet.has(line)) return false;
+        return allowed.has(line);
+      });
     }
   }
   return out as T;

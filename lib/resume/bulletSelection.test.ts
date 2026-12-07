@@ -174,8 +174,8 @@ describe("fitToPages", () => {
     const text = JSON.stringify(out.content);
     for (const phrase of ["function calling", "queues", "observability"]) expect(text.toLowerCase()).toContain(phrase);
     expect(out.content.experience[0].company).toBe("Acme");
-    // Binary search: a handful of renders, not one per bullet.
-    expect(render.mock.calls.length).toBeLessThanOrEqual(6);
+    // Binary search plus at most two blind refill tries (no fill measurement here).
+    expect(render.mock.calls.length).toBeLessThanOrEqual(8);
     expect(out.trimmed.map((t) => t.bullet)).toContain("Handled the register");
   });
 
