@@ -628,6 +628,7 @@ export default function JkCW_ChatMode() {
             <JkChatJobPicker
                 open={picker !== null}
                 title={picker === 'tailor' ? 'Tailor a resume to…' : picker === 'letter' ? 'Write a cover letter for…' : 'Build a prep deck for…'}
+                usesDoc={picker === 'tailor' || picker === 'letter'}
                 onPick={onPickJob}
                 onClose={() => setPicker(null)}
                 onSaveJob={() => { setPicker(null); onAction('save') }}
