@@ -55,11 +55,12 @@ Some of these depend on the plan. The gates are listed in [docs/ARCHITECTURE.md]
 ### Tailoring a resume
 
 1. The base resume is stored as structured JSON, not as a file. Uploaded PDFs and pasted text are converted to that shape first.
-2. The writer gets the resume JSON, the job posting, and any answers you gave earlier about specific bullets. Its instructions are in [`lib/resume/writingStandard.ts`](lib/resume/writingStandard.ts).
-3. The output is checked before anything is saved. If the model added, removed or reordered a job or a project, the attempt is thrown away and retried.
-4. A fact guard ([`lib/resume/noInventedFacts.ts`](lib/resume/noInventedFacts.ts)) compares the output with the source resume. A bullet that states something the source does not is replaced with your original wording.
-5. The result is turned into LaTeX for the chosen template and compiled to PDF by a separate service.
-6. The PDF and its JSON are saved to Documents, along with a record of what changed and which questions are still open.
+2. Before any model runs, the 3 bullets per role that best match the posting are picked: bullets showing the posting's must-haves first, then the posting's keywords. Jobs and projects that match nothing are left out; the job you hold now never is. A must-have your resume shows but the picks miss is swapped in for the weakest pick in that role. Code: [`lib/resume/bulletSelection.ts`](lib/resume/bulletSelection.ts).
+3. The writer gets only those picks, the job posting, and any answers you gave earlier about specific bullets. Its instructions are in [`lib/resume/writingStandard.ts`](lib/resume/writingStandard.ts).
+4. The output is checked before anything is saved. If the model added, removed or reordered a job or a project it was given, the attempt is thrown away and retried.
+5. A fact guard ([`lib/resume/noInventedFacts.ts`](lib/resume/noInventedFacts.ts)) compares the output with your full base resume, your answers and your own statements. A bullet that states something they do not is replaced with your original wording.
+6. The result is turned into LaTeX for the chosen template and compiled to PDF by a separate service. If the PDF runs past 2 pages, the weakest bullets go and it is compiled again ("one page" or "4 bullets per role" in your resume preferences change the limits).
+7. The PDF and its JSON are saved to Documents, along with a record of what changed, the must-haves scored on the final page, and the questions still open. A must-have your resume does not show at all is never written: you are asked about it instead ("The posting requires Kubernetes. Have you used it, and where?"), and a yes is saved on your base resume for every later resume.
 
 <p>
   <img src="public/images/jobkompass_preview_resume_jake.png" alt="Sample resume in the Jake template" width="260">
@@ -68,7 +69,7 @@ Some of these depend on the plan. The gates are listed in [docs/ARCHITECTURE.md]
 
 Sample output from two of the three templates. Both use placeholder people.
 
-The code for steps 2 to 4 is [`lib/resume/tailorResume.ts`](lib/resume/tailorResume.ts). Steps 5 and 6 are in [`lib/resume/tailorServer.ts`](lib/resume/tailorServer.ts).
+The code for steps 2 to 5 is [`lib/resume/tailorResume.ts`](lib/resume/tailorResume.ts). Steps 6 and 7 are in [`lib/resume/tailorCore.ts`](lib/resume/tailorCore.ts).
 
 ### The writer never invents a fact
 

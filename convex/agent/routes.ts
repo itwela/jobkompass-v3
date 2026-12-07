@@ -219,10 +219,10 @@ export const agentRoutes: AgentRoute[] = [
     method: "POST", path: "/agent/resumes/answers", fn: internal.agent.fns.resumesAnswer, kind: "action",
     params: [
       { name: "id", type: "string", required: true, description: "Resume the questions were asked about. A tailored resume's answers are saved on its base" },
-      { name: "answers", type: "json", required: true, description: '[{"id":"<question id>","answer":"..."}] or [{"section":"experience|projects","index":0,"bullet":"...","answer":"..."}]' },
+      { name: "answers", type: "json", required: true, description: '[{"id":"<question id>","answer":"..."}], [{"mustHave":"Kubernetes","answer":"Yes, at <job or project>, for ..."}] or [{"section":"experience|projects","index":0,"bullet":"...","answer":"..."}]' },
     ],
     description:
-      "Save the human's answers as facts on the base resume (bulletAnswers). Every later generate/tailor reuses them. Only save what the human actually said",
+      "Save the human's answers as facts on the base resume (bulletAnswers). Every later generate/tailor reuses them. Only save what the human actually said. A tailored resume's indexes are moved to its base's. Must-have questions (bullet \"#term\", from tailor): a yes is saved as a \"#\" confirmation under the job or project the human named (else the question's), so every later tailor puts the skill on the page; a no saves nothing. Returns {savedTo,saved,unresolved,bulletAnswers,confirmed:[{term,section,index,item}],declined:[term]}",
   },
   {
     method: "POST", path: "/agent/resumes/tailor", fn: internal.agent.tailor.resumesTailor, kind: "action",
@@ -234,7 +234,7 @@ export const agentRoutes: AgentRoute[] = [
       { name: "preferences", type: "json", description: "Array of strings; replaces the account's saved resume preferences for this call (default: the saved ones, as in the app)" },
     ],
     description:
-      "Server-side tailoring, same as the in-app tailor: rewrites the base resume for one saved job using the user's saved answers and resume preferences (no invented facts), renders a NEW resume PDF, records what changed and sets the job's resumeUsed. An already-tailored resume as base is resolved to the original base it came from. Returns {id,name,fileName,fileUrl,template,notice?,baseResumeId,requestedBase,resume,questions,scorecard,baseScorecard,changes,marks,mustHaves,pages,model,answersUsed,instructionsUsed,rule}; template is the one actually used, and notice is set when the requested template is above the plan so jake was used instead. Slow (up to a few minutes); costs one document",
+      "Server-side tailoring, same as the in-app tailor: picks the 3 bullets per role that best match the job (must-haves first, then posting keywords), leaves out jobs and projects that match nothing (never the current role), rewrites only those using the user's saved answers and resume preferences (no invented facts), keeps the rendered PDF to 2 pages (\"one page\" or \"4 bullets per role\" in the preferences or instructions change that), renders a NEW resume PDF, records what changed and sets the job's resumeUsed. mustHaves are scored on the final resume. questions may include must-have questions (bullet \"#term\") for requirements the base resume does not show: relay them and answer with POST /agent/resumes/answers. An already-tailored resume as base is resolved to the original base it came from. Returns {id,name,fileName,fileUrl,template,notice?,baseResumeId,requestedBase,resume,questions,scorecard,baseScorecard,changes,marks,mustHaves,pages,selection?,model,answersUsed,instructionsUsed,rule}; selection says what was kept, left out and trimmed to fit; template is the one actually used, and notice is set when the requested template is above the plan so jake was used instead. Slow (up to a few minutes); costs one document",
   },
   // ---- folders ----
   { method: "GET", path: "/agent/folders", fn: internal.agent.fns.foldersList, kind: "query", params: [], description: "List document folders: [{id,name,resumeCount,coverLetterCount}] sorted by name" },

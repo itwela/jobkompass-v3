@@ -103,6 +103,7 @@ Strong bullets carry numbers. Only the human knows them, so the API asks instead
 
     jk resumes questions --id <baseResumeId> [--job <jobId>] [--ai]   # before writing
     jk resumes answer --id <baseResumeId> --answers '[{"id":"<question id>","answer":"about 40 a day"}]'
+    jk resumes answer --id <tailoredResumeId> --answers '[{"mustHave":"Kubernetes","answer":"Yes, at Acme, for the worker services"}]'
     jk resumes get --id <baseResumeId>                                 # shows saved bulletAnswers
     jk resumes add ... --job <jobId> [--ai-questions]                  # response: questions + scorecard
     jk resumes tailor --base <resumeId> --job <jobId> [--template mar] [--instructions "lead with the data work"]
@@ -118,6 +119,17 @@ Documents, and the job's `resumeUsed`. Passing an already-tailored resume as `--
 came from, with that base's saved answers. The raw API also takes `preferences` (a JSON array) to replace the saved ones.
 If `--template` is above your plan, tailoring still runs with `jake` and prints a notice (the `notice` field in `--json`)
 instead of failing.
+
+`resumes tailor` writes from the 3 bullets per role that best match the job (must-haves first, then the posting's
+keywords) and leaves out jobs and projects that match nothing, never the current one. The PDF is kept to 2 pages; "one
+page" or "4 bullets per role" in your preferences or `--instructions` change that. `selection` in the response says what
+was kept, left out and trimmed. `mustHaves` is scored on the final resume.
+
+A must-have the base resume does not show at all is never written. `questions` asks about it instead: its `bullet` is
+`#<term>` ("#kubernetes") and its question reads "The posting requires Kubernetes. Have you used it, and where?". Relay
+it, then answer with the question's `id` or with `{"mustHave":"Kubernetes","answer":"..."}`. A yes is saved on the base
+as a confirmation under the job or project your human named, and every later tailor puts the skill on the page. A no saves
+nothing and closes the question. The response lists `confirmed` and `declined`.
 
 Resume templates: `jake` (default), `joseph` (Calibri-style, competencies-forward: use `--core-competencies` and `--early-career`) or `mar` (Times serif, categorized skills). Joseph and Mar need a paid plan. Run `jk resumes add --help` for all fields.
 
