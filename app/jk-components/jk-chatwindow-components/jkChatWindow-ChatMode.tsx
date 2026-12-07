@@ -14,8 +14,9 @@ import ReactMarkdown from 'react-markdown';
 import { useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { Id } from "@/convex/_generated/dataModel";
-import { LogIn, AlertTriangle, MessageSquarePlus } from "lucide-react";
+import { LogIn, AlertTriangle, MessageSquarePlus, RotateCcw } from "lucide-react";
 import JkSlideModalGlass from "../jkSlideModalGlass";
+import JkUpgradeModal from "../jkUpgradeModal";
 import { Button } from "@/components/ui/button";
 import { rateLimitMessageFromResponse } from "@/lib/rateLimit/message";
 import JkInputSection from "../jkInputSection";
@@ -25,6 +26,7 @@ import { JkChatArtifactsPanel, JkChatChangesSheet, JkChatResultCard } from "../j
 import JkResumeQuestionsCard from "../jk-resume-questions/jkResumeQuestionsCard";
 import { usableScorecard } from "../jk-resume-questions/types";
 import { traceSteps, turnArtifacts, type ChatArtifact, type ChatToolCall, type TraceStep } from "@/lib/chat/toolTrace";
+import { documentLimitFromToolCalls } from "@/lib/chat/documentLimit";
 import { cn } from "@/lib/utils";
 import { useSearchParams } from "next/navigation";
 import Image from "next/image";
@@ -40,6 +42,9 @@ interface ChatMessage {
 }
 
 type SendOverrides = { text: string; resumeIds?: string[]; jobIds?: string[] };
+
+/** One /api/chat request. Kept after a failure so Retry sends exactly the same thing. */
+type ReplyRequest = { body: Record<string, unknown>; threadId: Id<"threads">; hadFile: boolean };
 
 const TICK: Record<TraceStep["tone"], string> = {
   "bar-1": "bg-bar-1", "bar-2": "bg-bar-2", "bar-3": "bg-bar-3", "bar-4": "bg-bar-4", ok: "bg-ok", destructive: "bg-destructive",
@@ -146,6 +151,8 @@ export default function JkCW_ChatMode() {
     const [messages, setMessages] = useState<ChatMessage[]>([])
     const [isLoading, setIsLoading] = useState(false)
     const [error, setError] = useState<string | null>(null)
+    const [failedReply, setFailedReply] = useState<ReplyRequest | null>(null)
+    const [upgradeOpen, setUpgradeOpen] = useState(false)
     const [contextExceeded, setContextExceeded] = useState(false)
     const messagesEndRef = useRef<HTMLDivElement>(null)
     const messagesContainerRef = useRef<HTMLDivElement>(null)
@@ -251,6 +258,7 @@ export default function JkCW_ChatMode() {
         if (!override) setTextValue('')
         setIsLoading(true)
         setError(null)
+        setFailedReply(null)
         setIsUserNearBottom(true)
 
         try {
@@ -258,9 +266,6 @@ export default function JkCW_ChatMode() {
         } catch (err) {
             console.error('Failed to save user message:', err)
         }
-
-        const tempMessageId = (Date.now() + 1).toString()
-        setMessages(prev => [...prev, { id: tempMessageId, type: 'assistant', content: '', timestamp: new Date() }])
 
         let fileData = null
         if (currentFile) {
@@ -280,24 +285,43 @@ export default function JkCW_ChatMode() {
             }
         }
 
+        const body = {
+            message: currentTextValue,
+            file: fileData,
+            history: priorMessages.map(msg => ({ role: msg.type === 'user' ? 'user' : 'assistant', content: msg.content })),
+            agentId: 'jobkompass',
+            userId: user?._id,
+            username: user?.username || user?.email || undefined,
+            contextResumeIds: resumeIds.length > 0 ? resumeIds : undefined,
+            contextJobIds: jobIds.length > 0 ? jobIds : undefined,
+            contextResumeTemplateId: selectedResumeTemplateId ?? undefined,
+        }
+        clearAllAttachments()
+        await requestReply({ body, threadId: activeThreadId, hadFile: !!currentFile })
+    }
+
+    /** Asks /api/chat for the reply to a message already on screen. Retry sends the same request again. */
+    const requestReply = async (req: ReplyRequest) => {
+        setIsLoading(true)
+        setError(null)
+        setFailedReply(null)
+
+        const tempMessageId = (Date.now() + 1).toString()
+        setMessages(prev => [...prev, { id: tempMessageId, type: 'assistant', content: '', timestamp: new Date() }])
+
+        const clearFile = () => {
+            if (!req.hadFile) return
+            setDroppedFile(null)
+            setFileName(null)
+            setIsFileMode(false)
+        }
+
         try {
             const response = await fetch('/api/chat', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    message: currentTextValue,
-                    file: fileData,
-                    history: priorMessages.map(msg => ({ role: msg.type === 'user' ? 'user' : 'assistant', content: msg.content })),
-                    agentId: 'jobkompass',
-                    userId: user?._id,
-                    username: user?.username || user?.email || undefined,
-                    contextResumeIds: resumeIds.length > 0 ? resumeIds : undefined,
-                    contextJobIds: jobIds.length > 0 ? jobIds : undefined,
-                    contextResumeTemplateId: selectedResumeTemplateId ?? undefined,
-                })
+                body: JSON.stringify(req.body),
             })
-
-            clearAllAttachments()
 
             if (response.status === 429) {
                 setError(rateLimitMessageFromResponse(response))
@@ -313,13 +337,13 @@ export default function JkCW_ChatMode() {
                         setContextExceeded(true)
                         setIsLoading(false)
                         setMessages(prev => prev.filter(msg => msg.id !== tempMessageId))
-                        if (activeThreadId) await markContextWindowExceeded({ threadId: activeThreadId, exceeded: true })
+                        await markContextWindowExceeded({ threadId: req.threadId, exceeded: true })
                         return
                     }
                 } catch {
                     // fall through
                 }
-                throw new Error(`The reply failed (${response.status}). Try again.`)
+                throw new Error(`The reply failed (${response.status}).`)
             }
 
             const reader = response.body?.getReader()
@@ -345,9 +369,9 @@ export default function JkCW_ChatMode() {
                         fullContent += data.content
                         setMessages(prev => prev.map(msg => msg.id === tempMessageId ? { ...msg, content: fullContent } : msg))
                     } else if (data.type === 'done') {
-                        if (activeThreadId && fullContent) {
+                        if (fullContent) {
                             try {
-                                await addMessage({ threadId: activeThreadId, role: 'assistant', content: fullContent, toolCalls: toolCallsData as any })
+                                await addMessage({ threadId: req.threadId, role: 'assistant', content: fullContent, toolCalls: toolCallsData as any })
                             } catch (err) {
                                 console.error('Failed to save assistant message:', err)
                             }
@@ -357,23 +381,21 @@ export default function JkCW_ChatMode() {
                 }
             }
             setIsLoading(false)
-
-            if (currentFile) {
-                setDroppedFile(null)
-                setFileName(null)
-                setIsFileMode(false)
-            }
+            clearFile()
         } catch (err) {
+            // Shown in place of the reply with a Retry button that sends this request again.
             console.error('Chat error:', err)
-            setError(err instanceof Error ? err.message : 'Something went wrong. Try again.')
+            setError("That reply didn't come through.")
+            setFailedReply(req)
             setIsLoading(false)
             setMessages(prev => prev.filter(msg => msg.id !== tempMessageId))
-            if (currentFile) {
-                setDroppedFile(null)
-                setFileName(null)
-                setIsFileMode(false)
-            }
+            clearFile()
         }
+    }
+
+    const retryReply = () => {
+        if (!failedReply || isLoading) return
+        void requestReply(failedReply)
     }
 
     // The composer sends through this event (it lives in a separate component).
@@ -388,6 +410,7 @@ export default function JkCW_ChatMode() {
     const clearChat = () => {
         setMessages([])
         setError(null)
+        setFailedReply(null)
         setContextExceeded(false)
         setCurrentThreadId(null)
     }
@@ -509,6 +532,7 @@ export default function JkCW_ChatMode() {
                                 const steps = traceSteps(message.toolCalls)
                                 const docs = turnArtifacts(message.toolCalls).map(withScore)
                                 const streaming = isLoading && idx === messages.length - 1
+                                const documentLimit = documentLimitFromToolCalls(message.toolCalls)
                                 return (
                                     <div key={idx} className="jk-enter mt-[30px]" style={{ "--i": Math.min(idx, 4) } as React.CSSProperties}>
                                         <p className="flex items-center gap-[11px]">
@@ -527,6 +551,9 @@ export default function JkCW_ChatMode() {
                                             <div className="mt-[22px] break-words text-[15px] leading-[22.5px] text-foreground sm:text-[15.5px] sm:leading-[24px]">
                                                 <ReactMarkdown components={markdown}>{message.content}</ReactMarkdown>
                                             </div>
+                                        )}
+                                        {documentLimit && !streaming && (
+                                            <Button variant="plan" className="mt-[18px] h-10 px-5" onClick={() => setUpgradeOpen(true)}>Upgrade</Button>
                                         )}
                                         {docs.map(doc => (
                                             <div key={doc.key} className="mt-[38px] sm:mt-[38px]">
@@ -558,7 +585,14 @@ export default function JkCW_ChatMode() {
                             })}
 
                             {error && (
-                                <div className="mt-6 rounded-[14px] border border-destructive/40 bg-destructive/10 px-4 py-3 text-[14px] text-foreground">{error}</div>
+                                <div role="alert" className="mt-6 flex items-center gap-3 rounded-[14px] border border-destructive/40 bg-destructive/10 px-4 py-3 text-[14px] text-foreground">
+                                    <p className="min-w-0 flex-1">{error}</p>
+                                    {failedReply && (
+                                        <Button variant="secondary" size="sm" onClick={retryReply} disabled={isLoading}>
+                                            <RotateCcw className="size-4" /> Retry
+                                        </Button>
+                                    )}
+                                </div>
                             )}
 
                             {hasNewMessages && !isUserNearBottom && (
@@ -588,6 +622,8 @@ export default function JkCW_ChatMode() {
             )}
 
             {sheet && <JkChatChangesSheet artifact={sheet} onClose={() => setSheetArtifact(null)} />}
+
+            <JkUpgradeModal isOpen={upgradeOpen} onClose={() => setUpgradeOpen(false)} feature="AI-generated documents" />
 
             <JkChatJobPicker
                 open={picker !== null}

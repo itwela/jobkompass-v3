@@ -17,6 +17,7 @@ import { jobKompassDescription, resumeBestPractices, jobKompassInstructions, job
 import { createAddToResourcesTool, createAddToJobsTool, createResumeJakeTemplateTool, createCoverLetterJakeTemplateTool, createGetUserResumesTool, createGetUserJobsTool, createGetResumeByIdTool, createGetJobByIdTool, createGetUserResumePreferencesTool, createGetUserUsageTool, type ChatTurnContext } from '@/app/ai/tools/file';
 import OpenAI from 'openai';
 import { unwrapToolResult } from '@/lib/chat/toolTrace';
+import { documentLimitFromToolCalls, documentLimitMessage, stopOnDocumentLimit } from '@/lib/chat/documentLimit';
 import { convexAuthNextjsToken } from "@convex-dev/auth/nextjs/server";
 import { ConvexHttpClient } from "convex/browser";
 import { api } from "@/convex/_generated/api";
@@ -205,6 +206,9 @@ export async function POST(request: NextRequest) {
       instructions: contextInstructions,
       handoffDescription: 'JobKompass - Career Assistant - Specializes in resume creation, job search optimization, and career guidance.',
       tools: tools as Tool<unknown>[],
+      // A resume or cover letter blocked by the monthly limit ends the turn with a fixed
+      // message; the chat window adds the Upgrade button from the tool result.
+      toolUseBehavior: stopOnDocumentLimit,
       model: "gpt-5-mini",
       // model: "gpt-4.1",
       // model: "gpt-4.1-mini",
@@ -383,6 +387,10 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    // Out of AI documents: say so plainly, whatever the model or the guard wrote.
+    const documentLimit = documentLimitFromToolCalls(toolCalls);
+    if (documentLimit) fullMessage = documentLimitMessage(documentLimit);
+
     // Stream the response word-by-word to simulate typing
     const stream = new ReadableStream({
       async start(controller) {
@@ -403,6 +411,8 @@ export async function POST(request: NextRequest) {
             agentName: result.lastAgent?.name || currentAgent.name,
             lastAgentId: result.lastAgent?.name.toLowerCase().replace(/\s+/g, '-') || agentId,
             toolCalls: toolCalls.length > 0 ? toolCalls : undefined,
+            // { used, limit, planId } when this turn hit the monthly AI document limit.
+            limit: documentLimit ?? undefined,
           });
 
           // Stream words with delay
@@ -460,6 +470,7 @@ export async function POST(request: NextRequest) {
       {
         success: false,
         error: error instanceof Error ? error.message : 'Unknown error occurred',
+        errorCode: 'CHAT_FAILED',
         message: 'Sorry, I encountered an error processing your request.',
         agentName: 'JobKompass',
         history: [],
