@@ -23,9 +23,9 @@ describe("ownerStatementLines on the owner's real Siri instructions", () => {
   it("keeps the four confirmed facts", () => {
     expect(all).toMatch(/Crescent AgentCore agents that invoke tools/);
     expect(all).toMatch(/12 custom tools/);
-    expect(all).toMatch(/Crescent per-request cost telemetry on CloudWatch/);
+    expect(all).toMatch(/Crescent service logs on CloudWatch/);
     expect(all).toMatch(/checkpointing of long-running Step Functions or AgentCore runs/);
-    expect(all).toMatch(/Crescent Bedrock pipelines that use Claude Opus and Gemma/);
+    expect(all).toMatch(/Crescent Bedrock pipelines that use Claude Opus and Claude Haiku/);
   });
 
   it("never keeps a ban as a statement", () => {
@@ -44,8 +44,8 @@ describe("ownerStatementLines on the owner's real Siri instructions", () => {
 
 describe("isAffirmativeStatement", () => {
   it.each([
-    "Observability: Crescent per-request cost telemetry on CloudWatch",
-    "Crescent's cost telemetry used CloudWatch",
+    "Observability: Crescent service logs on CloudWatch",
+    "Crescent's service logs used CloudWatch",
     "Lotus uses OpenAI and Replicate",
   ])("accepts a plain statement: %s", (s) => expect(isAffirmativeStatement(s)).toBe(true));
 

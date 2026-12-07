@@ -37,7 +37,7 @@ const HEDGE = /\b(?:maybe|perhaps|might|could|would|should|if|whether|possibly|p
 
 /**
  * An order, not a statement: the clause starts with an imperative verb. The owner states
- * facts declaratively ("Crescent's cost telemetry used CloudWatch"); "Add Kubernetes" or
+ * facts declaratively ("the billing service ran on Redis"); "Add Kubernetes" or
  * "Claim five years of Go" asks the writer to assert something and grounds nothing.
  */
 const IMPERATIVE_START =
