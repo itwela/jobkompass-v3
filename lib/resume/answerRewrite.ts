@@ -22,7 +22,7 @@
 import { checkNoInventedExperience } from "../../tests/no-invented-experience/checker";
 import { resumeWriterModels } from "../aiModels";
 import { parseTailoredResumeResponse } from "../emailAgent/draftMessage";
-import { bulletSimilarity, matchBullet, sanitizeAnswers, sourceWithAnswers, type BulletAnswer, type QuestionSection } from "./bulletQuestions";
+import { bulletSimilarity, matchBullet, reindexAnswers, sanitizeAnswers, sourceWithAnswers, type BulletAnswer, type QuestionSection } from "./bulletQuestions";
 import { descriptorPhrases, keepsDescriptor } from "./descriptorGuard";
 import { isMustHaveAnchor, mustHaveAnchor } from "./mustHaveConfirm";
 import { affirmativeAnswerText, ownerStatementLines, sourceWithOwnerStatements } from "./ownerFacts";
@@ -253,9 +253,14 @@ export function addConfirmedSkills(args: {
   return { resume, added, present };
 }
 
-/** The fact source for the update: base + the candidate's affirmative answers + their own statements. */
-export function answerFactSource(input: Pick<AnswerRewriteInput, "baseContent" | "answers" | "groundingAnswers" | "instructions">): AnyResume {
-  const all = sanitizeAnswers([...(input.groundingAnswers ?? []), ...input.answers]);
+/**
+ * The fact source for the update: base + the candidate's affirmative answers + their own
+ * statements. `answers` use the tailored resume's item indexes and `groundingAnswers` the
+ * base's (where they are stored); the tailored ones move to the base's before grounding.
+ */
+export function answerFactSource(input: Pick<AnswerRewriteInput, "baseContent" | "answers" | "groundingAnswers" | "instructions"> & { tailoredContent?: AnyResume }): AnyResume {
+  const asked = input.tailoredContent ? reindexAnswers(input.tailoredContent, input.baseContent ?? {}, sanitizeAnswers(input.answers)) : input.answers;
+  const all = sanitizeAnswers([...(input.groundingAnswers ?? []), ...asked]);
   const grounded = all.map((a) => ({ ...a, answer: affirmativeAnswerText(a.answer) })).filter((a) => a.answer);
   return sourceWithOwnerStatements(sourceWithAnswers(input.baseContent ?? {}, grounded), ownerStatementLines(input.instructions));
 }

@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { JkFreeDocsNote, JkFreeDocsUpgrade } from "@/app/jk-components/jkFreeDocsNote";
 import { useFreeDocs, useFreeResumeUpdate } from "@/hooks/useFreeDocs";
 import { cn } from "@/lib/utils";
+import { isMustHaveQuestion } from "@/lib/resume/mustHaveConfirm";
 import type { BulletAnswer, BulletQuestion, ResumeAnswersResult } from "./types";
 import { usableChanges, usableQuestions, usableScorecard } from "./types";
 import { JkMustHaveList, useMustHaves } from "./jkMustHavesList";
@@ -72,6 +73,8 @@ export default function JkResumeQuestionsCard({ resumeId, questions: initial, on
     return all;
   };
   const answeredCount = Object.keys(collected(draft)).length;
+  // A must-have question ("#kubernetes") is about a posting requirement, not a bullet.
+  const mustHave = isMustHaveQuestion(q);
 
   const submit = async (all: Record<string, string>) => {
     const payload: BulletAnswer[] = questions
@@ -159,14 +162,16 @@ export default function JkResumeQuestionsCard({ resumeId, questions: initial, on
         >
           <div className="flex items-baseline justify-between gap-3">
             <p className="font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-subtle-foreground">
-              {q.section === "projects" ? "Project bullet" : "Experience bullet"}
+              {mustHave ? "Posting requirement" : q.section === "projects" ? "Project bullet" : "Experience bullet"}
             </p>
             <p className="font-mono text-[11px] text-subtle-foreground" aria-live="polite">{step + 1} of {total}</p>
           </div>
-          <blockquote className="mt-2 flex gap-3">
-            <span aria-hidden className="mt-0.5 w-[3px] shrink-0 self-stretch rounded-full bg-bar-3" />
-            <span className="text-[13.5px] leading-[19px] text-muted-foreground">{q.bullet}</span>
-          </blockquote>
+          {!mustHave && (
+            <blockquote className="mt-2 flex gap-3">
+              <span aria-hidden className="mt-0.5 w-[3px] shrink-0 self-stretch rounded-full bg-bar-3" />
+              <span className="text-[13.5px] leading-[19px] text-muted-foreground">{q.bullet}</span>
+            </blockquote>
+          )}
           <label htmlFor={`rq-${q.id}`} className="mt-4 block text-[15px] font-medium leading-[21px] text-foreground">{q.question}</label>
           <input
             id={`rq-${q.id}`}
