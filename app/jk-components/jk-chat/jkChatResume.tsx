@@ -31,7 +31,9 @@ const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 export function useChatArtifact(artifact: ChatArtifact | null | undefined) {
   const { resumes } = useJobKompassResume();
   const doc = artifact?.resumeId ? (resumes ?? []).find((r: any) => String(r._id) === String(artifact.resumeId)) : undefined;
-  const tailoring: ResumeTailoring | undefined = artifact?.tailoring ?? (doc as any)?.tailoring;
+  // The live document first: an answers update rewrites its tailoring record in place, and the
+  // chat message's copy still describes the first pass.
+  const tailoring: ResumeTailoring | undefined = (doc as any)?.tailoring ?? artifact?.tailoring;
   return {
     doc,
     content: (doc?.content ?? null) as ResumeContent | null,

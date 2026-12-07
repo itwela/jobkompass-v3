@@ -1438,6 +1438,19 @@ export const setResumeTailorMeta = mutation({
   },
 });
 
+/**
+ * Replaces a tailored resume's "what changed" record after an in-place rewrite (the
+ * answers update), so the notes describe the latest version, not the first pass.
+ */
+export const setResumeTailoring = mutation({
+  args: { resumeId: v.id("resumes"), tailoring: tailoringValidator },
+  handler: async (ctx, args): Promise<null> => {
+    const resume = await ownedResumeForCaller(ctx, args.resumeId);
+    await ctx.db.patch(resume._id, { tailoring: args.tailoring, updatedAt: Date.now() });
+    return null;
+  },
+});
+
 /** Records one in-place AI rewrite of a resume so it counts against the monthly limit. */
 export const recordResumeRerun = mutation({
   args: { resumeId: v.id("resumes") },

@@ -93,3 +93,37 @@ export function describeResumeChanges(
 
   return { changes, marks };
 }
+
+/**
+ * Notes for an answers update. The updated resume is compared with its base again, so
+ * the first pass's notes are recomputed from the document as it is now (never copied
+ * from the stored record), then each section whose bullets took the candidate's answers
+ * says so in the same note.
+ */
+export function describeAnswerUpdate(
+  base: Partial<ResumeContent>,
+  updated: Partial<ResumeContent>,
+  target: { role: string },
+  applied: Array<{ section: "experience" | "projects"; index: number }>,
+): { changes: ResumeChange[]; marks: ResumeMarks } {
+  const { changes, marks } = describeResumeChanges(base, updated, target);
+  for (const section of ["experience", "projects"] as const) {
+    const hits = applied.filter((a) => a.section === section);
+    if (!hits.length) continue;
+    for (const { index } of hits) if (!marks[section].includes(index)) marks[section].push(index);
+    marks[section].sort((a, b) => a - b);
+    const names = [
+      ...new Set(
+        hits
+          .map((a) => norm(section === "experience" ? updated.experience?.[a.index]?.company : updated.projects?.[a.index]?.name))
+          .filter(Boolean),
+      ),
+    ].slice(0, 2);
+    const count = `${hits.length} ${hits.length === 1 ? "bullet" : "bullets"}`;
+    const answerNote = `Your answers added to ${count}${names.length ? ` at ${joinNames(names)}` : ""}`;
+    const existing = changes.find((c) => c.section === section);
+    if (existing) existing.note = `${existing.note}. ${answerNote}`;
+    else changes.push({ section, title: section === "experience" ? "Experience" : "Projects", note: answerNote });
+  }
+  return { changes, marks };
+}

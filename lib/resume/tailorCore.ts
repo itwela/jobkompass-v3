@@ -7,12 +7,13 @@
  * Relative imports only: this file is bundled into Convex node actions too.
  */
 import type { Id } from "../../convex/_generated/dataModel";
-import { describeResumeChanges, type ResumeChange, type ResumeMarks } from "../onboarding/resumeChanges";
+import { describeAnswerUpdate, describeResumeChanges, type ResumeChange, type ResumeMarks } from "../onboarding/resumeChanges";
 import { tailoredResumeName } from "../emailAgent/draftMessage";
 import { mustHavesForJob, scoreMustHaves, countPdfPages, type MustHaves } from "../chat/mustHaves";
 import { canUseResumeTemplate, isValidResumeTemplateId } from "../templates";
 import type { PlanRank } from "../../convex/plans";
-import { sanitizeAnswers, type BulletAnswer, type BulletQuestion } from "./bulletQuestions";
+import { rewriteAnsweredBullets, type AppliedAnswer } from "./answerRewrite";
+import { bulletSimilarity, matchBullet, sanitizeAnswers, type BulletAnswer, type BulletQuestion } from "./bulletQuestions";
 import { ownerStatementLines } from "./ownerFacts";
 import { scoreResume, type ResumeScorecard } from "./scorecard";
 import { tailorResume } from "./tailorResume";
@@ -87,6 +88,12 @@ export interface TailorStore {
     tailoredFrom?: { baseResumeId: Id<"resumes">; jobId?: Id<"jobs"> };
     pendingQuestions: PendingQuestion[];
   }): Promise<void>;
+  /**
+   * Replaces the stored tailoring record (what changed, marks, must-haves) after an
+   * in-place rewrite, so "What changed and why" describes the latest version. Only needed
+   * by callers that rewrite in place.
+   */
+  setTailoring?(resumeId: Id<"resumes">, tailoring: TailoringRecord): Promise<void>;
   /** Stores the job's extracted must-have list so every later run scores the same list. */
   saveJobMustHaves?(jobId: Id<"jobs">, mustHaves: string[], mustHavesKey: string): Promise<void>;
 }
@@ -123,6 +130,8 @@ export interface TailorAndSaveResult {
   marks: ResumeMarks;
   pages?: number;
   model: string;
+  /** Answers update only: the bullets it rewrote. */
+  applied?: AppliedAnswer[];
 }
 
 /** Plan rank 1 (starter) and above gets the stronger writer. */
@@ -265,6 +274,7 @@ export async function tailorAndSaveWith(store: TailorStore, input: TailorCoreInp
     if (!store.replaceResume) throw new Error("This caller cannot replace a resume in place.");
     resumeId = input.replaceResumeId;
     await store.replaceResume({ resumeId, fileId: storageId, fileName, fileSize: pdf.length, content });
+    await saveTailoringRecord(store, resumeId, tailoring);
   } else {
     resumeId = await store.insertResume({
       name: named.displayName,
@@ -305,5 +315,157 @@ export async function tailorAndSaveWith(store: TailorStore, input: TailorCoreInp
     marks,
     pages,
     model: tailored.model,
+  };
+}
+
+/** Stores the tailoring record after an in-place rewrite. A failure is logged, never fatal: the resume is saved. */
+async function saveTailoringRecord(store: TailorStore, resumeId: Id<"resumes">, tailoring: TailoringRecord) {
+  if (!store.setTailoring) return;
+  await store
+    .setTailoring(resumeId, tailoring)
+    .catch((e: unknown) => console.warn("[tailorAndSave] tailoring record not saved", e instanceof Error ? e.message.slice(0, 200) : e));
+}
+
+/** Nothing from the answers could go on the resume, so nothing was rewritten or charged. */
+export class AnswersNotUsedError extends Error {
+  constructor(public readonly reason: "no_bullet" | "rejected") {
+    super(
+      reason === "no_bullet"
+        ? "Those bullets are no longer on this resume, so there was nothing to rewrite. Your answers are saved for your next resume."
+        : "Your answers could not be worked in without adding something the resume does not show. Nothing was changed, and your answers are saved for your next resume.",
+    );
+  }
+}
+
+/** The tailored resume an answers update builds on. */
+export interface AnsweredResume {
+  _id: Id<"resumes">;
+  content?: any;
+  fileName?: string;
+  pendingQuestions?: Array<PendingQuestion> | null;
+}
+
+export interface AnswerUpdateInput {
+  /** The base the tailored resume came from: the fact source, and where answers are saved. */
+  baseResume: TailorBase;
+  /** The tailored resume the answers are about. Its content is what gets updated. */
+  tailoredResume: AnsweredResume;
+  job: TailorJob;
+  templateId: string;
+  premium: boolean;
+  /** Answers given in this request. Only their bullets are rewritten. */
+  answers: BulletAnswer[];
+  /** The owner's saved preferences; their affirmative statements ground facts, as on the first pass. */
+  instructions?: string[];
+}
+
+/** Questions still open after an update: the stored ones minus those just answered, still on the page. */
+export function remainingQuestions(
+  pending: PendingQuestion[] | null | undefined,
+  answered: BulletAnswer[],
+  content: Record<string, any>,
+): BulletQuestion[] {
+  const out: BulletQuestion[] = [];
+  for (const q of pending ?? []) {
+    if (answered.some((a) => a.section === q.section && a.index === q.index && bulletSimilarity(a.bullet, q.bullet) >= 0.5)) continue;
+    const item = Array.isArray(content?.[q.section]) ? content[q.section][q.index] : undefined;
+    const bullet = item ? matchBullet(item, q.bullet) : null;
+    if (!bullet) continue;
+    out.push({ id: q.id, section: q.section, index: q.index, bullet, question: q.question, ...(q.example ? { example: q.example } : {}) });
+  }
+  return out;
+}
+
+/**
+ * The answers update. Starts from the tailored resume as saved and rewrites only the
+ * bullets the answers are about (./answerRewrite.ts); everything else stays as tailored.
+ * Then dedupes skills, recomputes the notes from the document as it now is, re-renders
+ * the PDF, replaces the resume in place and stores the new notes and open questions.
+ */
+export async function updateWithAnswersWith(
+  store: TailorStore,
+  input: AnswerUpdateInput,
+  deps: { rewrite?: typeof rewriteAnsweredBullets } = {},
+): Promise<TailorAndSaveResult> {
+  const { baseResume, tailoredResume, job, templateId, premium } = input;
+  if (!store.replaceResume) throw new Error("This caller cannot replace a resume in place.");
+  const baseContent = (baseResume.content ?? {}) as ResumeContent;
+  const tailoredContent = tailoredResume.content;
+  if (!tailoredContent || typeof tailoredContent !== "object") throw new TailorFailedError();
+  const newAnswers = sanitizeAnswers(input.answers);
+  const answers = mergeAnswers(baseResume.bulletAnswers ?? [], newAnswers);
+
+  // Answers are the user's facts: keep them on the base even if this write fails.
+  if (baseResume._id && newAnswers.length) await store.saveAnswers(baseResume._id, newAnswers);
+
+  const [rewritten, mustHaveTerms] = await Promise.all([
+    (deps.rewrite ?? rewriteAnsweredBullets)({
+      baseContent,
+      tailoredContent,
+      company: job.company,
+      role: job.title,
+      jobDescription: job.description,
+      answers: newAnswers,
+      groundingAnswers: answers,
+      instructions: input.instructions,
+      premium,
+    }),
+    mustHavesForJob(
+      job,
+      job._id && store.saveJobMustHaves ? (terms, key) => store.saveJobMustHaves!(job._id!, terms, key) : undefined
+    ).catch(() => [] as string[]),
+  ]);
+  if (!rewritten) throw new TailorFailedError();
+  if (!rewritten.applied.length) throw new AnswersNotUsedError(rewritten.rejected.length ? "rejected" : "no_bullet");
+
+  const content = rewritten.resume as ResumeContent;
+  const ownerStatements = ownerStatementLines(input.instructions);
+  const mustHaves = scoreMustHaves(mustHaveTerms, { base: baseContent, answers: answers.map((a) => a.answer), ownerStatements });
+  const scorecard = scoreResume(content, { mustHaves });
+  const { changes, marks } = describeAnswerUpdate(baseContent, content, { role: job.title }, rewritten.applied);
+
+  const pdf = await store.renderPdf(content, templateId);
+  const storageId = await store.storePdf(pdf);
+  const pages = await countPdfPages(new Uint8Array(pdf));
+
+  const named = tailoredResumeName({ content, company: job.company, role: job.title });
+  const fileName = tailoredResume.fileName || named.fileName;
+  const resumeId = tailoredResume._id;
+  await store.replaceResume({ resumeId, fileId: storageId, fileName, fileSize: pdf.length, content });
+  await saveTailoringRecord(store, resumeId, {
+    jobId: job._id,
+    jobTitle: job.title,
+    jobCompany: job.company,
+    baseResumeId: baseResume._id,
+    baseResumeName: baseResume.name,
+    pages,
+    changes,
+    marks,
+    mustHaves,
+  });
+
+  const questions = remainingQuestions(tailoredResume.pendingQuestions, newAnswers, content);
+  await store
+    .setTailorMeta({
+      resumeId,
+      ...(baseResume._id ? { tailoredFrom: { baseResumeId: baseResume._id, ...(job._id ? { jobId: job._id } : {}) } } : {}),
+      pendingQuestions: questions.map((q) => ({ ...q })),
+    })
+    .catch((e: unknown) => console.warn("[updateWithAnswers] tailor meta not saved", e instanceof Error ? e.message.slice(0, 200) : e));
+
+  return {
+    resumeId,
+    storageId,
+    fileName,
+    displayName: named.displayName,
+    content,
+    questions,
+    scorecard,
+    mustHaves,
+    changes,
+    marks,
+    pages,
+    model: rewritten.model,
+    applied: rewritten.applied,
   };
 }

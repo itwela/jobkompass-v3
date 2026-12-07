@@ -14,6 +14,7 @@ import {
 import { preserveDescriptors, type DescriptorRestore } from "./descriptorGuard";
 import { scrubInventedExperience } from "./noInventedFacts";
 import { affirmativeAnswerText, ownerStatementLines, sourceWithOwnerStatements, withoutOwnerStatements } from "./ownerFacts";
+import { dedupeResumeSkills } from "./skills";
 import { buildTailorSystemPrompt } from "./writingStandard";
 
 export interface TailorInput {
@@ -144,7 +145,9 @@ export async function tailorResume(input: TailorInput): Promise<TailorResult | n
       const guarded = stripAnswerLines(stripAnswerLines(scrubbed, answers), groundedAnswers);
       const restored = restoreDroppedBullets(input.baseContent ?? {}, restoreStructure(input.baseContent ?? {}, guarded));
       // The writer may reword a bullet but not rename what a product or employer is.
-      const { resume, restored: descriptorRestores } = preserveDescriptors(input.baseContent ?? {}, restored);
+      const { resume: preserved, restored: descriptorRestores } = preserveDescriptors(input.baseContent ?? {}, restored);
+      // "React + TypeScript, React, TypeScript" reads as padding to a recruiter. Removal only.
+      const resume = dedupeResumeSkills(preserved);
       return {
         resume,
         questions: sanitizeQuestions(parsed.questions, resume, answers),
