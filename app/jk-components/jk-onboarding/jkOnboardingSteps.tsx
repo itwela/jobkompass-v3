@@ -10,6 +10,8 @@ import { JkStatusGlyph } from "@/app/jk-components/jkStatusChip";
 import { JkFreeDocsNote, JkFreeDocsUpgrade } from "@/app/jk-components/jkFreeDocsNote";
 import { useFreeDocs } from "@/hooks/useFreeDocs";
 import JkResumePage from "./jkResumePage";
+import JkWaitSteps from "@/app/jk-components/jkWaitSteps";
+import { JOB_FROM_LINK, JOB_FROM_TEXT, RESUME_FROM_PDF, RESUME_FROM_TEXT, TAILOR_RESUME, type WaitPlan } from "@/lib/progress/waitSteps";
 import { JkOnbHeading, JkOnbLabel } from "./jkOnboardingShell";
 import { cn } from "@/lib/utils";
 import type { ResumeContent } from "@/lib/resume/types";
@@ -32,10 +34,6 @@ async function postJson<T>(url: string, body: unknown): Promise<{ ok: true; data
   }
 }
 
-function Spinner({ className }: { className?: string }) {
-  return <JkStatusGlyph status="Interested" className={cn("animate-spin [animation-duration:1.4s]", className)} />;
-}
-
 /* ─── Step 1: Add the resume you already have ──────────────────────────────── */
 
 export function JkOnbResumeStep({ base, onBase, onContinue }: { base: OnbBase | null; onBase: (b: OnbBase) => void; onContinue: () => void }) {
@@ -45,9 +43,11 @@ export function JkOnbResumeStep({ base, onBase, onContinue }: { base: OnbBase | 
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
+  const [readPlan, setReadPlan] = useState<WaitPlan>(RESUME_FROM_PDF);
 
   const read = async (payload: { resumePdf?: string; resumeText?: string; fileName?: string }, label: string) => {
     setError(null);
+    setReadPlan(payload.resumePdf ? RESUME_FROM_PDF : RESUME_FROM_TEXT);
     setBusy(label);
     const r = await postJson<{ content: ResumeContent; fileName: string | null; pages?: number }>("/api/onboarding/resume", payload);
     setBusy(null);
@@ -96,7 +96,7 @@ export function JkOnbResumeStep({ base, onBase, onContinue }: { base: OnbBase | 
           />
           <div className="mx-[18px] flex justify-between border-t border-border py-[15px] lg:mx-7">
             <button type="button" onClick={() => setMode("file")} className={cn(linkCls, "font-medium")}>Use a PDF instead</button>
-            {busy && <span className="flex items-center gap-2 text-[13px] text-muted-foreground"><Spinner className="size-3.5" />Reading it…</span>}
+            {busy && <span className="flex items-center gap-2 text-[13px] text-muted-foreground"><JkStatusGlyph status="Interested" className="size-3.5" />Reading it…</span>}
           </div>
         </div>
       ) : (
@@ -113,7 +113,7 @@ export function JkOnbResumeStep({ base, onBase, onContinue }: { base: OnbBase | 
                 <p className="truncate text-[15px] font-medium leading-[18px]">{name}</p>
                 <p className="mt-1 text-[12.5px] leading-[15px] text-muted-foreground">{meta}</p>
               </div>
-              {busy ? <Spinner className="mt-1 size-4" /> : <Check aria-label="Read" className="mt-1 size-4 shrink-0 text-ok" strokeWidth={1.8} />}
+              {busy ? <JkStatusGlyph status="Interested" className="mt-1 size-4" /> : <Check aria-label="Read" className="mt-1 size-4 shrink-0 text-ok" strokeWidth={1.8} />}
             </div>
           ) : (
             <button type="button" onClick={() => fileRef.current?.click()} className="flex w-full items-start gap-[17px] px-[23px] pt-6 text-left lg:gap-5 lg:px-[33px] lg:pt-[27px]">
@@ -133,6 +133,7 @@ export function JkOnbResumeStep({ base, onBase, onContinue }: { base: OnbBase | 
         </div>
       )}
 
+      {busy && <JkWaitSteps plan={readPlan} className="mt-6" />}
       {error && <div className="mt-4"><JkFormError>{error}</JkFormError></div>}
 
       {/* Phone: the page sits under the card and runs under the pinned button. */}
@@ -210,6 +211,7 @@ export function JkOnbJobStep({ job, onJob, onBack, onWrite }: { job: OnbJob | nu
   const [link, setLink] = useState(job?.link ?? "");
   const [description, setDescription] = useState("");
   const [busy, setBusy] = useState(false);
+  const [savePlan, setSavePlan] = useState<WaitPlan>(JOB_FROM_LINK);
   const [error, setError] = useState<{ text: string; code?: string } | null>(null);
   const [needsText, setNeedsText] = useState(false);
   const savedFor = useRef<string | null>(job ? (job.link ?? "") : null);
@@ -226,6 +228,7 @@ export function JkOnbJobStep({ job, onJob, onBack, onWrite }: { job: OnbJob | nu
       setError({ text: "Paste a link to the posting, or the full description." });
       return false;
     }
+    setSavePlan(description.trim() ? JOB_FROM_TEXT : JOB_FROM_LINK);
     setBusy(true);
     setError(null);
     const r = await postJson<OnbJob>("/api/onboarding/job", { link: link.trim() || undefined, description: description.trim() || undefined });
@@ -264,7 +267,7 @@ export function JkOnbJobStep({ job, onJob, onBack, onWrite }: { job: OnbJob | nu
             className={cn(jkFieldCls, "h-[50px] pr-11 font-mono lg:h-[52px]")}
           />
           <span className="pointer-events-none absolute right-[21px] top-1/2 -translate-y-1/2">
-            {busy ? <Spinner className="size-4" /> : linkSaved ? <Check aria-label="Saved" className="size-4 text-ok" strokeWidth={1.8} /> : null}
+            {busy ? <JkStatusGlyph status="Interested" className="size-4" /> : linkSaved ? <Check aria-label="Saved" className="size-4 text-ok" strokeWidth={1.8} /> : null}
           </span>
         </div>
         <textarea
@@ -278,6 +281,7 @@ export function JkOnbJobStep({ job, onJob, onBack, onWrite }: { job: OnbJob | nu
         <button type="submit" hidden />
       </form>
 
+      {busy && <JkWaitSteps plan={savePlan} className="mt-6" />}
       {error && (
         <div className="mt-4">
           <JkFormError>{error.text}{error.code === "limit" && <> <Link href="/pricing" className="underline">See plans</Link></>}</JkFormError>
@@ -376,7 +380,7 @@ export function JkOnbReadyStep({ job, result, error, onRetry, onDownload, downlo
             {error.code !== "limit" && <Button onClick={onRetry} className={cn(primaryBtn, "lg:w-[200px]")}>Try again</Button>}
           </div>
         ) : (
-          <p className="mt-8 flex items-center gap-2.5 text-[14px] text-muted-foreground"><Spinner className="size-4" />Writing…</p>
+          <JkWaitSteps plan={TAILOR_RESUME} showEstimate={false} className="mt-8" />
         )}
       </>
     );

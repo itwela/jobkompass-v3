@@ -22,6 +22,12 @@ export async function saveJobFromPosting(
   if (rawLink && !url) return { ok: false, status: 400, error: "That does not look like a link to a job posting." };
   if (!url && pasted.length < 80) return { ok: false, status: 400, error: "Paste a link to the posting, or the full description." };
 
+  // The plan check runs while the page is fetched; neither waits on the other.
+  const canCheck = convex.query(api.usage.canAddJob, {}).then(
+    (value) => ({ value, error: null as unknown }),
+    (error: unknown) => ({ value: null, error }),
+  );
+
   let text = pasted;
   if (!text && url) {
     const page = await fetchPostingText(url.toString());
@@ -31,9 +37,12 @@ export async function saveJobFromPosting(
 
   const limit = { ok: false as const, status: 402, code: "limit" as const, error: "Your plan's job limit is reached. Upgrade to save more jobs." };
   try {
-    const can = await convex.query(api.usage.canAddJob, {});
+    const checked = await canCheck;
+    if (checked.error) throw checked.error;
+    const can = checked.value;
     if (can && can.allowed === false) return limit;
-    const job = await extractJob(text, url?.toString());
+    // Pasted text is kept as the description; only a fetched page needs the model to copy it out.
+    const job = await extractJob(text, url?.toString(), { pasted: !!pasted });
     if (!job) return { ok: false, status: 422, code: "unreadable", error: "That does not read like a job posting. Paste the description below." };
     const jobId = await convex.mutation(api.jobs.add, {
       company: job.company,
