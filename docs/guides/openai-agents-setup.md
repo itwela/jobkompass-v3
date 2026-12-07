@@ -1,5 +1,7 @@
 # OpenAI Agents Setup Guide with Convex Integration
 
+> **Provider change (Dec 2026):** JobKompass no longer uses an OpenAI key. Agents run through OpenRouter: call `configureAgentsForOpenRouter()` from `lib/ai/openrouterAgents.ts` at the top of the route and keep plain model names (`model: "gpt-5-mini"`). Only `OPENROUTER_API_KEY` is needed. The `OPENAI_API_KEY` / `setDefaultOpenAIKey` steps below are historical.
+
 This guide shows you exactly how to set up OpenAI Agents (`@openai/agents`) with Convex backend integration, authentication, feature gating, and tool creation. Follow this guide to create a fully functional AI agent for any topic.
 
 ## Step 1: Install Dependencies

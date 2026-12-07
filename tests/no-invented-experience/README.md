@@ -22,8 +22,7 @@ Same files, with `RUN_LIVE_EVALS=1`. This calls the real models. It needs:
 
 | Path | Env var |
 | --- | --- |
-| Email tailor, reply draft, resume extraction | `OPENROUTER_API_KEY` |
-| Template resume, template cover letter, chat, resume assistant, copy-to-AI replay | `OPENAI_API_KEY` or `NEXT_PUBLIC_OPENAI_API_KEY` |
+| Every path (email tailor, reply draft, resume extraction, template resume, template cover letter, chat, resume assistant, copy-to-AI replay) | `OPENROUTER_API_KEY` |
 
 Live tailor, extraction, and reply drafts call the real functions. Chat, template generation, the resume assistant, and copy-to-AI replay the real instruction text on the same model id. Those routes also need Convex auth and tool side effects, which live mode does not boot. The cover-letter live case attaches the candidate resume, matching production when the account has a saved resume.
 

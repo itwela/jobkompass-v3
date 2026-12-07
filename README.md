@@ -142,9 +142,7 @@ Next.js app:
 | --- | --- |
 | `NEXT_PUBLIC_CONVEX_URL` | Everything. The URL of your Convex deployment. |
 | `CONVEX_DEPLOYMENT` | The Convex CLI. Written by `npx convex dev`. |
-| `OPENROUTER_API_KEY` | Resume tailoring, extraction, must-haves, interview prep. Chat also uses it in development when no OpenAI key is set. |
-| `OPENAI_API_KEY` | Chat, chat titles, resume assist and document generation in production builds. |
-| `NEXT_PUBLIC_OPENAI_API_KEY` | The same routes in development. Use a development key only. |
+| `OPENROUTER_API_KEY` | Every AI feature: chat (and its web search), chat titles, resume assist, document generation, interview prep, resume tailoring, extraction, must-haves. OpenAI models are called through OpenRouter (`lib/ai/openrouter.ts`); no OpenAI key is needed. |
 | `LATEX_SERVICE_URL` | PDF export. If unset in development, the app calls `http://127.0.0.1:8080`. |
 | `RESUME_EXPORT_SECRET` | Lets server code call the resume export route, and lets the Stripe webhook write subscriptions in Convex. Must match the value set on the Convex deployment. |
 | `RATE_LIMIT_IP_SALT` | Secret that keys the IP hash for logged-out and free-generator rate limits. Without it the hash is unsalted and the server warns once. Setting or changing it resets the current IP windows. See [docs/rate-limiting.md](docs/rate-limiting.md#keys). |

@@ -85,11 +85,20 @@ export function resumeWriterModels(premium: boolean): string[] {
   return premium && top !== standard ? [top, standard] : [standard];
 }
 
+/**
+ * Chat, resume assist, template generation, chat titles and interview prep all run
+ * through OpenRouter. Their model names stay bare OpenAI names here and in the agents;
+ * `orModel()` in lib/ai/openrouter.ts adds the "openai/" prefix at request time.
+ */
+
 /** Model used for JobKompass chat (main app chat). */
 export const CHAT_MODEL_ID = 'gpt-5-mini';
 
 /** Model used for template generation (resume/cover letter from My Jobs). */
 export const TEMPLATE_GENERATION_MODEL_ID = 'gpt-4o-mini';
+
+/** Model that runs the chat's web search tool (OpenRouter web plugin). */
+export const WEB_SEARCH_MODEL_ID = 'gpt-4o-mini';
 
 /** Get the model info for the chat. */
 export function getModelForChat(): AIModelInfo | undefined {

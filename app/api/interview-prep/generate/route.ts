@@ -1,11 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 import { enforceAiRateLimit } from "@/lib/rateLimit/guard";
 import { TEMPLATE_GENERATION_MODEL_ID } from "@/lib/aiModels";
+import {
+  OPENROUTER_CHAT_COMPLETIONS_URL,
+  getOpenRouterKey,
+  logAiProviderError,
+  openRouterHeaders,
+  orModel,
+} from "@/lib/ai/openrouter";
 
-const OPENAI_KEY =
-  process.env.NODE_ENV === "production"
-    ? process.env.OPENAI_API_KEY
-    : process.env.NEXT_PUBLIC_OPENAI_API_KEY || process.env.OPENAI_API_KEY;
+const ROUTE = "api/interview-prep/generate";
 
 const SYSTEM_PROMPT = `You are an elite technical interview coach. Given a job posting (company, role, description, notes) and optionally the candidate's resume content, generate a comprehensive, battle-tested Interview Prep deck in strict JSON format.
 
@@ -87,9 +91,10 @@ export async function POST(req: NextRequest) {
   const limited = await enforceAiRateLimit(req, "ai");
   if (limited) return limited;
 
-  // OpenAI when configured; otherwise the same model through OpenRouter (local dev has only OpenRouter).
-  const OPENROUTER_KEY = process.env.OPENROUTER_API_KEY;
-  if (!OPENAI_KEY && !OPENROUTER_KEY) {
+  // Runs through OpenRouter in every environment.
+  const OPENROUTER_KEY = getOpenRouterKey();
+  if (!OPENROUTER_KEY) {
+    logAiProviderError(ROUTE, undefined, "OPENROUTER_API_KEY is not set");
     return NextResponse.json(
       { error: "No AI provider configured" },
       { status: 500 }
@@ -120,16 +125,15 @@ ${notes || "Not provided"}
 Candidate Resume Content (ONLY use facts from here; do not invent):
 ${resumeContent ? JSON.stringify(resumeContent, null, 2) : "Not provided"}`;
 
-    const response = await fetch(
-      OPENAI_KEY ? "https://api.openai.com/v1/chat/completions" : "https://openrouter.ai/api/v1/chat/completions",
-      {
+    const response = await fetch(OPENROUTER_CHAT_COMPLETIONS_URL, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${OPENAI_KEY || OPENROUTER_KEY}`,
+        Authorization: `Bearer ${OPENROUTER_KEY}`,
+        ...openRouterHeaders("JobKompass Interview Prep"),
       },
       body: JSON.stringify({
-        model: OPENAI_KEY ? TEMPLATE_GENERATION_MODEL_ID : `openai/${TEMPLATE_GENERATION_MODEL_ID}`,
+        model: orModel(TEMPLATE_GENERATION_MODEL_ID),
         response_format: { type: "json_object" },
         messages: [
           { role: "system", content: SYSTEM_PROMPT },
@@ -138,13 +142,13 @@ ${resumeContent ? JSON.stringify(resumeContent, null, 2) : "Not provided"}`;
         temperature: 0.5,
         max_tokens: 4000,
       }),
-      },
-    );
+    });
 
     const data = await response.json();
     if (!response.ok) {
       const message =
         data.error?.message || data.message || "Failed to generate interview prep";
+      logAiProviderError(ROUTE, response.status, message);
       return NextResponse.json({ error: message }, { status: 500 });
     }
 

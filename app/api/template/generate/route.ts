@@ -4,7 +4,8 @@ import { convexAuthNextjsToken } from "@convex-dev/auth/nextjs/server";
 import { ConvexHttpClient } from "convex/browser";
 import { api } from "@/convex/_generated/api";
 import { Agent, run, user } from '@openai/agents';
-import { setDefaultOpenAIKey } from '@openai/agents';
+import { configureAgentsForOpenRouter } from '@/lib/ai/openrouterAgents';
+import { logAiProviderError } from '@/lib/ai/openrouter';
 import { createResumeJakeTemplateTool, createCoverLetterJakeTemplateTool } from '@/app/ai/tools/file';
 import { extractResumeContent } from '@/lib/resume/extractFromPdf';
 import { EMPTY_CANDIDATE, NO_INVENTED_FACTS_RULE, scrubInventedExperience, type FactGuard } from '@/lib/resume/noInventedFacts';
@@ -14,7 +15,8 @@ import { canUseResumeTemplate } from '@/lib/templates';
 import type { PlanRank } from '@/convex/plans';
 import type { Id } from '@/convex/_generated/dataModel';
 
-setDefaultOpenAIKey(process.env.NODE_ENV === 'production' ? process.env.OPENAI_API_KEY! : process.env.NEXT_PUBLIC_OPENAI_API_KEY!);
+// Runs through OpenRouter (OPENROUTER_API_KEY); the agent keeps its OpenAI model name.
+configureAgentsForOpenRouter();
 
 const GenerateRequestSchema = z.object({
   templateType: z.enum(['resume', 'cover-letter']),
@@ -442,6 +444,7 @@ ${resumePreferences.length > 0 && templateType === 'resume' ? `\nRESUME PREFEREN
     });
   } catch (error) {
     console.error('Template generation error:', error);
+    logAiProviderError('api/template/generate', error);
     return NextResponse.json(
       {
         success: false,

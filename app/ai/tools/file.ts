@@ -6,7 +6,6 @@ import {
   user,
   assistant,
   withTrace,
-  webSearchTool,
 } from '@openai/agents';
 import { z } from "zod";
 import path from "path";
