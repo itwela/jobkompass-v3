@@ -10,6 +10,8 @@ import type { ResumeContent } from "@/lib/resume/types";
 import { moveItem, parseRewrite } from "@/lib/documents/documentMeta";
 import { cn } from "@/lib/utils";
 import { JkFieldLabel, jkFieldCls } from "../jkField";
+import JkWaitSteps from "../jkWaitSteps";
+import { REWRITE_LINE } from "@/lib/progress/waitSteps";
 import type { JkResumeFocus } from "../jk-onboarding/jkResumePage";
 
 export type JkResumeTab = "header" | "summary" | "skills" | "experience" | "internships" | "projects" | "education" | "certifications";
@@ -524,7 +526,7 @@ export function JkRewriteCard({ target, label, original, content, resumeName, on
 
       <div className="mt-[9px] text-[14px] leading-5 lg:text-[13px] lg:leading-[20px]">
         {state.kind === "idle" && <p className="text-muted-foreground">{label ? `${label}: ` : ""}get a version that leads with the result, from what is already on your resume.</p>}
-        {state.kind === "loading" && <p className="animate-pulse text-muted-foreground">Reading your resume…</p>}
+        {state.kind === "loading" && <JkWaitSteps plan={REWRITE_LINE} compact className="pt-0.5" />}
         {state.kind === "error" && <p className="text-muted-foreground">{state.message}</p>}
         {state.kind === "done" && (
           <>

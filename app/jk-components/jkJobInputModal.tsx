@@ -18,6 +18,8 @@ import { Button } from "@/components/ui/button";
 import { Id } from "@/convex/_generated/dataModel";
 import { jkFieldCls, JkFormError } from "./jkField";
 import { JkJobsDialog, JkMonoLabel } from "./jk-jobs/jkJobBits";
+import JkWaitSteps from "./jkWaitSteps";
+import { JOB_FROM_LINK, JOB_FROM_TEXT, type WaitPlan } from "@/lib/progress/waitSteps";
 
 interface JkJobInputModalProps {
   isOpen: boolean;
@@ -34,6 +36,7 @@ export default function JkJobInputModal({ isOpen, onClose, onJobAdded, onOpenExt
   const [link, setLink] = useState("");
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
+  const [savePlan, setSavePlan] = useState<WaitPlan>(JOB_FROM_LINK);
   const [error, setError] = useState<string | null>(null);
   const [phone, setPhone] = useState(false);
   useEffect(() => { const mq = window.matchMedia("(max-width: 767px)"); const on = () => setPhone(mq.matches); on(); mq.addEventListener("change", on); return () => mq.removeEventListener("change", on); }, []);
@@ -44,6 +47,14 @@ export default function JkJobInputModal({ isOpen, onClose, onJobAdded, onOpenExt
     const t = setTimeout(() => linkRef.current?.focus(), 250);
     return () => clearTimeout(t);
   }, [isOpen]);
+
+  // The steps show inside the dialog. Closed mid-save, a toast carries on until it lands.
+  const closedToast = useRef<string | number | null>(null);
+  const openRef = useRef(isOpen);
+  useEffect(() => {
+    openRef.current = isOpen;
+    if (!isOpen && busy && closedToast.current === null) closedToast.current = toast.loading("Still saving the job");
+  }, [isOpen, busy]);
 
   const used = typeof can?.used === "number" ? can.used : allJobs.length;
   const limit = can?.limit ?? null;
@@ -58,9 +69,10 @@ export default function JkJobInputModal({ isOpen, onClose, onJobAdded, onOpenExt
       setError(text.trim() ? "Paste the whole posting, not just a line of it." : "Paste a link to the posting, or its text.");
       return;
     }
+    // The server uses pasted text when there is any, and only fetches the link otherwise.
+    setSavePlan(text.trim() ? JOB_FROM_TEXT : JOB_FROM_LINK);
     setBusy(true);
     setError(null);
-    const toastId = toast.loading(link.trim() && !text.trim() ? "Reading the posting..." : "Saving the job...");
     try {
       const res = await fetch("/api/jobs/add", {
         method: "POST",
@@ -69,16 +81,17 @@ export default function JkJobInputModal({ isOpen, onClose, onJobAdded, onOpenExt
       });
       if (res.status === 429) throw new Error(rateLimitMessageFromResponse(res));
       const data = await res.json().catch(() => ({}));
-      if (res.status === 402 || data?.code === "limit") { toast.dismiss(toastId); canAddJob(); setError(data?.error ?? "Your plan's job limit is reached."); return; }
+      if (res.status === 402 || data?.code === "limit") { canAddJob(); setError(data?.error ?? "Your plan's job limit is reached."); return; }
       if (!res.ok) throw new Error(data?.error || "Could not save that job. Try again.");
-      toast.dismiss(toastId);
       toast.success(`Saved ${data?.job?.title ?? "the job"}${data?.job?.company ? ` at ${data.job.company}` : ""}`);
       onJobAdded?.((data?.jobId as Id<"jobs">) ?? null);
       onClose();
     } catch (e) {
-      toast.dismiss(toastId);
-      setError(e instanceof Error ? e.message : "Could not save that job. Try again.");
+      const message = e instanceof Error ? e.message : "Could not save that job. Try again.";
+      if (openRef.current) setError(message);
+      else toast.error(message);
     } finally {
+      if (closedToast.current !== null) { toast.dismiss(closedToast.current); closedToast.current = null; }
       setBusy(false);
     }
   };
@@ -136,6 +149,7 @@ export default function JkJobInputModal({ isOpen, onClose, onJobAdded, onOpenExt
           className={cn(jkFieldCls, "mt-[26px] h-[100px] resize-none rounded-[14px] px-4 py-3.5 text-[14px] md:mt-0 md:h-[130px] md:rounded-xl md:px-3.5")}
         />
 
+        {busy && <JkWaitSteps plan={savePlan} className="mt-5" />}
         {error && <div className="mt-4"><JkFormError>{error}</JkFormError></div>}
 
         <button
