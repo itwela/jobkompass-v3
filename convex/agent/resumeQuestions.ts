@@ -143,7 +143,7 @@ export type StoredQuestion = { id?: unknown; section?: unknown; index?: unknown;
  *
  * A must-have answer comes back with its "#" anchor as the bullet; `mustHaveQuestions`
  * lists the question each one answers so the caller can turn it into a confirmation
- * (answersToMustHaveQuestions in lib/resume/tailorCore.ts).
+ * (answersToMustHaveQuestions in lib/resume/mustHaveConfirm.ts).
  */
 export function resolveAnswers(
   content: AnyResume,
