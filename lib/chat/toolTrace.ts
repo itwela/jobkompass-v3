@@ -78,6 +78,11 @@ export function traceSteps(calls: ChatToolCall[] | undefined): TraceStep[] {
   for (const call of calls ?? []) {
     const r = unwrapToolResult(call.result);
     const failed = r.success === false;
+    // A document the monthly limit stopped is not an error: the reply says so and offers Upgrade.
+    if (r.limitReached === true && (call.name === "createResumeJakeTemplate" || call.name === "createCoverLetterJakeTemplate")) {
+      steps.push({ tone: "bar-3", text: "Not written · AI document limit reached" });
+      continue;
+    }
     switch (call.name) {
       case "getJobById":
         if (r.job) { steps.push({ tone: "bar-1", text: `Read job · ${jobLabel(r.job.title, r.job.company)}` }); readJob = true; }
