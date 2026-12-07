@@ -41,13 +41,15 @@ describe("Dope: 'internal AI platform' must not become 'enterprise knowledge ass
     );
   });
 
-  it("keeps a rewrite that adds the posting's phrase next to the original noun", () => {
+  it("cuts the posting's phrase out when it is added next to the original noun (#33's allowance is gone)", () => {
     const out = structuredClone(base);
     out.experience[DOPE].details[0] =
       "Built an internal AI platform serving as an enterprise knowledge assistant that let about 5 leadership users query company data conversationally, pairing RAG with custom connectors to internal systems";
     const { resume, restored } = preserveDescriptors(base, out);
-    expect(resume.experience[DOPE].details[0]).toBe(out.experience[DOPE].details[0]);
-    expect(restored).toEqual([]);
+    expect(resume.experience[DOPE].details[0]).toBe(
+      "Built an internal AI platform that let about 5 leadership users query company data conversationally, pairing RAG with custom connectors to internal systems",
+    );
+    expect(restored).toContainEqual(expect.objectContaining({ field: "details", descriptor: "enterprise knowledge assistant", kind: "added" }));
   });
 
   it("leaves untouched bullets, other jobs and trimmed resumes alone", () => {

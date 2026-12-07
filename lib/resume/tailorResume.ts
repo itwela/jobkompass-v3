@@ -1,6 +1,7 @@
 import { resumeWriterModels } from "../aiModels";
 import { parseTailoredResumeResponse } from "../emailAgent/draftMessage";
-import { keepSelectedMustHaves, selectBullets, type BulletSelection, type SelectionJob } from "./bulletSelection";
+import { capToSelection, keepSelectedMustHaves, selectBullets, type BulletSelection, type SelectionJob } from "./bulletSelection";
+import { dedupeNearIdenticalBullets } from "./bulletDedupe";
 import {
   reindexAnswers,
   restoreDroppedBullets,
@@ -165,16 +166,15 @@ export async function tailorResume(input: TailorInput): Promise<TailorResult | n
       }
       const scrubbed = withoutOwnerStatements(scrubInventedExperience(source, rawResume, guardOptions));
       const guarded = stripAnswerLines(stripAnswerLines(scrubbed, writerAnswers), groundedWriterAnswers);
-      // Puts back what the guard (or the writer) removed from what the writer was given, never
-      // what the selection left out.
-      const scoped = selection?.active ? withoutUnselected(baseContent, writerContent, rawResume, guarded) : guarded;
-      const restored = restoreDroppedBullets(writerContent, restoreStructure(writerContent, scoped));
-      // The writer may reword a bullet but not rename what a product or employer is.
-      const { resume: preserved, restored: descriptorRestores } = preserveDescriptors(baseContent, restored);
-      // A must-have the selection put on the page stays there, in the candidate's own words if need be.
-      const kept = selection ? keepSelectedMustHaves(preserved, selection, selection.onMaster).resume : preserved;
-      // "React + TypeScript, React, TypeScript" reads as padding to a recruiter. Removal only.
-      const resume = dedupeResumeSkills(kept);
+      const { resume, descriptorRestores } = finishWritten({
+        baseContent,
+        writerContent,
+        written: rawResume,
+        guarded,
+        selection,
+        grounding: [...groundedAnswers.map((a) => a.answer), ...ownerStatements],
+        ownerStatements,
+      });
       return {
         resume,
         questions: sanitizeQuestions(parsed.questions, resume, writerAnswers),
@@ -187,3 +187,48 @@ export async function tailorResume(input: TailorInput): Promise<TailorResult | n
   }
   return null;
 }
+
+/**
+ * Everything after the fact guard, shared by the tailor writer and the chat's second guard
+ * pass (app/ai/tools/file.ts), so both end with the same resume shape:
+ * - only what the writer was given (the guard's rebuild from the full base can bring back
+ *   left-out jobs and bullets: withoutUnselected and restoreStructure take them out again);
+ * - every selected bullet the guard removed, back in the candidate's own words;
+ * - no new or dropped descriptor of what a product or employer is (./descriptorGuard.ts);
+ * - the must-haves the selection put on the page;
+ * - no bullet twice in one item, and no item over its per-role cap (both AFTER the restore
+ *   passes, which are what put a second copy back);
+ * - no padded skills.
+ */
+export function finishWritten(args: {
+  baseContent: any;
+  /** What the writer was given: the selection's content, or the whole base. */
+  writerContent: any;
+  /** The writer's own output, before the guard. */
+  written: any;
+  /** The guard's output. */
+  guarded: any;
+  selection?: BulletSelection;
+  /** The candidate's affirmative answers and own statements, as text. */
+  grounding?: string[];
+  ownerStatements?: string[];
+}): { resume: any; descriptorRestores: DescriptorRestore[] } {
+  const { baseContent, writerContent, selection } = args;
+  // Puts back what the guard (or the writer) removed from what the writer was given, never
+  // what the selection left out.
+  const scoped = selection?.active ? withoutUnselected(baseContent, writerContent, args.written, args.guarded) : args.guarded;
+  const restored = restoreDroppedBullets(writerContent, restoreStructure(writerContent, scoped));
+  // The writer may reword a bullet but not rename, or add to, what a product or employer is.
+  const { resume: preserved, restored: descriptorRestores } = preserveDescriptors(baseContent, restored, { grounding: args.grounding });
+  // A must-have the selection put on the page stays there, in the candidate's own words if need be.
+  const kept = selection ? keepSelectedMustHaves(preserved, selection, selection.onMaster).resume : preserved;
+  // The same bullet twice in one item: the writer's wording stays, the copy goes.
+  const deduped = dedupeNearIdenticalBullets(kept, baseContent).resume;
+  // The per-role cap, after every pass that can add a bullet back.
+  const capped = selection?.active
+    ? capToSelection(deduped, selection, selection.job, { base: baseContent, ownerStatements: args.ownerStatements }).resume
+    : deduped;
+  // "React + TypeScript, React, TypeScript" reads as padding to a recruiter. Removal only.
+  return { resume: dedupeResumeSkills(capped), descriptorRestores };
+}
+
