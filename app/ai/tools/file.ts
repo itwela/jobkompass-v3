@@ -18,14 +18,14 @@ import { canUseResumeTemplate, resumeTemplateMinRank } from "@/lib/templates";
 import { effectivePlanId, jobLimitFor, planLimits, requiredPlanLabel, type PlanRank } from "@/convex/plans";
 import { applyFactGuard, type FactGuard } from "@/lib/resume/noInventedFacts";
 import { describeResumeChanges } from "@/lib/onboarding/resumeChanges";
-import { mustHavesForJob, scoreMustHaves, countPdfPages, type MustHaves } from "@/lib/chat/mustHaves";
+import { mustHavesForJob, scoreMustHaves, countPdfPages, lastPageFill, type MustHaves } from "@/lib/chat/mustHaves";
 import type { ResumeContent } from "@/lib/resume/types";
-import { tailorResume } from "@/lib/resume/tailorResume";
+import { finishWritten, tailorResume } from "@/lib/resume/tailorResume";
 import { dedupeSkillsSection } from "@/lib/resume/skills";
 import { scoreResume } from "@/lib/resume/scorecard";
 import { matchBullet, type BulletQuestion } from "@/lib/resume/bulletQuestions";
 import { fitToPages, type SelectionJob } from "@/lib/resume/bulletSelection";
-import { mustHaveQuestions } from "@/lib/resume/mustHaveConfirm";
+import { mergeQuestions, mustHaveQuestions } from "@/lib/resume/mustHaveConfirm";
 import { documentGateResult } from "@/lib/chat/documentLimit";
 
 /**
@@ -249,7 +249,17 @@ const jakeCoverLetterTemplatePath = path.join(process.cwd(), 'templates/coverlet
             select,
           });
           if (tailored?.resume && typeof tailored.resume === 'object') {
-            const written = applyFactGuard(factGuard, { ...tailored.resume } as any) as Record<string, any>;
+            // The chat's own guard pass rebuilds jobs from the full base (every job, and base
+            // bullets past the writer's count), so the result is scoped back to what the writer
+            // was given, deduped and capped exactly as the tailor path does (finishWritten).
+            const reguarded = applyFactGuard(factGuard, { ...tailored.resume } as any) as Record<string, any>;
+            const written = finishWritten({
+              baseContent: writerBase,
+              writerContent: tailored.selection?.active ? tailored.selection.content : writerBase,
+              written: tailored.resume,
+              guarded: reguarded,
+              selection: tailored.selection,
+            }).resume as Record<string, any>;
             const personalInfo = { ...(input.personalInfo ?? {}), ...(written.personalInfo ?? {}) };
             if (personalInfo.firstName && personalInfo.lastName) {
               Object.assign(input, written, {
@@ -320,8 +330,8 @@ const jakeCoverLetterTemplatePath = path.join(process.cwd(), 'templates/coverlet
       let pageCount: number | undefined;
       try {
         if (selectJob) {
-          const fit = await fitToPages(input as Record<string, any>, { job: selectJob, pages: pageLimit, render: compile, count: countPdfPages });
-          if (fit.trimmed.length) {
+          const fit = await fitToPages(input as Record<string, any>, { job: selectJob, pages: pageLimit, render: compile, count: countPdfPages, fill: lastPageFill });
+          if (fit.trimmed.length || fit.refilled.length) {
             (input as any).experience = fit.content.experience;
             (input as any).projects = fit.content.projects;
             questions = questions.filter((q) => {
@@ -375,7 +385,8 @@ const jakeCoverLetterTemplatePath = path.join(process.cwd(), 'templates/coverlet
             // A must-have the person's resume does not show at all is asked about, never written.
             if (selectJob) {
               const notOnBase = scoreMustHaves(terms, base).missing;
-              questions = [...mustHaveQuestions({ content: input as Record<string, any>, terms: notOnBase, resumeText: JSON.stringify(base) }), ...questions];
+              // Must-have questions take the slots first; the writer's number questions fill the rest.
+              questions = mergeQuestions(mustHaveQuestions({ content: input as Record<string, any>, terms: notOnBase, resumeText: JSON.stringify(base) }), questions);
             }
           }
         }
