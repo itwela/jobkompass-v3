@@ -165,7 +165,9 @@ export function stripAnswerLines<T extends AnyResume>(resume: T, answers: Bullet
 /**
  * The fact guard removes a bullet it cannot ground, which would silently shorten a job.
  * Puts back the candidate's own wording for every bullet that went missing, so each item
- * keeps as many bullets as the base resume had.
+ * keeps as many bullets as `base` had. Pass the writer's input as `base` (on a tailor run,
+ * the selection from ./bulletSelection.ts): only bullets the writer was given come back,
+ * never the ones the selection left out on purpose.
  */
 export function restoreDroppedBullets<T extends AnyResume>(base: AnyResume, tailored: T): T {
   const out = structuredClone(tailored) as AnyResume;
@@ -190,12 +192,58 @@ export function restoreDroppedBullets<T extends AnyResume>(base: AnyResume, tail
   return out as T;
 }
 
-const itemKey = (item: any) =>
+/**
+ * The fact guard can rebuild an item from its source, and on a tailor run the source is the
+ * full base: that would bring back bullets the selection left out. Removes from each item
+ * the base bullets that the writer was not given and did not return, so only the writer's
+ * own lines and the selected bullets remain (restoreDroppedBullets then refills from the
+ * selection). Items are matched by company/name and title.
+ */
+export function withoutUnselected<T extends AnyResume>(base: AnyResume, given: AnyResume, written: AnyResume, guarded: T): T {
+  const out = structuredClone(guarded) as AnyResume;
+  for (const section of ["experience", "projects"] as const) {
+    for (const item of itemsOf(out, section)) {
+      if (!Array.isArray(item.details)) continue;
+      const key = itemKey(item);
+      const find = (r: AnyResume) => itemsOf(r, section).find((i) => itemKey(i) === key);
+      const allowed = new Set([...bulletsOf(find(given)), ...bulletsOf(find(written))].map((b) => clean(b)));
+      const baseBullets = new Set(bulletsOf(find(base)).map((b) => clean(b)));
+      item.details = item.details.filter((d: unknown) => typeof d !== "string" || !baseBullets.has(clean(d)) || allowed.has(clean(d)));
+    }
+  }
+  return out as T;
+}
+
+export const itemKey = (item: any) =>
   `${clean(item?.company ?? item?.name)}|${clean(item?.title)}`.toLowerCase().replace(/[^a-z0-9|]/g, "");
+
+/**
+ * Moves answers (or questions) from one resume's item indexes to another's, matching
+ * jobs and projects by company/name and title. A tailored resume can leave out jobs and
+ * projects, so its indexes differ from its base's: answers are stored on the base with
+ * base indexes, and questions are asked about the tailored copy with its own. An entry
+ * whose item is not on `to` is dropped. With the same items on both, nothing changes.
+ */
+export function reindexAnswers<A extends { section: QuestionSection; index: number }>(from: AnyResume, to: AnyResume, answers: A[]): A[] {
+  const out: A[] = [];
+  for (const a of answers) {
+    const item = itemsOf(from, a.section)[a.index];
+    if (!item) continue;
+    const key = itemKey(item);
+    const targets = itemsOf(to, a.section);
+    // Same index first, so two items with the same name keep their own answers.
+    const index = itemKey(targets[a.index]) === key ? a.index : targets.findIndex((t) => itemKey(t) === key);
+    if (index < 0) continue;
+    out.push(index === a.index ? a : { ...a, index });
+  }
+  return out;
+}
 
 /**
  * True when the tailored resume still has the base resume's jobs and projects, in order.
  * Punctuation and spacing are ignored; a renamed, reordered or dropped item is not trusted.
+ * On a tailor run `base` is the writer's input (the selection), so a job or project the
+ * selection left out on purpose is not a drop, and one the writer was given still is.
  */
 export function sameStructure(base: AnyResume, tailored: AnyResume): boolean {
   for (const section of ["experience", "projects"] as const) {
@@ -215,7 +263,8 @@ const IDENTITY_FIELDS: Record<QuestionSection, string[]> = {
  * The fact guard can remove a whole job or project it cannot ground. Rebuilds each
  * section in the base resume's order: a surviving item keeps its rewritten text but
  * takes its name, title and dates from the base; a missing item comes back as the
- * candidate wrote it.
+ * candidate wrote it. On a tailor run `base` is the writer's input (the selection), so
+ * only items the writer was given come back.
  */
 export function restoreStructure<T extends AnyResume>(base: AnyResume, tailored: T): T {
   const out = structuredClone(tailored) as AnyResume;
