@@ -23,7 +23,9 @@ import type { ResumeContent } from "@/lib/resume/types";
 import { tailorResume } from "@/lib/resume/tailorResume";
 import { dedupeSkillsSection } from "@/lib/resume/skills";
 import { scoreResume } from "@/lib/resume/scorecard";
-import type { BulletQuestion } from "@/lib/resume/bulletQuestions";
+import { matchBullet, type BulletQuestion } from "@/lib/resume/bulletQuestions";
+import { fitToPages, type SelectionJob } from "@/lib/resume/bulletSelection";
+import { mustHaveQuestions } from "@/lib/resume/mustHaveConfirm";
 import { documentGateResult } from "@/lib/chat/documentLimit";
 
 /**
@@ -214,14 +216,37 @@ const jakeCoverLetterTemplatePath = path.join(process.cwd(), 'templates/coverlet
         return job;
       })().catch(() => null);
       const writerBase = factGuard?.source && typeof factGuard.source === 'object' ? (factGuard.source as Record<string, any>) : null;
+      // The job's must-haves, extracted once and stored on the job. The shared writer ranks
+      // bullets by them, and the summary below scores the final page against them.
+      let mustHaveTerms: string[] | null = null;
+      const termsFor = async (job: any): Promise<string[]> => {
+        if (mustHaveTerms) return mustHaveTerms;
+        mustHaveTerms = await mustHavesForJob(job, job?._id
+          ? (list, key) => convexClient.mutation(api.jobs.setMustHaves, { id: job._id as any, mustHaves: list, mustHavesKey: key })
+          : undefined).catch(() => [] as string[]);
+        return mustHaveTerms;
+      };
+      // Set when the shared writer tailored this resume: the selection it ranked against.
+      let selectJob: SelectionJob | null = null;
+      let pageLimit = 2;
       if (writerBase && writerJob?.description?.trim()) {
         try {
+          // The same selection as every other tailor path (lib/resume/bulletSelection.ts):
+          // the writer gets the 3 best bullets per role and only the jobs and projects that match.
+          const select: SelectionJob = {
+            title: writerJob.title,
+            description: writerJob.description,
+            skills: writerJob.skills,
+            keywords: writerJob.keywords,
+            mustHaves: await termsFor(writerJob),
+          };
           const tailored = await tailorResume({
             baseContent: writerBase,
             company: writerJob.company || input.targetCompany || '',
             role: writerJob.title || '',
             jobDescription: writerJob.description,
             premium: (userRank as number) >= 1,
+            select,
           });
           if (tailored?.resume && typeof tailored.resume === 'object') {
             const written = applyFactGuard(factGuard, { ...tailored.resume } as any) as Record<string, any>;
@@ -234,6 +259,8 @@ const jakeCoverLetterTemplatePath = path.join(process.cwd(), 'templates/coverlet
                 templateId: input.templateId,
               });
               questions = tailored.questions ?? [];
+              selectJob = select;
+              pageLimit = tailored.selection?.pages ?? 2;
             }
           }
         } catch (e) {
@@ -244,46 +271,75 @@ const jakeCoverLetterTemplatePath = path.join(process.cwd(), 'templates/coverlet
       // The chat model's own draft gets the same skills cleanup as the shared writer's output.
       if ((input as any).skills) (input as any).skills = dedupeSkillsSection((input as any).skills);
 
-      const latexTemplate = generateResumeLatex(input as any, templateId);
-
       /// SECTION PDF GENERATION (LaTeX service)
-    
-      const uniqueId = Date.now().toString(36) + Math.random().toString(36).slice(2);
-      console.log(`[${toolExecutionId}] [RESUME_TOOL] Calling LaTeX compilation service...`);
 
-      const compileResponse = await fetch(`${LATEX_SERVICE_URL}/compile`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          latex: latexTemplate,
-          filename: `resume-${uniqueId}`,
-        }),
-      });
-
-      if (!compileResponse.ok) {
-        const errorData = await compileResponse.json().catch(() => ({}));
-        const log = errorData.log ?? '';
-        console.error(`[${toolExecutionId}] [RESUME_TOOL] LaTeX service error`, {
-          status: compileResponse.status,
+      // One compile. A failure carries the tool result to return.
+      let compileFailure: Record<string, unknown> | null = null;
+      const compile = async (content: Record<string, any>): Promise<Uint8Array> => {
+        const uniqueId = Date.now().toString(36) + Math.random().toString(36).slice(2);
+        console.log(`[${toolExecutionId}] [RESUME_TOOL] Calling LaTeX compilation service...`);
+        const compileResponse = await fetch(`${LATEX_SERVICE_URL}/compile`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            latex: generateResumeLatex(content as any, templateId),
+            filename: `resume-${uniqueId}`,
+          }),
         });
-        return {
-          success: false,
-          error: `LaTeX compilation failed: ${errorData.error || compileResponse.statusText}`,
-          message: 'LaTeX compilation failed. The PDF could not be generated.',
-          logContent: log.substring(0, 2000),
-        };
+
+        if (!compileResponse.ok) {
+          const errorData = await compileResponse.json().catch(() => ({}));
+          const log = errorData.log ?? '';
+          console.error(`[${toolExecutionId}] [RESUME_TOOL] LaTeX service error`, {
+            status: compileResponse.status,
+          });
+          compileFailure = {
+            success: false,
+            error: `LaTeX compilation failed: ${errorData.error || compileResponse.statusText}`,
+            message: 'LaTeX compilation failed. The PDF could not be generated.',
+            logContent: log.substring(0, 2000),
+          };
+          throw new Error('compile failed');
+        }
+
+        const { pdfBase64 } = await compileResponse.json();
+        if (!pdfBase64) {
+          compileFailure = {
+            success: false,
+            error: 'LaTeX service did not return a PDF',
+            message: 'LaTeX compilation succeeded but no PDF was returned.',
+          };
+          throw new Error('no pdf');
+        }
+        return new Uint8Array(Buffer.from(pdfBase64, 'base64'));
+      };
+
+      // A resume the shared writer tailored gets the same rendered-page guard as every other
+      // tailor path: past the page limit, the weakest bullets go and it compiles again.
+      let pdfBytes: Uint8Array;
+      let pageCount: number | undefined;
+      try {
+        if (selectJob) {
+          const fit = await fitToPages(input as Record<string, any>, { job: selectJob, pages: pageLimit, render: compile, count: countPdfPages });
+          if (fit.trimmed.length) {
+            (input as any).experience = fit.content.experience;
+            (input as any).projects = fit.content.projects;
+            questions = questions.filter((q) => {
+              const item = (input as any)[q.section]?.[q.index];
+              return !!item && !!matchBullet(item, q.bullet);
+            });
+          }
+          pdfBytes = fit.pdf;
+          pageCount = fit.pages;
+        } else {
+          pdfBytes = await compile(input as Record<string, any>);
+        }
+      } catch (e) {
+        if (compileFailure) return compileFailure;
+        throw e;
       }
 
-      const { pdfBase64 } = await compileResponse.json();
-      if (!pdfBase64) {
-        return {
-          success: false,
-          error: 'LaTeX service did not return a PDF',
-          message: 'LaTeX compilation succeeded but no PDF was returned.',
-        };
-      }
-
-      const pdfBuffer = Buffer.from(pdfBase64, 'base64');
+      const pdfBuffer = Buffer.from(pdfBytes);
       console.log(`[${toolExecutionId}] [RESUME_TOOL] PDF received from service`, { pdfSize: pdfBuffer.length });
 
       /// SECTION AUTO-SAVE TO CONVEX
@@ -309,15 +365,21 @@ const jakeCoverLetterTemplatePath = path.join(process.cwd(), 'templates/coverlet
         const diff = base ? describeResumeChanges(base, input as Partial<ResumeContent>, { role }) : null;
         let mustHaves: MustHaves | undefined;
         if (job && base) {
-          // Terms come from the posting (what the job needs); coverage comes only from the
-          // person's own resume. The posting is never evidence about the candidate.
+          // Terms come from the posting (what the job needs). They are scored on the final
+          // page, which has passed the fact guard against the person's own resume: the
+          // posting is never evidence about the candidate.
           // Stored on the job after the first extraction, so every run scores the same list.
-          const terms = await mustHavesForJob(job, job._id
-            ? (list, key) => convexClient.mutation(api.jobs.setMustHaves, { id: job._id as any, mustHaves: list, mustHavesKey: key })
-            : undefined).catch(() => [] as string[]);
-          if (terms.length) mustHaves = scoreMustHaves(terms, base);
+          const terms = await termsFor(job);
+          if (terms.length) {
+            mustHaves = scoreMustHaves(terms, input);
+            // A must-have the person's resume does not show at all is asked about, never written.
+            if (selectJob) {
+              const notOnBase = scoreMustHaves(terms, base).missing;
+              questions = [...mustHaveQuestions({ content: input as Record<string, any>, terms: notOnBase, resumeText: JSON.stringify(base) }), ...questions];
+            }
+          }
         }
-        const pages = await countPdfPages(pdfBuffer);
+        const pages = pageCount ?? (await countPdfPages(pdfBuffer));
         return {
           ...(job?._id ? { jobId: job._id as any, jobTitle: job.title, jobCompany: job.company } : {}),
           ...(turn.baseResume?.id ? { baseResumeId: turn.baseResume.id as any } : {}),
