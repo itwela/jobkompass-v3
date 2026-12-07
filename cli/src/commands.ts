@@ -170,14 +170,14 @@ export const commands: CommandSpec[] = [
     opts: [
       { flag: "--id <id>", api: "id", type: "str", required: true, desc: "Resume the questions came from (a tailored resume saves onto its base)" },
       { flag: "--answers <json>", api: "answers", type: "json", required: true,
-        desc: '[{"id":"<question id>","answer":"..."}] or [{"section","index","bullet","answer"}]; JSON or @file.json' },
+        desc: '[{"id":"<question id>","answer":"..."}], [{"mustHave":"Kubernetes","answer":"Yes, at <job>, for ..."}] or [{"section","index","bullet","answer"}]; JSON or @file.json. A yes to a must-have question is saved as a confirmation; a no saves nothing' },
     ] },
-  { name: "resumes tailor", desc: "Server-side tailoring of a resume to a saved job, using saved answers; makes a NEW resume PDF", method: "POST", path: "/agent/resumes/tailor",
+  { name: "resumes tailor", desc: "Server-side tailoring of a resume to a saved job, using saved answers: the 3 best-matching bullets per role, 2 pages; makes a NEW resume PDF. Must-haves the base does not show come back as questions", method: "POST", path: "/agent/resumes/tailor",
     opts: [
       { flag: "--base <id>", api: "base", type: "str", required: true, desc: "Resume to tailor from (not modified)" },
       { flag: "--job <id>", api: "jobId", type: "str", required: true },
       { flag: "--template <id>", api: "template", type: "str", desc: "jake, joseph or mar (default: your default template, then the base's)" },
-      { flag: "--instructions <text>", api: "instructions", type: "str", desc: "One-off instruction in your own words, added after your saved resume preferences. Plain statements about your own work (\"Crescent's telemetry used CloudWatch\") can be used; \"do not claim X\" keeps X out; nothing from the job posting counts" },
+      { flag: "--instructions <text>", api: "instructions", type: "str", desc: "One-off instruction in your own words, added after your saved resume preferences. Plain statements about your own work (\"the billing service ran on Redis\") can be used; \"do not claim X\" keeps X out; nothing from the job posting counts" },
     ] },
 
   { name: "resumes move", desc: "File resumes into a folder (only the folder changes; nothing is deleted). Bulk is a dry run unless --yes", method: "POST", path: "/agent/resumes/move",

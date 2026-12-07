@@ -12,10 +12,11 @@ import { tailoredResumeName } from "../emailAgent/draftMessage";
 import { mustHavesForJob, scoreMustHaves, countPdfPages, type MustHaves } from "../chat/mustHaves";
 import { canUseResumeTemplate, isValidResumeTemplateId } from "../templates";
 import type { PlanRank } from "../../convex/plans";
-import { rewriteAnsweredBullets, type AppliedAnswer, type ConfirmedSkill } from "./answerRewrite";
-import { bulletSimilarity, matchBullet, sanitizeAnswers, type BulletAnswer, type BulletQuestion } from "./bulletQuestions";
-import { isMustHaveAnchor } from "./mustHaveConfirm";
-import { ownerStatementLines } from "./ownerFacts";
+import { addConfirmedSkills, answerFactSource, rewriteAnsweredBullets, skillConfirmations, type AppliedAnswer, type ConfirmedSkill } from "./answerRewrite";
+import { bulletSimilarity, matchBullet, MAX_QUESTIONS, reindexAnswers, sanitizeAnswers, type BulletAnswer, type BulletQuestion } from "./bulletQuestions";
+import { fitToPages, type BulletSelection, type FitResult, type SelectionJob } from "./bulletSelection";
+import { answersToMustHaveQuestions, isMustHaveAnchor, isMustHaveQuestion, mustHaveQuestions } from "./mustHaveConfirm";
+import { affirmativeAnswerText, ownerStatementLines } from "./ownerFacts";
 import { scoreResume, type ResumeScorecard } from "./scorecard";
 import { tailorResume } from "./tailorResume";
 import type { ResumeContent } from "./types";
@@ -135,6 +136,23 @@ export interface TailorAndSaveResult {
   applied?: AppliedAnswer[];
   /** Answers update only: the skills the candidate confirmed ("I have this") that went on the resume. */
   confirmed?: ConfirmedSkill[];
+  /** Answers update only: must-haves the candidate said they have not used (nothing saved for them). */
+  declined?: string[];
+  /** Tailor only: what the writer was given and what the page guard trimmed. */
+  selection?: SelectionSummary;
+}
+
+/** What the bullet selection and the page guard did on one tailor run. */
+export interface SelectionSummary {
+  pages: number;
+  bulletsPerRole: number;
+  kept: Array<{ section: "experience" | "projects"; name: string; bullets: number }>;
+  dropped: Array<{ section: "experience" | "projects"; name: string }>;
+  trimmedBullets: number;
+  swaps: BulletSelection["swaps"];
+  /** Must-haves the base resume does not show anywhere: asked about, never written. */
+  notOnBase: string[];
+  pageGuard: { renders: number; fits: boolean; trimmed: FitResult["trimmed"]; removedItems: FitResult["removedItems"] };
 }
 
 /** Plan rank 1 (starter) and above gets the stronger writer. */
@@ -227,36 +245,74 @@ export async function tailorAndSaveWith(store: TailorStore, input: TailorCoreInp
   // Answers are the user's facts: keep them on the base even if this write fails.
   if (baseResume._id && newAnswers.length) await store.saveAnswers(baseResume._id, newAnswers);
 
-  const [tailored, mustHaveTerms] = await Promise.all([
-    tailorResume({
-      baseContent,
-      company: job.company,
-      role: job.title,
-      jobDescription: job.description,
-      answers,
-      premium,
-      instructions: input.instructions,
-      // Only the signed-in owner's saved preferences and one-off instruction reach here.
-      instructionsFromOwner: true,
-    }),
-    mustHavesForJob(
-      job,
-      job._id && store.saveJobMustHaves ? (terms, key) => store.saveJobMustHaves!(job._id!, terms, key) : undefined
-    ).catch(() => [] as string[]),
-  ]);
+  // The must-haves first: the bullet selection ranks by them (stored on the job after the
+  // first extraction, so this is usually instant).
+  const mustHaveTerms = await mustHavesForJob(
+    job,
+    job._id && store.saveJobMustHaves ? (terms, key) => store.saveJobMustHaves!(job._id!, terms, key) : undefined
+  ).catch(() => [] as string[]);
+  const select = selectionJob(job, mustHaveTerms);
+  const tailored = await tailorResume({
+    baseContent,
+    company: job.company,
+    role: job.title,
+    jobDescription: job.description,
+    answers,
+    premium,
+    instructions: input.instructions,
+    // Only the signed-in owner's saved preferences and one-off instruction reach here.
+    instructionsFromOwner: true,
+    select,
+  });
   if (!tailored) throw new TailorFailedError();
 
-  const content = tailored.resume as ResumeContent;
-  // Must-haves count only when the candidate's own words show them: the base resume, their
-  // answers and their own affirmative statements. Never the posting or the model's rewrite.
-  const ownerStatements = ownerStatementLines(input.instructions);
-  const mustHaves = scoreMustHaves(mustHaveTerms, { base: baseContent, answers: answers.map((a) => a.answer), ownerStatements });
-  const scorecard = scoreResume(content, { mustHaves });
-  const { changes, marks } = describeResumeChanges(baseContent, content, { role: job.title });
+  // A skill the candidate confirmed ("#graphql") under a job or project that made the page
+  // goes in the skills section, through the same checker as the answers update, so the
+  // confirmation lands on the page even when the writer left it out.
+  const selection = tailored.selection;
+  const onPage = selection?.active ? reindexAnswers(baseContent, selection.content, answers) : answers;
+  const confirmations = skillConfirmations(onPage.filter((a) => isMustHaveAnchor(a.bullet)), mustHaveTerms);
+  const written = confirmations.length
+    ? addConfirmedSkills({
+        resume: tailored.resume,
+        baseContent,
+        source: answerFactSource({ baseContent, answers: [], groundingAnswers: answers, instructions: input.instructions }),
+        confirmations,
+        applicationTarget: { company: job.company, role: job.title },
+      }).resume
+    : tailored.resume;
 
-  const pdf = await store.renderPdf(content, templateId);
+  // The rendered-page guard: past the page limit, the weakest bullets of the final resume go.
+  const fit = await fitToPages(written, {
+    job: select,
+    pages: selection?.pages ?? 2,
+    render: (c) => store.renderPdf(c as ResumeContent, templateId),
+    count: (pdf) => countPdfPages(new Uint8Array(pdf)),
+  });
+  const content = fit.content as ResumeContent;
+  const pdf = fit.pdf;
+  const pages = fit.pages;
   const storageId = await store.storePdf(pdf);
-  const pages = await countPdfPages(new Uint8Array(pdf));
+
+  // Must-haves are scored on the final page: what the recruiter will read. Everything on it
+  // has passed the fact guard (base, answers and the owner's own statements only).
+  const ownerStatements = ownerStatementLines(input.instructions);
+  const mustHaves = scoreMustHaves(mustHaveTerms, content);
+  const scorecard = scoreResume(content, { mustHaves });
+  const { changes, marks } = describeResumeChanges(baseContent, content, { role: job.title, ...(selection?.active ? { selection: selectionNote(selection, fit) } : {}) });
+
+  // Questions: the must-haves the candidate's record does not show at all, then the
+  // writer's questions about bullets still on the page.
+  const notOnBase = scoreMustHaves(mustHaveTerms, { base: baseContent, answers: answers.map((a) => affirmativeAnswerText(a.answer)), ownerStatements }).missing;
+  const questions = [
+    ...mustHaveQuestions({
+      content,
+      terms: notOnBase,
+      resumeText: JSON.stringify([baseContent, answers.map((a) => affirmativeAnswerText(a.answer)), ownerStatements]),
+      answers,
+    }),
+    ...stillOnPage(tailored.questions, content).slice(0, MAX_QUESTIONS),
+  ];
 
   const named = tailoredResumeName({ content, company: job.company, role: job.title });
   const fileName = input.replaceFileName || named.fileName;
@@ -294,7 +350,7 @@ export async function tailorAndSaveWith(store: TailorStore, input: TailorCoreInp
     .setTailorMeta({
       resumeId,
       ...(baseResume._id ? { tailoredFrom: { baseResumeId: baseResume._id, ...(job._id ? { jobId: job._id } : {}) } } : {}),
-      pendingQuestions: tailored.questions.map((q) => ({
+      pendingQuestions: questions.map((q) => ({
         id: q.id,
         section: q.section,
         index: q.index,
@@ -311,13 +367,50 @@ export async function tailorAndSaveWith(store: TailorStore, input: TailorCoreInp
     fileName,
     displayName: named.displayName,
     content,
-    questions: tailored.questions,
+    questions,
     scorecard,
     mustHaves,
     changes,
     marks,
     pages,
     model: tailored.model,
+    ...(selection?.active
+      ? {
+          selection: {
+            pages: selection.pages,
+            bulletsPerRole: selection.perRole,
+            kept: selection.items.map((i) => ({ section: i.section, name: i.name, bullets: i.bullets.length })),
+            dropped: selection.dropped.map((d) => ({ section: d.section, name: d.name })),
+            trimmedBullets: selection.trimmedBullets,
+            swaps: selection.swaps,
+            notOnBase,
+            pageGuard: { renders: fit.renders, fits: fit.fits, trimmed: fit.trimmed, removedItems: fit.removedItems },
+          },
+        }
+      : {}),
+  };
+}
+
+/** The posting as the selection ranks against it. */
+export function selectionJob(job: TailorJob, mustHaves: string[]): SelectionJob {
+  return { title: job.title, description: job.description, skills: job.skills, keywords: job.keywords, mustHaves };
+}
+
+/** The writer's questions whose bullet is still on the final page (the page guard may have trimmed it). */
+function stillOnPage(questions: BulletQuestion[], content: Record<string, any>): BulletQuestion[] {
+  return questions.filter((q) => {
+    const item = Array.isArray(content?.[q.section]) ? content[q.section][q.index] : undefined;
+    return !!item && !!matchBullet(item, q.bullet);
+  });
+}
+
+/** What the selection and the page guard left out, for "What changed and why". */
+function selectionNote(selection: BulletSelection, fit: FitResult) {
+  return {
+    perRole: selection.perRole,
+    pages: selection.pages,
+    left: [...selection.dropped.map((d) => ({ section: d.section, name: d.name })), ...fit.removedItems],
+    trimmedBullets: selection.trimmedBullets + fit.trimmed.length,
   };
 }
 
@@ -331,11 +424,13 @@ async function saveTailoringRecord(store: TailorStore, resumeId: Id<"resumes">, 
 
 /** Nothing from the answers could go on the resume, so nothing was rewritten or charged. */
 export class AnswersNotUsedError extends Error {
-  constructor(public readonly reason: "no_bullet" | "rejected") {
+  constructor(public readonly reason: "no_bullet" | "rejected" | "declined") {
     super(
       reason === "no_bullet"
         ? "Those bullets are no longer on this resume, so there was nothing to rewrite. Your answers are saved for your next resume."
-        : "Your answers could not be worked in without adding something the resume does not show. Nothing was changed, and your answers are saved for your next resume.",
+        : reason === "declined"
+          ? "You said you have not used it, so nothing was added and the resume stays as it is."
+          : "Your answers could not be worked in without adding something the resume does not show. Nothing was changed, and your answers are saved for your next resume.",
     );
   }
 }
@@ -362,7 +457,11 @@ export interface AnswerUpdateInput {
   instructions?: string[];
 }
 
-/** Questions still open after an update: the stored ones minus those just answered, still on the page. */
+/**
+ * Questions still open after an update: the stored ones minus those just answered, still on
+ * the page. A must-have question ("#kubernetes") is answered by any answer with its anchor,
+ * wherever the candidate said they used it, and stays open otherwise.
+ */
 export function remainingQuestions(
   pending: PendingQuestion[] | null | undefined,
   answered: BulletAnswer[],
@@ -370,6 +469,11 @@ export function remainingQuestions(
 ): BulletQuestion[] {
   const out: BulletQuestion[] = [];
   for (const q of pending ?? []) {
+    if (isMustHaveQuestion(q)) {
+      if (answered.some((a) => a.bullet.toLowerCase() === q.bullet.toLowerCase())) continue;
+      out.push({ id: q.id, section: q.section, index: q.index, bullet: q.bullet, question: q.question, ...(q.example ? { example: q.example } : {}) });
+      continue;
+    }
     if (answered.some((a) => a.section === q.section && a.index === q.index && bulletSimilarity(a.bullet, q.bullet) >= 0.5)) continue;
     const item = Array.isArray(content?.[q.section]) ? content[q.section][q.index] : undefined;
     const bullet = item ? matchBullet(item, q.bullet) : null;
@@ -395,16 +499,34 @@ export async function updateWithAnswersWith(
   const baseContent = (baseResume.content ?? {}) as ResumeContent;
   const tailoredContent = tailoredResume.content;
   if (!tailoredContent || typeof tailoredContent !== "object") throw new TailorFailedError();
-  const newAnswers = sanitizeAnswers(input.answers);
-  const answers = mergeAnswers(baseResume.bulletAnswers ?? [], newAnswers);
-
-  // Answers are the user's facts: keep them on the base even if this write fails.
-  if (baseResume._id && newAnswers.length) await store.saveAnswers(baseResume._id, newAnswers);
-
   const mustHaveTermsP = mustHavesForJob(
     job,
     job._id && store.saveJobMustHaves ? (terms, key) => store.saveJobMustHaves!(job._id!, terms, key) : undefined
   ).catch(() => [] as string[]);
+
+  // Answers to must-have questions become "#" confirmations, filed under the job or project
+  // the candidate named. One that says no is not saved and adds nothing.
+  const asked = sanitizeAnswers(input.answers);
+  const { answers: newAnswers, declined } = asked.some((a) => isMustHaveAnchor(a.bullet))
+    ? answersToMustHaveQuestions(asked, tailoredResume.pendingQuestions, tailoredContent, await mustHaveTermsP)
+    : { answers: asked, declined: [] as Array<{ term: string; anchor: string }> };
+  // The tailored resume can leave out some of the base's jobs and projects, so its indexes
+  // are not the base's: answers are stored with the base's.
+  const newOnBase = reindexAnswers(tailoredContent, baseContent, newAnswers);
+  const answers = mergeAnswers(baseResume.bulletAnswers ?? [], newOnBase);
+
+  // Answers are the user's facts: keep them on the base even if this write fails.
+  if (baseResume._id && newOnBase.length) await store.saveAnswers(baseResume._id, newOnBase);
+
+  if (!newAnswers.length && declined.length) {
+    const declinedAnchors = declined.map((d) => ({ section: "experience" as const, index: -1, bullet: d.anchor, answer: "" }));
+    const open = remainingQuestions(tailoredResume.pendingQuestions, declinedAnchors, tailoredContent);
+    await store
+      .setTailorMeta({ resumeId: tailoredResume._id, pendingQuestions: open.map((q) => ({ ...q })) })
+      .catch((e: unknown) => console.warn("[updateWithAnswers] tailor meta not saved", e instanceof Error ? e.message.slice(0, 200) : e));
+    throw new AnswersNotUsedError("declined");
+  }
+
   // A confirmed must-have ("#graphql") is written the way the posting spells it, so its
   // terms are needed first. Plain answers do not wait for them.
   const confirms = newAnswers.some((a) => isMustHaveAnchor(a.bullet));
@@ -429,8 +551,8 @@ export async function updateWithAnswersWith(
   if (!rewritten.applied.length && !confirmed.length) throw new AnswersNotUsedError(rewritten.rejected.length ? "rejected" : "no_bullet");
 
   const content = rewritten.resume as ResumeContent;
-  const ownerStatements = ownerStatementLines(input.instructions);
-  const mustHaves = scoreMustHaves(mustHaveTerms, { base: baseContent, answers: answers.map((a) => a.answer), ownerStatements });
+  // Scored on the page as it now is, as on the first pass.
+  const mustHaves = scoreMustHaves(mustHaveTerms, content);
   const scorecard = scoreResume(content, { mustHaves });
   const addedSkills = confirmed.filter((c) => c.skillAdded).map((c) => c.term);
   const { changes, marks } = describeAnswerUpdate(baseContent, content, { role: job.title }, rewritten.applied, addedSkills);
@@ -455,7 +577,11 @@ export async function updateWithAnswersWith(
     mustHaves,
   });
 
-  const questions = remainingQuestions(tailoredResume.pendingQuestions, newAnswers, content);
+  const questions = remainingQuestions(
+    tailoredResume.pendingQuestions,
+    [...newAnswers, ...declined.map((d) => ({ section: "experience" as const, index: -1, bullet: d.anchor, answer: "" }))],
+    content,
+  );
   await store
     .setTailorMeta({
       resumeId,
@@ -479,5 +605,6 @@ export async function updateWithAnswersWith(
     model: rewritten.model,
     applied: rewritten.applied,
     confirmed,
+    ...(declined.length ? { declined: declined.map((d) => d.term) } : {}),
   };
 }

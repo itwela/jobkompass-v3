@@ -86,7 +86,7 @@ describe("the concepts need the mechanism, not a nearby word", () => {
 
 describe("the owner's statements count for the score, their bans never do", () => {
   it("'Do not claim Kubernetes' in a statement list does not meet Kubernetes", () => {
-    const out = scoreMustHaves(["Kubernetes", "Observability"], { base: {}, ownerStatements: ["Observability: Crescent per-request cost telemetry on CloudWatch"] });
+    const out = scoreMustHaves(["Kubernetes", "Observability"], { base: {}, ownerStatements: ["Observability: Crescent service logs on CloudWatch"] });
     expect(out.met).toEqual(["Observability"]);
     expect(out.missing).toEqual(["Kubernetes"]);
   });

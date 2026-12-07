@@ -33,10 +33,10 @@ const JOBKOMPASS = 0;
 
 const FACT_BULLETS = {
   cloudwatch:
-    "Built LLM pipelines on Amazon Bedrock and AgentCore that turn interviews (AWS Transcribe) into written chapters, with per-request cost telemetry on CloudWatch to keep generation spend visible",
+    "Built LLM pipelines on Amazon Bedrock and AgentCore that turn interviews (AWS Transcribe) into written chapters, with service logs on CloudWatch",
   checkpointing:
     "Built throttle-aware retry around Amazon Bedrock model calls and checkpointing of long-running Step Functions and AgentCore runs so generation waits out throttle and quota errors",
-  routing: "Routed Amazon Bedrock pipelines across Claude Opus and Gemma for chapter generation",
+  routing: "Routed Amazon Bedrock pipelines across Claude Opus and Claude Haiku for chapter generation",
   toolCallingCrescent: "Built AgentCore agents that invoke tools through LLM function calling for the personalized-book platform",
   toolCallingJobKompass:
     "Engineered a distributed AI agent architecture backed by 12 custom tools, using function calling through the OpenAI Agents SDK, that generates tailored resumes and cover letters",
@@ -83,7 +83,7 @@ const text = (r: any) => JSON.stringify(r);
 const bulletsOf = (r: any, section: "experience" | "projects", i: number): string[] => r[section][i].details;
 
 describe("owner statements ground the four confirmed facts", () => {
-  it("keeps CloudWatch, checkpointing, Opus/Gemma routing and tool calling (Crescent + JobKompass)", async () => {
+  it("keeps CloudWatch, checkpointing, Opus/Haiku routing and tool calling (Crescent + JobKompass)", async () => {
     const out = await run(
       modelResume((r) => {
         r.experience[CRESCENT].details[2] = FACT_BULLETS.cloudwatch;
@@ -113,7 +113,7 @@ describe("owner statements ground the four confirmed facts", () => {
       { fromOwner: false },
     );
     expect(text(out)).not.toMatch(/observability on CloudWatch/);
-    expect(text(out)).not.toMatch(/Claude Opus|Gemma|Opus tool calling/);
+    expect(text(out)).not.toMatch(/Claude Opus|Claude Haiku|Opus tool calling/);
   }, 60_000);
 
   it("with owner grounding the short forms survive too", async () => {

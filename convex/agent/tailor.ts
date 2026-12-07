@@ -120,6 +120,7 @@ export const resumesTailor = internalAction({
     marks: unknown;
     mustHaves: unknown;
     pages?: number;
+    selection?: unknown;
     instructionsUsed: number;
     answersUsed: number;
     rule: string;
@@ -174,6 +175,7 @@ export const resumesTailor = internalAction({
       marks: result.marks,
       mustHaves: result.mustHaves,
       pages: result.pages,
+      ...(result.selection ? { selection: result.selection } : {}),
       instructionsUsed: out.instructions.length,
       answersUsed: storedToAnswers(baseRow.bulletAnswers).length,
       rule: QUESTIONS_RULE,

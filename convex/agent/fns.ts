@@ -27,7 +27,8 @@ import {
   trapValidator,
   checklistItemValidator,
 } from "../interviewPreps";
-import type { BulletQuestion } from "../../lib/resume/bulletQuestions";
+import { reindexAnswers, type BulletQuestion } from "../../lib/resume/bulletQuestions";
+import { answersToMustHaveQuestions, isMustHaveAnchor } from "../../lib/resume/mustHaveConfirm";
 import type { ResumeScorecard } from "../../lib/resume/scorecard";
 import {
   QUESTIONS_RULE,
@@ -533,22 +534,43 @@ export const resumesQuestions = internalAction({
 
 /**
  * Saves the human's answers as facts on the BASE resume. Passing a tailored
- * resume's id saves onto the base it came from (indices line up: tailoring never
- * reorders jobs or projects). Each answer is {id, answer} using a question id
- * from this API, or {section, index, bullet, answer}.
+ * resume's id saves onto the base it came from. A tailored resume can leave out some
+ * of the base's jobs and projects, so its item indexes are moved to the base's
+ * (matched by company/name and title) before saving. Each answer is {id, answer}
+ * using a question id from this API, {mustHave, answer} for a must-have the resume
+ * does not show, or {section, index, bullet, answer}.
+ *
+ * An answer to a must-have question ("The posting requires Kubernetes. Have you used
+ * it, and where?") that says yes is saved as a "#" confirmation, filed under the job or
+ * project the human named (else the one the question was filed under): every later
+ * tailor puts the skill on the page. One that says no saves nothing and closes the question.
  */
 export const resumesAnswer = internalAction({
   args: { userId: v.string(), id: v.id("resumes"), answers: v.any() },
   handler: async (
     ctx,
     args
-  ): Promise<{ savedTo: Id<"resumes">; saved: number; unresolved: string[]; bulletAnswers: unknown[] }> => {
+  ): Promise<{
+    savedTo: Id<"resumes">;
+    saved: number;
+    unresolved: string[];
+    bulletAnswers: unknown[];
+    confirmed: Array<{ term: string; section: string; index: number; item: string }>;
+    declined: string[];
+  }> => {
     const resume: any = await ctx.runQuery(internal.agent.fns.resumesGet, { userId: args.userId, id: args.id });
     if (!Array.isArray(args.answers) || args.answers.length === 0) {
       throw new AgentError(400, "invalid_param", "answers must be a non-empty JSON array", 'Example: [{"id":"experience-0-abc12","answer":"about 40 tickets a day"}]');
     }
-    const { answers, unresolved } = resolveAnswers(resume.content ?? {}, args.answers);
-    if (answers.length === 0) {
+    const content = resume.content ?? {};
+    const resolved = resolveAnswers(content, args.answers, resume.pendingQuestions ?? []);
+    const { unresolved } = resolved;
+    // Must-have answers become "#" confirmations; a "no" is dropped and reported.
+    const job: any = resume.tailoredFrom?.jobId
+      ? await ctx.runQuery(internal.agent.fns.jobsGet, { userId: args.userId, id: resume.tailoredFrom.jobId }).catch(() => null)
+      : null;
+    const { answers, declined, confirmed: yes } = answersToMustHaveQuestions(resolved.answers, resolved.mustHaveQuestions, content, Array.isArray(job?.mustHaves) ? job.mustHaves : []);
+    if (answers.length === 0 && declined.length === 0) {
       throw new AgentError(
         400,
         "invalid_param",
@@ -557,19 +579,26 @@ export const resumesAnswer = internalAction({
       );
     }
     const target: Id<"resumes"> = resume.tailoredFrom?.baseResumeId ?? resume._id;
-    const result: { bulletAnswers: unknown[] } = await ctx.runMutation(internal.documents.saveBulletAnswersInternal, {
-      userId: args.userId,
-      resumeId: target,
-      answers,
-    });
-    // Answered questions are no longer pending on the resume they were asked about.
+    const base: any = target === resume._id ? resume : await ctx.runQuery(internal.agent.fns.resumesGet, { userId: args.userId, id: target });
+    const onBase = target === resume._id ? answers : reindexAnswers(content, base.content ?? {}, answers);
+    const result: { bulletAnswers: unknown[] } = onBase.length
+      ? await ctx.runMutation(internal.documents.saveBulletAnswersInternal, { userId: args.userId, resumeId: target, answers: onBase })
+      : { bulletAnswers: base.bulletAnswers ?? [] };
+    // Answered questions are no longer pending on the resume they were asked about. A
+    // must-have question is answered by its anchor, wherever the human said they used it.
+    const anchors = new Set([...answers.filter((a) => isMustHaveAnchor(a.bullet)).map((a) => a.bullet.toLowerCase()), ...declined.map((d) => d.anchor)]);
     if (Array.isArray(resume.pendingQuestions) && resume.pendingQuestions.length) {
-      const remaining = resume.pendingQuestions.filter(
-        (q: any) => !isAnswered(answers, q.section, q.index, String(q.bullet ?? ""))
+      const remaining = resume.pendingQuestions.filter((q: any) =>
+        isMustHaveAnchor(q.bullet) ? !anchors.has(String(q.bullet).toLowerCase()) : !isAnswered(answers, q.section, q.index, String(q.bullet ?? ""))
       );
       if (remaining.length !== resume.pendingQuestions.length) await savePending(ctx, args.userId, resume._id, remaining);
     }
-    return { savedTo: target, saved: answers.length, unresolved, bulletAnswers: result.bulletAnswers };
+    const itemName = (a: { section: string; index: number }) => {
+      const it = (content as any)?.[a.section]?.[a.index];
+      return String(it?.company ?? it?.name ?? "");
+    };
+    const confirmed = yes.map((c) => ({ term: c.term, section: c.answer.section, index: c.answer.index, item: itemName(c.answer) }));
+    return { savedTo: target, saved: onBase.length, unresolved, bulletAnswers: result.bulletAnswers, confirmed, declined: declined.map((d) => d.term) };
   },
 });
 

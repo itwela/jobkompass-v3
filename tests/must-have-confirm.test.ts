@@ -186,7 +186,9 @@ describe("in-place rewrite keeps must-haves on the document", () => {
     };
   }
 
-  it("stores the rescored must-haves after a confirmed skill", async () => {
+  it("stores the rescored must-haves after a confirmed skill, which goes on the page even if the writer left it out", async () => {
+    // The writer returns the base as it is: no GraphQL anywhere. The confirmation still lands
+    // in skills (same checker as the answers update), so the final page shows it.
     vi.mocked(tailorResume).mockResolvedValue({ resume: base, questions: [], model: "m" } as any);
     const s = store();
     await tailorAndSaveWith(s, {
@@ -200,6 +202,7 @@ describe("in-place rewrite keeps must-haves on the document", () => {
     expect(s.insertResume).not.toHaveBeenCalled();
     expect(s.tailoring).toHaveLength(1);
     expect(s.tailoring[0].mustHaves).toMatchObject({ total: 3, met: ["React", "GraphQL"], missing: ["Jest"] });
+    expect(vi.mocked(s.replaceResume!).mock.calls[0][0].content.skills?.technical).toContain("GraphQL");
   });
 
   it("still finishes when the backend has no setResumeTailoring yet", async () => {
@@ -449,7 +452,8 @@ describe("stored # answers on the base resume", () => {
       expect(out.content.experience?.[0].details).toEqual(["Built the React checkout on GraphQL used by 40k shoppers"]);
       expect(out.content.experience?.[1].details).toEqual(["Shipped the admin dashboard"]);
       expect(out.content.skills?.technical).toContain("GraphQL");
-      expect(out.questions.map((q) => q.bullet)).toEqual(["Wrote a trail map app"]);
+      // Jest is nowhere on the base or in the answers: asked about first, as a must-have.
+      expect(out.questions.map((q) => q.bullet)).toEqual(["#jest", "Wrote a trail map app"]);
       expect(out.mustHaves).toMatchObject({ met: ["React", "GraphQL"], missing: ["Jest"] });
     } finally {
       vi.unstubAllGlobals();

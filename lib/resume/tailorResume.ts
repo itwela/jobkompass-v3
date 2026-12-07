@@ -1,9 +1,12 @@
 import { resumeWriterModels } from "../aiModels";
 import { parseTailoredResumeResponse } from "../emailAgent/draftMessage";
+import { keepSelectedMustHaves, selectBullets, type BulletSelection, type SelectionJob } from "./bulletSelection";
 import {
+  reindexAnswers,
   restoreDroppedBullets,
   restoreStructure,
   sameStructure,
+  withoutUnselected,
   sanitizeAnswers,
   sanitizeQuestions,
   sourceWithAnswers,
@@ -39,6 +42,14 @@ export interface TailorInput {
   instructionsFromOwner?: boolean;
   /** Paid plans get the stronger writer. */
   premium?: boolean;
+  /**
+   * The posting to select bullets for (./bulletSelection.ts). When set, the writer gets only
+   * the best bullets per role and the jobs and projects that match the posting; the fact
+   * guard still reads the full base. Leave unset to have the writer see the whole base
+   * (callers that need the output's items to line up with the input's, such as the agent
+   * API's question pass).
+   */
+  select?: SelectionJob | null;
 }
 
 export interface TailorResult {
@@ -50,6 +61,8 @@ export interface TailorResult {
   descriptorRestores?: DescriptorRestore[];
   /** The owner's statements the guard accepted as facts for this run. */
   ownerStatements?: string[];
+  /** What the writer was given, when the run selected bullets. */
+  selection?: BulletSelection;
 }
 
 /**
@@ -63,12 +76,18 @@ export async function tailorResume(input: TailorInput): Promise<TailorResult | n
 
   const answers = sanitizeAnswers(input.answers);
   const ownerStatements = input.instructionsFromOwner ? ownerStatementLines(input.instructions) : [];
-  const system = buildTailorSystemPrompt({ withAnswers: answers.length > 0, withOwnerStatements: ownerStatements.length > 0 });
+  const baseContent = input.baseContent ?? {};
+  // The writer's input: the selected items and bullets, or the whole base. Answers are stored
+  // with the base's item indexes, so they move to the selection's before the writer sees them.
+  const selection = input.select ? selectBullets(baseContent, input.select, { answers, instructions: input.instructions }) : undefined;
+  const writerContent = selection?.active ? selection.content : baseContent;
+  const writerAnswers = selection?.active ? reindexAnswers(baseContent, writerContent, answers) : answers;
+  const system = buildTailorSystemPrompt({ withAnswers: writerAnswers.length > 0, withOwnerStatements: ownerStatements.length > 0 });
   const posting = input.jobDescription?.trim()
     ? `\n\nJob posting (what the employer wants; not a source of facts about the candidate):\n${input.jobDescription.trim().slice(0, 12000)}`
     : "";
-  const answerBlock = answers.length
-    ? `\n\nCandidate answers (facts from the candidate about specific bullets):\n${JSON.stringify(answers)}`
+  const answerBlock = writerAnswers.length
+    ? `\n\nCandidate answers (facts from the candidate about specific bullets):\n${JSON.stringify(writerAnswers)}`
     : "";
   const notes = (input.instructions ?? []).map((n) => (typeof n === "string" ? n.trim().slice(0, 600) : "")).filter(Boolean).slice(0, 12);
   const instructionBlock = !notes.length
@@ -81,12 +100,13 @@ export async function tailorResume(input: TailorInput): Promise<TailorResult | n
   const ownerFactBlock = ownerStatements.length
     ? `\n\nCandidate's own statements of fact (the fact guard accepts exactly these; work each one into the resume, attributed only to the employer or project it names):\n${ownerStatements.map((n) => `- ${n}`).join("\n")}`
     : "";
-  const user = `Target company: ${input.company}\nTarget role: ${input.role}${posting}${answerBlock}${instructionBlock}${ownerFactBlock}\n\nCandidate resume JSON:\n${JSON.stringify(input.baseContent)}`;
+  const user = `Target company: ${input.company}\nTarget role: ${input.role}${posting}${answerBlock}${instructionBlock}${ownerFactBlock}\n\nCandidate resume JSON:\n${JSON.stringify(writerContent)}`;
 
   // Fact source: the base, the owner's answers (only what they affirmatively say) and the
   // owner's affirmative statements. Never the posting, never model output.
   const groundedAnswers = answers.map((a) => ({ ...a, answer: affirmativeAnswerText(a.answer) })).filter((a) => a.answer);
-  const source = sourceWithOwnerStatements(sourceWithAnswers(input.baseContent ?? {}, groundedAnswers), ownerStatements);
+  const source = sourceWithOwnerStatements(sourceWithAnswers(baseContent, groundedAnswers), ownerStatements);
+  const groundedWriterAnswers = writerAnswers.map((a) => ({ ...a, answer: affirmativeAnswerText(a.answer) })).filter((a) => a.answer);
   const guardOptions = { applicationTarget: { company: input.company, role: input.role } };
 
   // The plan's writer first, then the standard writer as a fallback. Output is
@@ -137,23 +157,31 @@ export async function tailorResume(input: TailorInput): Promise<TailorResult | n
         console.error(`tailorResume: ${model} output was not usable JSON (finish_reason=${data?.choices?.[0]?.finish_reason}, length=${text.length}, attempt ${attempt}/2)`);
         continue;
       }
-      if (!sameStructure(input.baseContent ?? {}, rawResume)) {
+      // Every job and project the writer was given must come back: one it drops is lost
+      // experience, not a length cut (the selection already made those).
+      if (!sameStructure(writerContent, rawResume)) {
         console.error(`tailorResume: ${model} changed the resume's jobs or projects (attempt ${attempt}/2)`);
         continue;
       }
       const scrubbed = withoutOwnerStatements(scrubInventedExperience(source, rawResume, guardOptions));
-      const guarded = stripAnswerLines(stripAnswerLines(scrubbed, answers), groundedAnswers);
-      const restored = restoreDroppedBullets(input.baseContent ?? {}, restoreStructure(input.baseContent ?? {}, guarded));
+      const guarded = stripAnswerLines(stripAnswerLines(scrubbed, writerAnswers), groundedWriterAnswers);
+      // Puts back what the guard (or the writer) removed from what the writer was given, never
+      // what the selection left out.
+      const scoped = selection?.active ? withoutUnselected(baseContent, writerContent, rawResume, guarded) : guarded;
+      const restored = restoreDroppedBullets(writerContent, restoreStructure(writerContent, scoped));
       // The writer may reword a bullet but not rename what a product or employer is.
-      const { resume: preserved, restored: descriptorRestores } = preserveDescriptors(input.baseContent ?? {}, restored);
+      const { resume: preserved, restored: descriptorRestores } = preserveDescriptors(baseContent, restored);
+      // A must-have the selection put on the page stays there, in the candidate's own words if need be.
+      const kept = selection ? keepSelectedMustHaves(preserved, selection, selection.onMaster).resume : preserved;
       // "React + TypeScript, React, TypeScript" reads as padding to a recruiter. Removal only.
-      const resume = dedupeResumeSkills(preserved);
+      const resume = dedupeResumeSkills(kept);
       return {
         resume,
-        questions: sanitizeQuestions(parsed.questions, resume, answers),
+        questions: sanitizeQuestions(parsed.questions, resume, writerAnswers),
         model,
         ...(descriptorRestores.length ? { descriptorRestores } : {}),
         ...(ownerStatements.length ? { ownerStatements } : {}),
+        ...(selection ? { selection } : {}),
       };
     }
   }

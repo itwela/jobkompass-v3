@@ -7,7 +7,8 @@
  * must-have score (tailorCore scores the base plus answers). Nothing here invents a fact:
  * the answer is built only from the term the candidate confirmed and their own words.
  */
-import type { BulletAnswer, QuestionSection } from "./bulletQuestions";
+import { questionId, type BulletAnswer, type BulletQuestion, type QuestionSection } from "./bulletQuestions";
+import { affirmativeAnswerText } from "./ownerFacts";
 
 /** One must-have as a row in the list: met (with the resume line that shows it) or missing. */
 export interface MustHaveRow {
@@ -71,9 +72,10 @@ export interface ResumeItemOption {
 }
 
 /**
- * The resume's jobs and projects, in order, for "Where did you use it?". A tailored resume
- * keeps its base's items in the same order (tailorResume restoreStructure), so these
- * indexes point at the same items on the base resume, where answers are stored.
+ * The resume's jobs and projects, in order, for "Where did you use it?". The indexes are
+ * the given resume's own. A tailored resume can leave out some of its base's jobs and
+ * projects, so the answers route moves them to the base's indexes before saving
+ * (reindexAnswers in ./bulletQuestions.ts).
  */
 export function resumeItemOptions(content: unknown): ResumeItemOption[] {
   const c = (content && typeof content === "object" ? content : {}) as Record<string, unknown>;
@@ -144,4 +146,175 @@ export function confirmationsToAnswers(list: MustHaveConfirmation[]): BulletAnsw
     if (a) byTerm.set(clean(c.term).toLowerCase(), a);
   }
   return [...byTerm.values()];
+}
+
+// ---- questions about must-haves the resume does not show ---------------------------
+
+/** At most this many must-have questions per tailored resume. */
+export const MAX_MUST_HAVE_QUESTIONS = 3;
+
+/** Words a posting adds to a requirement that say nothing about it ("RAG pipeline", "program Agents"). */
+const LOOSE_GENERIC = new Set(
+  "pipeline pipelines program programs system systems framework frameworks development experience skills platform platforms tool tools design architecture engineering solution solutions based driven custom building build".split(" "),
+);
+
+/**
+ * True when some distinctive word of the requirement already appears on the resume. Used
+ * only to avoid asking about something the candidate plainly has ("RAG pipeline" on a
+ * resume with "RAG / vector search"): never to count a must-have as met.
+ */
+export function looselyShown(term: string, resumeText: string): boolean {
+  const text = resumeText.toLowerCase();
+  const words = clean(term).toLowerCase().split(/[^a-z0-9+#.]+/).filter((w) => w.length >= 2 && !LOOSE_GENERIC.has(w));
+  if (!words.length) return false;
+  return words.some((w) => {
+    const bare = w.replace(/s$/, "");
+    const re = new RegExp(`(^|[^a-z0-9+#])${bare.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}s?($|[^a-z0-9+#])`, "i");
+    return re.test(text);
+  });
+}
+
+/** The question for one must-have the resume does not show. The term is read back from it. */
+export function mustHaveQuestionText(term: string): string {
+  return `The posting requires ${clean(term)}. Have you used it, and where?`;
+}
+
+/** True when a question asks about a must-have (its "bullet" is a "#" anchor). */
+export const isMustHaveQuestion = (q: { bullet?: unknown }) => isMustHaveAnchor(q.bullet);
+
+/**
+ * Questions for must-haves the base resume does not show at all, in the same flow as the
+ * bullet questions. Each is filed under the first job on the tailored resume (most
+ * relevant first) with the term's "#" anchor as its bullet, so the answer travels the
+ * same path as an "I have this" confirmation. Skips terms the candidate already answered
+ * and terms the resume plainly shows in other words.
+ */
+export function mustHaveQuestions(args: {
+  /** The tailored resume the questions are asked about (its indexes). */
+  content: Record<string, any>;
+  /** Must-haves the base, the answers and the owner's statements do not show. */
+  terms: string[];
+  /** Everything the candidate's own record says, to skip terms it plainly shows. */
+  resumeText?: string;
+  /** Answers already given ("#" anchors count for any item). */
+  answers?: BulletAnswer[];
+  limit?: number;
+}): BulletQuestion[] {
+  const experience = Array.isArray(args.content?.experience) ? args.content.experience : [];
+  const projects = Array.isArray(args.content?.projects) ? args.content.projects : [];
+  const at: { section: QuestionSection; index: number } | null = experience.length
+    ? { section: "experience", index: 0 }
+    : projects.length
+      ? { section: "projects", index: 0 }
+      : null;
+  if (!at) return [];
+  const answered = new Set((args.answers ?? []).filter((a) => isMustHaveAnchor(a.bullet)).map((a) => a.bullet.toLowerCase()));
+  const out: BulletQuestion[] = [];
+  for (const term of args.terms) {
+    const t = clean(term);
+    const anchor = mustHaveAnchor(t);
+    if (!t || anchor === "#" || answered.has(anchor)) continue;
+    if (args.resumeText && looselyShown(t, args.resumeText)) continue;
+    out.push({
+      id: questionId(at.section, at.index, anchor),
+      section: at.section,
+      index: at.index,
+      bullet: anchor,
+      question: mustHaveQuestionText(t),
+      example: "Yes, at [job or project], for [what you did with it]",
+    });
+    if (out.length >= (args.limit ?? MAX_MUST_HAVE_QUESTIONS)) break;
+  }
+  return out;
+}
+
+/** The must-have a "#" anchor stands for: the posting's spelling when known, else read from the question. */
+export function mustHaveTermFor(anchor: string, terms: string[] = [], questionText?: string): string | null {
+  const a = clean(anchor).toLowerCase();
+  const fromPosting = terms.map(clean).find((t) => t && mustHaveAnchor(t) === a);
+  if (fromPosting) return fromPosting;
+  const m = clean(questionText).match(/^The posting requires (.+?)\. Have you used it/);
+  if (m && mustHaveAnchor(m[1]) === a) return m[1];
+  return null;
+}
+
+/** "No", "Nope", "Never", "Not really": the candidate has not used it. */
+const DECLINE = /^(?:no|nope|nah|never|not|none|n\/a|haven'?t|have not|i haven'?t|i have not|i did not|i didn'?t|i don'?t)\b/i;
+/** A leading "Yes," that carries no fact of its own. */
+const YES = /^(?:yes|yeah|yep|yup|sure|correct|i have|i did)\b[\s,.:;!-]*/i;
+
+/**
+ * The answer to a must-have question, as a "#" confirmation filed under the job or
+ * project the candidate named ("Yes, at JobKompass, for the LaTeX service"), else under
+ * the item the question was filed under. Null when the answer declines, or says nothing
+ * affirmative: only the candidate's own yes grounds the skill.
+ */
+export function mustHaveQuestionAnswer(args: {
+  term: string;
+  answer: string;
+  /** The resume the question was asked about, to find the job or project the answer names. */
+  content: Record<string, any>;
+  /** Where the question was filed. */
+  at: { section: QuestionSection; index: number };
+}): BulletAnswer | null {
+  const raw = clean(args.answer);
+  if (!raw || DECLINE.test(raw)) return null;
+  if (!affirmativeAnswerText(raw)) return null;
+  const detail = raw.replace(YES, "").trim();
+  return mustHaveAnswer(args.term, namedItem(args.content, raw) ?? args.at, detail);
+}
+
+/** The job or project an answer names by company or project name, or null. Longest name wins. */
+export function namedItem(content: Record<string, any>, text: string): { section: QuestionSection; index: number } | null {
+  const hay = ` ${text.toLowerCase().replace(/[^a-z0-9+#]+/g, " ")} `;
+  let best: { section: QuestionSection; index: number; len: number } | null = null;
+  for (const section of ["experience", "projects"] as const) {
+    const list: any[] = Array.isArray(content?.[section]) ? content[section] : [];
+    list.forEach((item, index) => {
+      const full = clean(section === "experience" ? item?.company : item?.name);
+      // "JobKompass - AI Job Tracker" is named as "JobKompass"; "Crescent People (Vous Êtes Héritage)" as "Crescent People".
+      const names = [full, full.split(/\s+[-–—|:(]\s*/)[0]].map((n) => n.toLowerCase().replace(/[^a-z0-9+#]+/g, " ").trim()).filter((n) => n.length >= 3);
+      for (const n of names) {
+        if (hay.includes(` ${n} `) && (!best || n.length > best.len)) best = { section, index, len: n.length };
+      }
+    });
+  }
+  return best ? { section: (best as any).section, index: (best as any).index } : null;
+}
+
+/**
+ * Turns answers to must-have questions into "#" confirmations (mustHaveQuestionAnswer):
+ * filed under the job or project the candidate named, with the term leading so the guard
+ * can ground it. An answer that declines is dropped and reported. Answers that are not
+ * about a pending must-have question (an "I have this" confirmation, a number) pass as they are.
+ */
+export function answersToMustHaveQuestions(
+  answers: BulletAnswer[],
+  pending: Array<{ section: QuestionSection; index: number; bullet: string; question: string }> | null | undefined,
+  content: Record<string, any>,
+  terms: string[],
+): { answers: BulletAnswer[]; declined: Array<{ term: string; anchor: string }>; confirmed: Array<{ term: string; answer: BulletAnswer }> } {
+  const out: BulletAnswer[] = [];
+  const declined: Array<{ term: string; anchor: string }> = [];
+  const confirmed: Array<{ term: string; answer: BulletAnswer }> = [];
+  for (const a of answers) {
+    const q = isMustHaveAnchor(a.bullet)
+      ? (pending ?? []).find((p) => isMustHaveQuestion(p) && p.bullet.toLowerCase() === a.bullet.toLowerCase())
+      : undefined;
+    if (!q) {
+      out.push(a);
+      continue;
+    }
+    const term = mustHaveTermFor(q.bullet, terms, q.question);
+    if (!term) {
+      out.push(a);
+      continue;
+    }
+    const yes = mustHaveQuestionAnswer({ term, answer: a.answer, content, at: { section: q.section, index: q.index } });
+    if (yes) {
+      out.push(yes);
+      confirmed.push({ term, answer: yes });
+    } else declined.push({ term, anchor: q.bullet.toLowerCase() });
+  }
+  return { answers: out, declined, confirmed };
 }

@@ -17,6 +17,7 @@ import {
   type QuestionSection,
 } from "../../lib/resume/bulletQuestions";
 import { scoreResume, type ResumeScorecard } from "../../lib/resume/scorecard";
+import { isMustHaveAnchor, mustHaveAnchor, mustHaveQuestionText } from "../../lib/resume/mustHaveConfirm";
 import { matchMustHave } from "../../lib/chat/mustHaveMatch";
 
 type AnyResume = Record<string, any>;
@@ -126,25 +127,66 @@ export type AnswerInput = {
   index?: unknown;
   bullet?: unknown;
   answer?: unknown;
+  /** A must-have the posting requires ("Kubernetes"), answered without a question id. */
+  mustHave?: unknown;
 };
+
+/** A question stored on the resume (pendingQuestions), as this API returned it. */
+export type StoredQuestion = { id?: unknown; section?: unknown; index?: unknown; bullet?: unknown; question?: unknown };
 
 /**
  * Turns what the agent sent into clean answers. Each entry is either
  * `{id, answer}` (the id from a question this API returned, resolved against the
- * resume's own bullets) or `{section, index, bullet, answer}`.
+ * resume's own bullets, or against its stored questions for a must-have question),
+ * `{mustHave, answer}` (a must-have the resume does not show) or
+ * `{section, index, bullet, answer}`.
+ *
+ * A must-have answer comes back with its "#" anchor as the bullet; `mustHaveQuestions`
+ * lists the question each one answers so the caller can turn it into a confirmation
+ * (answersToMustHaveQuestions in lib/resume/mustHaveConfirm.ts).
  */
-export function resolveAnswers(content: AnyResume, raw: unknown): { answers: BulletAnswer[]; unresolved: string[] } {
-  if (!Array.isArray(raw)) return { answers: [], unresolved: [] };
+export function resolveAnswers(
+  content: AnyResume,
+  raw: unknown,
+  pending: StoredQuestion[] = [],
+): { answers: BulletAnswer[]; unresolved: string[]; mustHaveQuestions: Array<{ id: string; section: QuestionSection; index: number; bullet: string; question: string }> } {
+  if (!Array.isArray(raw)) return { answers: [], unresolved: [], mustHaveQuestions: [] };
   const byId = new Map<string, { section: QuestionSection; index: number; bullet: string }>();
   for (const section of ["experience", "projects"] as const) {
     itemsOf(content, section).forEach((item, index) => {
       for (const bullet of bulletsOf(item)) byId.set(questionId(section, index, bullet), { section, index, bullet: clean(bullet) });
     });
   }
+  // Must-have questions live only in the stored questions: their "bullet" is a "#" anchor.
+  const asked = (Array.isArray(pending) ? pending : [])
+    .map((q) => ({ id: clean(q?.id), section: q?.section, index: Number(q?.index), bullet: clean(q?.bullet).toLowerCase(), question: clean(q?.question) }))
+    .filter((q): q is { id: string; section: QuestionSection; index: number; bullet: string; question: string } =>
+      !!q.id && (q.section === "experience" || q.section === "projects") && Number.isInteger(q.index) && q.index >= 0 && isMustHaveAnchor(q.bullet));
+  for (const q of asked) byId.set(q.id, { section: q.section, index: q.index, bullet: q.bullet });
+  const mustHaveQuestions = [...asked];
+  const firstItem = (): { section: QuestionSection; index: number } =>
+    itemsOf(content, "experience").length ? { section: "experience", index: 0 } : { section: "projects", index: 0 };
   const expanded: AnswerInput[] = [];
   const unresolved: string[] = [];
   for (const entry of raw as AnswerInput[]) {
     if (!entry || typeof entry !== "object") continue;
+    if (typeof entry.mustHave === "string" && clean(entry.mustHave) && entry.bullet === undefined) {
+      const term = clean(entry.mustHave).slice(0, 60);
+      const anchor = mustHaveAnchor(term);
+      if (anchor === "#") continue;
+      const q = mustHaveQuestions.find((m) => m.bullet === anchor);
+      if (q) expanded.push({ section: q.section, index: q.index, bullet: anchor, answer: entry.answer });
+      else {
+        const at = firstItem();
+        if (!itemsOf(content, at.section).length) {
+          unresolved.push(term);
+          continue;
+        }
+        mustHaveQuestions.push({ id: questionId(at.section, at.index, anchor), ...at, bullet: anchor, question: mustHaveQuestionText(term) });
+        expanded.push({ ...at, bullet: anchor, answer: entry.answer });
+      }
+      continue;
+    }
     if (typeof entry.id === "string" && entry.id && entry.bullet === undefined) {
       const hit = byId.get(entry.id);
       if (!hit) {
@@ -156,7 +198,7 @@ export function resolveAnswers(content: AnyResume, raw: unknown): { answers: Bul
       expanded.push(entry);
     }
   }
-  return { answers: sanitizeAnswers(expanded), unresolved };
+  return { answers: sanitizeAnswers(expanded), unresolved, mustHaveQuestions };
 }
 
 /** Stored answers (with answeredAt) to the plain BulletAnswer shape. */

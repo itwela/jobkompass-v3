@@ -82,7 +82,7 @@
         "company": "Crescent People (Vous Êtes Héritage)",
         "date": "Jul 2026 - Present",
         "details": [
-          "Built LLM pipelines on Amazon Bedrock and AgentCore with multi-LLM routing across Claude Opus and Gemma and agents that invoke tools, turning interviews processed by AWS Transcribe into written chapters with AI proofreading, image styling, and per-request cost telemetry on Amazon CloudWatch to keep generation spend visible",
+          "Built LLM pipelines on Amazon Bedrock and AgentCore with multi-LLM routing across Claude Opus and Claude Haiku and agents that invoke tools, turning interviews processed by AWS Transcribe into written chapters with AI proofreading, image styling, and per-request cost telemetry to keep generation spend visible",
           "Orchestrated long-running AI workflows with Step Functions and AgentCore, checkpointing runs and using SQS queues for asynchronous work, with web and worker containers",
           "Architected the full AWS stack in CDK (Lambda, AWS API Gateway, S3, Cognito, SQS, Step Functions, SES, DynamoDB, Postgres) with separate dev/prod environments and a CodeBuild/Docker release pipeline owned end to end"
         ],
@@ -119,7 +119,7 @@
       "location": "",
       "phone": "",
       "portfolio": "",
-      "summary": "Forward-deployed engineer targeting Senior AI Platform Engineer roles, building production AI applications with LLM, AI Agents, Function Calling, and Workflow Orchestration, including multi-LLM routing across Claude Opus and Gemma on Amazon Bedrock."
+      "summary": "Forward-deployed engineer targeting Senior AI Platform Engineer roles, building production AI applications with LLM, AI Agents, Function Calling, and Workflow Orchestration, including multi-LLM routing across Claude Opus and Claude Haiku on Amazon Bedrock."
     },
     "projects": [
       {
@@ -136,7 +136,7 @@
     "skills": {
       "additional": [],
       "technical": [
-        "AI & Agents: LLM, AI Agents, Function Calling, Workflow Orchestration, Multi-LLM routing, Structured outputs, Prompt/context management, Amazon Bedrock, AgentCore, Claude API, Claude Opus, Gemma, OpenAI, OpenAI Agents SDK, LangChain, MCP, Replicate",
+        "AI & Agents: LLM, AI Agents, Function Calling, Workflow Orchestration, Multi-LLM routing, Structured outputs, Prompt/context management, Amazon Bedrock, AgentCore, Claude API, Claude Opus, Claude Haiku, OpenAI, OpenAI Agents SDK, LangChain, MCP, Replicate",
         "Engineering Practices: Asynchronous programming, Queues, Retries, State management, Checkpointing, Observability, Telemetry, LLM-powered applications, Testing, CI/CD, Git"
       ]
     }

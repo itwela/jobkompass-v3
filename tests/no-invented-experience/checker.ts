@@ -1525,7 +1525,7 @@ function sourceSaysSame(text: string, org: string, allow: Allow): boolean {
 }
 
 /**
- * "agents with AgentCore", "telemetry with CloudWatch": one word after "with" that the
+ * "agents with AgentCore", "logs with CloudWatch": one word after "with" that the
  * source already names (a listed skill, or the owner's own statement) is a tool, not an
  * employer. "at X" and "for X" are still employer claims, and so is any longer name.
  */

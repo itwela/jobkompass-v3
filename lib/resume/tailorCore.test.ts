@@ -94,12 +94,16 @@ describe("originalBaseId", () => {
 });
 
 describe("tailorAndSaveWith", () => {
-  beforeEach(() => vi.mocked(tailorResume).mockReset());
+  beforeEach(() => {
+    vi.mocked(tailorResume).mockReset();
+    vi.mocked(countPdfPages).mockReset();
+    vi.mocked(countPdfPages).mockImplementation(async () => 1);
+  });
 
   it("saves the app's name, tailoring record and pending questions", async () => {
     vi.mocked(tailorResume).mockResolvedValue({
       resume: tailoredContent,
-      questions: [{ id: "q1", section: "experience", index: 0, bullet: "b", question: "How many?" }],
+      questions: [{ id: "q1", section: "experience", index: 0, bullet: "Built the React API used by 200 teams", question: "How many?" }],
       model: "m",
     } as any);
     const store = fakeStore();
@@ -131,41 +135,28 @@ describe("tailorAndSaveWith", () => {
     expect(store.calls.setTailorMeta[0]).toMatchObject({
       resumeId: "resume1",
       tailoredFrom: { baseResumeId: "base1", jobId: "job1" },
-      pendingQuestions: [{ id: "q1", question: "How many?" }],
+      // The must-have the base does not show comes first, then the writer's question.
+      pendingQuestions: [
+        { section: "experience", index: 0, bullet: "#kubernetes", question: "The posting requires Kubernetes. Have you used it, and where?" },
+        { id: "q1", question: "How many?" },
+      ],
     });
     expect(out.displayName).toBe(row.name);
     expect(out.pages).toBe(1);
   });
 
-  it("gives the writer the full base, renders once and keeps every job, however long", async () => {
-    const long = {
-      ...base,
-      experience: [
-        { company: "Acme", title: "Engineer", date: "2024 - Present", details: Array.from({ length: 9 }, (_, i) => `Built React API ${i} for the platform team`) },
-        { company: "Initech", title: "Engineer", date: "2023 - 2024", details: Array.from({ length: 6 }, (_, i) => `Shipped React dashboard ${i}`) },
-        { company: "Shop", title: "Cashier", date: "2020", details: ["Handled the register"] },
-      ],
-    };
-    vi.mocked(tailorResume).mockResolvedValue({ resume: long, questions: [], model: "m" } as any);
-    vi.mocked(countPdfPages).mockResolvedValueOnce(3);
-    const store = fakeStore();
-    const out = await tailorAndSaveWith(store, {
-      baseResume: { _id: "base1" as any, name: "Base", content: long, bulletAnswers: [] },
-      job: { _id: "job1" as any, title: "React Engineer", company: "Globex", description: "React API platform engineer" },
-      templateId: "jake",
-      premium: false,
-      instructions: ["Do not claim Kubernetes", "Acme used React Query"],
+  it("asks the writer for the selection and scores must-haves on the final page", async () => {
+    vi.mocked(tailorResume).mockResolvedValue({ resume: tailoredContent, questions: [], model: "m" } as any);
+    const job = { _id: "job1" as any, title: "Frontend Engineer", company: "Globex", description: "We build React apps. ".repeat(6), skills: ["React"], keywords: ["TypeScript"] };
+    await tailorAndSaveWith(fakeStore(), { baseResume: { content: base }, job, templateId: "jake", premium: false });
+    expect(vi.mocked(tailorResume).mock.calls[0][0]).toMatchObject({
+      baseContent: base,
+      instructionsFromOwner: true,
+      select: { title: "Frontend Engineer", description: job.description, skills: ["React"], keywords: ["TypeScript"], mustHaves: ["React", "Kubernetes"] },
     });
-    // No length budget: the writer sees the whole base and the owner flag, nothing is trimmed.
-    expect(vi.mocked(tailorResume).mock.calls[0][0]).toMatchObject({ baseContent: long, instructionsFromOwner: true });
-    expect(vi.mocked(tailorResume).mock.calls[0][0]).not.toHaveProperty("pages");
-    expect(store.calls.renderPdf).toHaveLength(1);
-    expect(store.calls.insertResume[0].content).toEqual(long);
-    expect(out.pages).toBe(3);
-    expect(out).not.toHaveProperty("budget");
   });
 
-  it("counts a must-have the owner states, never one they ban", async () => {
+  it("scores must-haves on the final page: an owner-stated fact counts once it is written, a banned one never", async () => {
     vi.mocked(tailorResume).mockResolvedValue({ resume: tailoredContent, questions: [], model: "m" } as any);
     const out = await tailorAndSaveWith(fakeStore(), {
       baseResume: { content: base },
@@ -175,7 +166,11 @@ describe("tailorAndSaveWith", () => {
       instructions: ["Do not claim Kubernetes"],
     });
     expect(out.mustHaves).toMatchObject({ met: ["React"], missing: ["Kubernetes"] });
+    // Not on the base, the answers or the owner's statements: asked about, never written.
+    expect(out.questions.map((q) => q.question)).toEqual(["The posting requires Kubernetes. Have you used it, and where?"]);
 
+    const withFact = { ...tailoredContent, experience: [{ ...tailoredContent.experience[0], details: ["Built the React API used by 200 teams", "Deployed the API on Kubernetes"] }] };
+    vi.mocked(tailorResume).mockResolvedValue({ resume: withFact, questions: [], model: "m" } as any);
     const stated = await tailorAndSaveWith(fakeStore(), {
       baseResume: { content: base },
       job: { title: "Frontend Engineer", company: "Globex", description: "React, Kubernetes" },
@@ -184,6 +179,89 @@ describe("tailorAndSaveWith", () => {
       instructions: ["Acme deployed the API on Kubernetes."],
     });
     expect(stated.mustHaves).toMatchObject({ met: ["React", "Kubernetes"], missing: [] });
+    // The owner's statement shows it, so there is nothing to ask.
+    expect(stated.questions).toEqual([]);
+  });
+
+  describe("rendered-page guard", () => {
+    // One page per five bullets: a stand-in for the LaTeX render.
+    const bulletCount = (c: any) => ["experience", "projects"].reduce((n, s) => n + (c[s] ?? []).reduce((m: number, it: any) => m + (it.details?.length ?? 0), 0), 0);
+    function pagedStore() {
+      const store = fakeStore();
+      store.renderPdf = vi.fn(async (content: any) => {
+        (store.calls.renderPdf ??= []).push({ content });
+        return new Uint8Array(bulletCount(content));
+      });
+      vi.mocked(countPdfPages).mockImplementation(async (pdf: Uint8Array) => Math.max(1, Math.ceil(pdf.length / 5)));
+      return store;
+    }
+    const long = {
+      ...base,
+      experience: [
+        { company: "Acme", title: "Engineer", date: "2024 - Present", details: ["Built the React API on Kubernetes", "Ran the on-call rota", "Wrote the style guide", "Built React dashboards"] },
+        { company: "Initech", title: "Engineer", date: "2023 - 2024", details: ["Shipped React forms", "Organised the team offsite", "Kept the wiki tidy"] },
+        { company: "Shop", title: "Cashier", date: "2020", details: ["Handled the register", "Stocked the shelves"] },
+      ],
+      projects: [{ name: "Side app", details: ["Wrote a recipe app", "Posted it online"] }],
+    };
+
+    it("keeps a resume that fits as written, with one render", async () => {
+      vi.mocked(tailorResume).mockResolvedValue({ resume: tailoredContent, questions: [], model: "m" } as any);
+      const store = pagedStore();
+      const out = await tailorAndSaveWith(store, { baseResume: { content: base }, job: { title: "Frontend Engineer", company: "Globex" }, templateId: "jake", premium: false });
+      expect(store.calls.renderPdf).toHaveLength(1);
+      expect(out.content).toEqual(tailoredContent);
+      expect(out.pages).toBe(1);
+    });
+
+    it("past two pages, trims the weakest bullets until the rendered PDF fits, keeping met must-haves and the current role", async () => {
+      vi.mocked(tailorResume).mockResolvedValue({ resume: long, questions: [], model: "m" } as any);
+      const store = pagedStore();
+      const out = await tailorAndSaveWith(store, {
+        baseResume: { content: long },
+        job: { title: "React Engineer", company: "Globex", description: "React API platform engineer with Kubernetes" },
+        templateId: "jake",
+        premium: false,
+      });
+      expect(bulletCount(long)).toBe(11); // 3 pages
+      expect(out.pages).toBe(2);
+      expect(bulletCount(out.content)).toBe(10);
+      expect(store.calls.renderPdf.length).toBeLessThanOrEqual(6);
+      const text = JSON.stringify(out.content);
+      // Both must-haves are still on the page, and the current role is kept.
+      expect(text).toContain("Built the React API on Kubernetes");
+      expect(out.mustHaves).toMatchObject({ met: ["React", "Kubernetes"], missing: [] });
+      expect(out.content.experience?.[0].company).toBe("Acme");
+      // The PDF stored is the one that fits.
+      expect(vi.mocked(store.storePdf).mock.calls[0][0].length).toBe(10);
+      expect(store.calls.insertResume[0].tailoring.pages).toBe(2);
+    });
+
+    it("drops a whole project or job when none of its bullets are left", async () => {
+      const many = { ...long, experience: [...long.experience, ...long.experience.map((e, i) => ({ ...e, company: `Other ${i}`, date: "2019" }))] };
+      vi.mocked(tailorResume).mockResolvedValue({ resume: many, questions: [], model: "m" } as any);
+      const out2 = await tailorAndSaveWith(pagedStore(), {
+        baseResume: { content: many },
+        job: { title: "React Engineer", company: "Globex", description: "React API platform engineer with Kubernetes" },
+        templateId: "jake",
+        premium: false,
+      });
+      expect(out2.pages).toBe(2);
+      expect(bulletCount(out2.content)).toBeLessThanOrEqual(10);
+      // Projects go before jobs on a tie, and an emptied item is removed, not left as a bare heading.
+      expect(out2.content.projects ?? []).toEqual([]);
+      for (const e of out2.content.experience ?? []) expect(e.details?.length).toBeGreaterThan(0);
+    });
+
+    it("an unreadable page count saves the resume as written", async () => {
+      vi.mocked(tailorResume).mockResolvedValue({ resume: long, questions: [], model: "m" } as any);
+      const store = pagedStore();
+      vi.mocked(countPdfPages).mockImplementation(async () => undefined);
+      const out = await tailorAndSaveWith(store, { baseResume: { content: long }, job: { title: "React Engineer", company: "Globex" }, templateId: "jake", premium: false });
+      expect(store.calls.renderPdf).toHaveLength(1);
+      expect(out.content).toEqual(long);
+      expect(out.pages).toBeUndefined();
+    });
   });
 
   it("throws TailorFailedError and saves nothing when the writer fails", async () => {
