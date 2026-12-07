@@ -5,7 +5,7 @@ import type { Id } from "@/convex/_generated/dataModel";
 import { enforceAiRateLimit } from "@/lib/rateLimit/guard";
 import { convexForCaller } from "@/lib/onboarding/server";
 import { sanitizeAnswers } from "@/lib/resume/bulletQuestions";
-import { isPremiumRank, tailorAndSave, TailorFailedError, type TailorJob } from "@/lib/resume/tailorServer";
+import { AnswersNotUsedError, isPremiumRank, tailorInstructions, TailorFailedError, updateWithAnswers, type TailorJob } from "@/lib/resume/tailorServer";
 import { canUseResumeTemplate } from "@/lib/templates";
 import type { PlanRank } from "@/convex/plans";
 
@@ -28,8 +28,10 @@ const bodySchema = z.object({
 
 /**
  * The user answered questions about a tailored resume. Save the answers on its base
- * resume (so every later resume reuses them), re-tailor with all stored answers, and
- * replace the tailored resume's content and PDF in place.
+ * resume (so every later resume reuses them), then rewrite only the answered bullets on
+ * the tailored resume as saved and replace its content, PDF and notes in place. This
+ * never re-tailors from the base: that put base wording back on bullets the first pass
+ * had already rewritten.
  */
 export async function POST(request: NextRequest) {
   const limited = await enforceAiRateLimit(request, "ai");
@@ -74,15 +76,17 @@ export async function POST(request: NextRequest) {
     }
 
     const templateId = tailored.template && canUseResumeTemplate(tailored.template, rank as PlanRank) ? tailored.template : "jake";
-    const result = await tailorAndSave({
+    // The same saved preferences the first pass grounded facts in (their affirmative statements only).
+    const preferences = await convex.query(api.auth.getResumePreferences, {}).catch(() => null);
+    const result = await updateWithAnswers({
       convex,
       baseResume: base,
+      tailoredResume: tailored,
       job,
       templateId,
       premium: isPremiumRank(rank),
-      extraAnswers: answers,
-      replaceResumeId: resumeId,
-      replaceFileName: tailored.fileName,
+      answers,
+      instructions: tailorInstructions(preferences),
     });
 
     return NextResponse.json({
@@ -92,8 +96,10 @@ export async function POST(request: NextRequest) {
       scorecard: result.scorecard,
       changes: result.changes,
       marks: result.marks,
+      applied: result.applied?.length ?? 0,
     });
   } catch (error) {
+    if (error instanceof AnswersNotUsedError) return NextResponse.json({ code: "answers_not_used", error: error.message }, { status: 422 });
     if (error instanceof TailorFailedError) return NextResponse.json({ error: error.message }, { status: 502 });
     console.error("[resume/answers]", error instanceof Error ? error.message.slice(0, 300) : error);
     return NextResponse.json({ error: "The resume could not be rewritten this time. Try again." }, { status: 500 });

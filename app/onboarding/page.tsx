@@ -138,6 +138,8 @@ export default function OnboardingPage() {
                 ...prev,
                 resumeId: r.resumeId || prev.resumeId,
                 ...(r.content && typeof r.content === "object" ? { content: r.content as ResumeContent } : {}),
+                ...(r.changes ? { changes: r.changes } : {}),
+                ...(r.marks ? { marks: r.marks } : {}),
                 scorecard: usableScorecard(r.scorecard) ?? prev.scorecard,
               } : prev)}
             />

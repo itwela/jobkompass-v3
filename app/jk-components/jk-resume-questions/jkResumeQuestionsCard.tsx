@@ -13,7 +13,7 @@ import { api } from "@/convex/_generated/api";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { BulletAnswer, BulletQuestion, ResumeAnswersResult } from "./types";
-import { usableQuestions, usableScorecard } from "./types";
+import { usableChanges, usableQuestions, usableScorecard } from "./types";
 
 type Phase = "asking" | "sending" | "done" | "error";
 
@@ -92,7 +92,7 @@ export default function JkResumeQuestionsCard({ resumeId, questions: initial, on
       setAnswers({});
       setDraft("");
       setStep(0);
-      onUpdated?.({ resumeId: body.resumeId ?? resumeId, content: body.content, questions: next, scorecard: usableScorecard(body.scorecard) });
+      onUpdated?.({ resumeId: body.resumeId ?? resumeId, content: body.content, questions: next, scorecard: usableScorecard(body.scorecard), changes: usableChanges(body.changes), marks: body.marks ?? undefined });
     } catch {
       setError("Could not reach JobKompass. Your answers are kept. Try again.");
       setPhase("error");

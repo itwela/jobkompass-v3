@@ -5,6 +5,8 @@ import { compileResumePdf } from "@/lib/onboarding/server";
 import type { BulletAnswer } from "./bulletQuestions";
 import {
   tailorAndSaveWith,
+  updateWithAnswersWith,
+  type AnswerUpdateInput,
   type TailorAndSaveResult,
   type TailorBase,
   type TailorJob,
@@ -12,6 +14,7 @@ import {
 } from "./tailorCore";
 
 export {
+  AnswersNotUsedError,
   isPremiumRank,
   mergeAnswers,
   tailorInstructions,
@@ -64,6 +67,9 @@ export function convexClientStore(convex: ConvexHttpClient): TailorStore {
     async setTailorMeta(meta) {
       await convex.mutation(api.documents.setResumeTailorMeta, meta);
     },
+    async setTailoring(resumeId, tailoring) {
+      await convex.mutation(api.documents.setResumeTailoring, { resumeId, tailoring });
+    },
     async saveJobMustHaves(id, mustHaves, mustHavesKey) {
       await convex.mutation(api.jobs.setMustHaves, { id, mustHaves, mustHavesKey });
     },
@@ -79,4 +85,13 @@ export function convexClientStore(convex: ConvexHttpClient): TailorStore {
 export async function tailorAndSave(input: TailorAndSaveInput): Promise<TailorAndSaveResult> {
   const { convex, ...rest } = input;
   return tailorAndSaveWith(convexClientStore(convex), rest);
+}
+
+/**
+ * The answers update for a tailored resume: rewrites only the answered bullets on the
+ * tailored version and replaces it in place (lib/resume/tailorCore.ts updateWithAnswersWith).
+ */
+export async function updateWithAnswers(input: AnswerUpdateInput & { convex: ConvexHttpClient }): Promise<TailorAndSaveResult> {
+  const { convex, ...rest } = input;
+  return updateWithAnswersWith(convexClientStore(convex), rest);
 }

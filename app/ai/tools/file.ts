@@ -22,6 +22,7 @@ import { describeResumeChanges } from "@/lib/onboarding/resumeChanges";
 import { mustHavesForJob, scoreMustHaves, countPdfPages, type MustHaves } from "@/lib/chat/mustHaves";
 import type { ResumeContent } from "@/lib/resume/types";
 import { tailorResume } from "@/lib/resume/tailorResume";
+import { dedupeSkillsSection } from "@/lib/resume/skills";
 import { scoreResume } from "@/lib/resume/scorecard";
 import type { BulletQuestion } from "@/lib/resume/bulletQuestions";
 
@@ -241,6 +242,9 @@ const jakeCoverLetterTemplatePath = path.join(process.cwd(), 'templates/coverlet
           console.error(`[${toolExecutionId}] [RESUME_TOOL] shared writer failed, using the chat draft`, e instanceof Error ? e.message.slice(0, 160) : e);
         }
       }
+
+      // The chat model's own draft gets the same skills cleanup as the shared writer's output.
+      if ((input as any).skills) (input as any).skills = dedupeSkillsSection((input as any).skills);
 
       const latexTemplate = generateResumeLatex(input as any, templateId);
 
