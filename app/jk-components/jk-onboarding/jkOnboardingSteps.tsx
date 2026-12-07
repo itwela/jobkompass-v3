@@ -7,6 +7,8 @@ import { Button } from "@/components/ui/button";
 import { JkFormError, jkFieldCls } from "@/app/jk-components/jkField";
 import JkCompanyLogo from "@/app/jk-components/jkCompanyLogo";
 import { JkStatusGlyph } from "@/app/jk-components/jkStatusChip";
+import { JkFreeDocsNote, JkFreeDocsUpgrade } from "@/app/jk-components/jkFreeDocsNote";
+import { useFreeDocs } from "@/hooks/useFreeDocs";
 import JkResumePage from "./jkResumePage";
 import { JkOnbHeading, JkOnbLabel } from "./jkOnboardingShell";
 import { cn } from "@/lib/utils";
@@ -159,10 +161,11 @@ export function JkOnbMobileBar({ children }: { children: React.ReactNode }) {
   );
 }
 
-export function JkOnbMobileButton({ onClick, disabled, children }: { onClick: () => void; disabled?: boolean; children: React.ReactNode }) {
+export function JkOnbMobileButton({ onClick, disabled, children, note }: { onClick: () => void; disabled?: boolean; children: React.ReactNode; note?: React.ReactNode }) {
+  const button = <Button onClick={onClick} disabled={disabled} className={primaryBtn}>{children}</Button>;
   return (
     <JkOnbMobileBar>
-      <Button onClick={onClick} disabled={disabled} className={primaryBtn}>{children}</Button>
+      {note ? <div className="w-full">{button}{note}</div> : button}
     </JkOnbMobileBar>
   );
 }
@@ -213,6 +216,8 @@ export function JkOnbJobStep({ job, onJob, onBack, onWrite }: { job: OnbJob | nu
   // Same value as state, for what the screen shows (a ref must not be read while rendering).
   const [savedKey, setSavedKey] = useState<string | null>(job ? (job.link ?? "") : null);
   const descRef = useRef<HTMLTextAreaElement>(null);
+  // Writing the resume spends one of the Free plan's monthly AI documents.
+  const docs = useFreeDocs();
 
   const save = async (): Promise<boolean> => {
     const key = `${link.trim()}|${description.trim()}`;
@@ -236,7 +241,7 @@ export function JkOnbJobStep({ job, onJob, onBack, onWrite }: { job: OnbJob | nu
     return true;
   };
 
-  const write = async () => { if (await save()) onWrite(); };
+  const write = async () => { if (docs.gate() && (await save())) onWrite(); };
   const linkSaved = !!job && savedKey === `${link.trim()}|${description.trim()}` && !!link.trim();
 
   return (
@@ -291,7 +296,9 @@ export function JkOnbJobStep({ job, onJob, onBack, onWrite }: { job: OnbJob | nu
         <Button onClick={write} disabled={busy} className={cn(primaryBtn, "lg:w-[220px]")}>{busy ? "Saving the job…" : "Write my resume"}</Button>
         <button type="button" onClick={onBack} className="text-[14.5px] font-medium text-muted-foreground transition-colors hover:text-foreground">Back</button>
       </div>
-      <JkOnbMobileButton onClick={write} disabled={busy}>{busy ? "Saving the job…" : "Write my resume"}</JkOnbMobileButton>
+      <JkFreeDocsNote docs={docs} className="mt-3 hidden lg:block" />
+      <JkOnbMobileButton onClick={write} disabled={busy} note={<JkFreeDocsNote docs={docs} className="mt-2.5 text-center" />}>{busy ? "Saving the job…" : "Write my resume"}</JkOnbMobileButton>
+      <JkFreeDocsUpgrade docs={docs} />
     </>
   );
 }

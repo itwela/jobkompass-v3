@@ -161,11 +161,13 @@ export default function JkCW_MyJobsMode() {
   const ctx = { resumes: Array.isArray(resumes) ? resumes.length : 0, letters: Array.isArray(coverLetterList) ? coverLetterList.length : 0, jobs: total };
 
   const openWriteResume = useCallback((job: Job) => {
+    // No AI documents left this month: open the upgrade modal instead of a picker that would fail.
+    if (!canGenerateDocument()) return;
     setTemplateSelectorType("resume");
     setJobForGeneration(job);
     setReferenceResumeId(null);
     setIsTemplateModalOpen(true);
-  }, []);
+  }, [canGenerateDocument]);
   const openPrep = useCallback((job: Job) => {
     setSelectedJobId(null);
     setSelectedInterviewPrepJobId(job._id);

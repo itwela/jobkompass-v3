@@ -7,10 +7,10 @@
  * batch, because each rewrite is a paid regeneration.
  */
 import { useEffect, useRef, useState } from "react";
-import { useQuery } from "convex/react";
 import { X } from "lucide-react";
-import { api } from "@/convex/_generated/api";
 import { Button } from "@/components/ui/button";
+import { JkFreeDocsNote, JkFreeDocsUpgrade } from "@/app/jk-components/jkFreeDocsNote";
+import { useFreeDocs } from "@/hooks/useFreeDocs";
 import { cn } from "@/lib/utils";
 import type { BulletAnswer, BulletQuestion, ResumeAnswersResult } from "./types";
 import { usableQuestions, usableScorecard } from "./types";
@@ -46,7 +46,8 @@ export default function JkResumeQuestionsCard({ resumeId, questions: initial, on
   const [more, setMore] = useState<BulletQuestion[]>([]);
   const input = useRef<HTMLInputElement>(null);
   const touched = useRef(false);
-  const usage = useQuery(api.usage.canGenerateDocument, {});
+  // Updating with answers is a new AI document: Free users see what it costs before they click.
+  const docs = useFreeDocs();
 
   // Focus follows the question, but only once the person has started: never on mount,
   // which would scroll the chat away from what they are reading.
@@ -68,13 +69,14 @@ export default function JkResumeQuestionsCard({ resumeId, questions: initial, on
     return all;
   };
   const answeredCount = Object.keys(collected(draft)).length;
-  const left = usage && Number.isFinite(usage.limit) && typeof usage.used === "number" ? Math.max(0, (usage.limit as number) - usage.used) : null;
 
   const submit = async (all: Record<string, string>) => {
     const payload: BulletAnswer[] = questions
       .filter((x) => all[x.id])
       .map((x) => ({ section: x.section, index: x.index, bullet: x.bullet, answer: all[x.id] }));
     if (payload.length === 0) { setPhase("done"); setSent(0); return; }
+    // None left this month: the upgrade modal opens and the answers stay in the card.
+    if (!docs.gate()) return;
     setPhase("sending");
     setError(null);
     try {
@@ -173,18 +175,14 @@ export default function JkResumeQuestionsCard({ resumeId, questions: initial, on
             className="mt-[10px] h-11 w-full rounded-[12px] border border-input bg-background px-[14px] text-[16px] text-foreground outline-none transition-[border-color] placeholder:text-subtle-foreground focus-visible:border-plan sm:h-10 sm:text-[14.5px]"
           />
           {phase === "error" && error && <p role="alert" className="mt-3 text-[13px] leading-[18px] text-destructive">{error}</p>}
-          {left !== null && left <= 2 && answeredCount > 0 && (
-            <p className="mt-3 text-[12.5px] leading-[17px] text-muted-foreground">
-              {left === 0 ? "Updating needs a document, and you have none left this month." : `Updating uses 1 of your ${plural(left, "document")} left this month.`}
-            </p>
-          )}
+          <JkFreeDocsNote docs={docs} action="update" id={`rq-docs-${resumeId}`} className="mt-3" />
           <div className="mt-4 flex flex-wrap items-center gap-2">
-            <Button type="submit" size="sm" className="h-9 px-5 text-[13.5px]">
+            <Button type="submit" size="sm" className="h-9 px-5 text-[13.5px]" aria-describedby={docs.state && isLast && answeredCount > 0 ? `rq-docs-${resumeId}` : undefined}>
               {isLast ? (answeredCount > 0 ? "Update resume" : "Finish") : "Next"}
             </Button>
             <Button type="button" size="sm" variant="secondary" className="h-9 px-5 text-[13.5px]" onClick={() => advance(true)}>Skip</Button>
             {!isLast && answeredCount > 0 && (
-              <button type="button" onClick={() => { touched.current = true; const all = collected(draft); setAnswers(all); void submit(all); }}
+              <button type="button" aria-describedby={docs.state ? `rq-docs-${resumeId}` : undefined} onClick={() => { touched.current = true; const all = collected(draft); setAnswers(all); void submit(all); }}
                 className="ml-auto text-[13px] font-medium text-foreground underline-offset-4 hover:underline">
                 Update resume now
               </button>
@@ -192,6 +190,7 @@ export default function JkResumeQuestionsCard({ resumeId, questions: initial, on
           </div>
         </form>
       )}
+      <JkFreeDocsUpgrade docs={docs} />
     </section>
   );
 }
