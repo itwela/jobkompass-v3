@@ -7,7 +7,7 @@
  * must-have score (tailorCore scores the base plus answers). Nothing here invents a fact:
  * the answer is built only from the term the candidate confirmed and their own words.
  */
-import { questionId, type BulletAnswer, type BulletQuestion, type QuestionSection } from "./bulletQuestions";
+import { MAX_QUESTIONS, questionId, type BulletAnswer, type BulletQuestion, type QuestionSection } from "./bulletQuestions";
 import { affirmativeAnswerText } from "./ownerFacts";
 
 /** One must-have as a row in the list: met (with the resume line that shows it) or missing. */
@@ -150,8 +150,11 @@ export function confirmationsToAnswers(list: MustHaveConfirmation[]): BulletAnsw
 
 // ---- questions about must-haves the resume does not show ---------------------------
 
-/** At most this many must-have questions per tailored resume. */
-export const MAX_MUST_HAVE_QUESTIONS = 3;
+/**
+ * At most this many must-have questions per tailored resume: all the question slots. Must-have
+ * questions come before the writer's number questions and take slots first (mergeQuestions).
+ */
+export const MAX_MUST_HAVE_QUESTIONS = MAX_QUESTIONS;
 
 /** Words a posting adds to a requirement that say nothing about it ("RAG pipeline", "program Agents"). */
 const LOOSE_GENERIC = new Set(
@@ -159,13 +162,26 @@ const LOOSE_GENERIC = new Set(
 );
 
 /**
+ * Vendor and cloud names a posting puts in front of a product ("AWS SageMaker", "Azure ML",
+ * "Google Vertex AI"). They say whose product it is, not which one: a resume full of other
+ * AWS services does not show SageMaker.
+ */
+const LOOSE_VENDORS = new Set("aws amazon azure microsoft google gcp cloud apache ibm oracle".split(" "));
+/** Broad words that count only when the requirement has nothing more specific. */
+const LOOSE_WEAK = new Set("ai ml llm data api apis app apps web".split(" "));
+
+/**
  * True when some distinctive word of the requirement already appears on the resume. Used
  * only to avoid asking about something the candidate plainly has ("RAG pipeline" on a
- * resume with "RAG / vector search"): never to count a must-have as met.
+ * resume with "RAG / vector search"): never to count a must-have as met. A vendor name
+ * alone never counts ("AWS SageMaker" is not shown by "AWS Lambda").
  */
 export function looselyShown(term: string, resumeText: string): boolean {
   const text = resumeText.toLowerCase();
-  const words = clean(term).toLowerCase().split(/[^a-z0-9+#.]+/).filter((w) => w.length >= 2 && !LOOSE_GENERIC.has(w));
+  const all = clean(term).toLowerCase().split(/[^a-z0-9+#.]+/).filter((w) => w.length >= 2 && !LOOSE_GENERIC.has(w) && !LOOSE_VENDORS.has(w));
+  // "Vertex AI", "Azure ML": a broad word next to a product name says nothing on its own.
+  const strong = all.filter((w) => !LOOSE_WEAK.has(w));
+  const words = strong.length ? strong : all;
   if (!words.length) return false;
   return words.some((w) => {
     const bare = w.replace(/s$/, "");
@@ -224,6 +240,23 @@ export function mustHaveQuestions(args: {
       example: "Yes, at [job or project], for [what you did with it]",
     });
     if (out.length >= (args.limit ?? MAX_MUST_HAVE_QUESTIONS)) break;
+  }
+  return out;
+}
+
+/**
+ * The questions a tailored resume asks, in one list capped at MAX_QUESTIONS: every
+ * must-have question first (a posting requirement the record does not show outranks a
+ * missing number), then the writer's number questions in the slots left. Duplicates go.
+ */
+export function mergeQuestions(mustHave: BulletQuestion[], metric: BulletQuestion[], limit = MAX_QUESTIONS): BulletQuestion[] {
+  const out: BulletQuestion[] = [];
+  const seen = new Set<string>();
+  for (const q of [...mustHave, ...metric]) {
+    if (out.length >= limit) break;
+    if (seen.has(q.id)) continue;
+    seen.add(q.id);
+    out.push(q);
   }
   return out;
 }

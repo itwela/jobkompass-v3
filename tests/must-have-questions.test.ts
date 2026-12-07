@@ -57,8 +57,9 @@ describe("mustHaveQuestions", () => {
     expect(mustHaveQuestions({ content: tailored, terms: ["Kubernetes"], answers: answered })).toEqual([]);
   });
 
-  it("asks at most three", () => {
-    expect(mustHaveQuestions({ content: tailored, terms: ["Go", "Rust", "Kafka", "Terraform"] })).toHaveLength(3);
+  it("asks about every unmet must-have, up to all five question slots", () => {
+    expect(mustHaveQuestions({ content: tailored, terms: ["Go", "Rust", "Kafka", "Terraform"] })).toHaveLength(4);
+    expect(mustHaveQuestions({ content: tailored, terms: ["Go", "Rust", "Kafka", "Terraform", "Scala", "Elixir"] })).toHaveLength(5);
   });
 });
 

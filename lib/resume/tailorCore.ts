@@ -9,13 +9,13 @@
 import type { Id } from "../../convex/_generated/dataModel";
 import { describeAnswerUpdate, describeResumeChanges, type ResumeChange, type ResumeMarks } from "../onboarding/resumeChanges";
 import { tailoredResumeName } from "../emailAgent/draftMessage";
-import { mustHavesForJob, scoreMustHaves, countPdfPages, type MustHaves } from "../chat/mustHaves";
+import { mustHavesForJob, scoreMustHaves, countPdfPages, lastPageFill, type MustHaves } from "../chat/mustHaves";
 import { canUseResumeTemplate, isValidResumeTemplateId } from "../templates";
 import type { PlanRank } from "../../convex/plans";
 import { addConfirmedSkills, answerFactSource, rewriteAnsweredBullets, skillConfirmations, type AppliedAnswer, type ConfirmedSkill } from "./answerRewrite";
 import { bulletSimilarity, matchBullet, MAX_QUESTIONS, reindexAnswers, sanitizeAnswers, type BulletAnswer, type BulletQuestion } from "./bulletQuestions";
 import { fitToPages, type BulletSelection, type FitResult, type SelectionJob } from "./bulletSelection";
-import { answersToMustHaveQuestions, isMustHaveAnchor, isMustHaveQuestion, mustHaveQuestions } from "./mustHaveConfirm";
+import { answersToMustHaveQuestions, isMustHaveAnchor, isMustHaveQuestion, mergeQuestions, mustHaveQuestions } from "./mustHaveConfirm";
 import { affirmativeAnswerText, ownerStatementLines } from "./ownerFacts";
 import { scoreResume, type ResumeScorecard } from "./scorecard";
 import { tailorResume } from "./tailorResume";
@@ -152,7 +152,16 @@ export interface SelectionSummary {
   swaps: BulletSelection["swaps"];
   /** Must-haves the base resume does not show anywhere: asked about, never written. */
   notOnBase: string[];
-  pageGuard: { renders: number; fits: boolean; trimmed: FitResult["trimmed"]; removedItems: FitResult["removedItems"] };
+  pageGuard: {
+    renders: number;
+    fits: boolean;
+    trimmed: FitResult["trimmed"];
+    removedItems: FitResult["removedItems"];
+    /** Bullets put back after the trim because the last page had room. */
+    refilled: FitResult["refilled"];
+    /** How much of the last page is used (0 to 1), when measured. */
+    lastPageFill?: number;
+  };
 }
 
 /** Plan rank 1 (starter) and above gets the stronger writer. */
@@ -266,12 +275,12 @@ export async function tailorAndSaveWith(store: TailorStore, input: TailorCoreInp
   });
   if (!tailored) throw new TailorFailedError();
 
-  // A skill the candidate confirmed ("#graphql") under a job or project that made the page
-  // goes in the skills section, through the same checker as the answers update, so the
-  // confirmation lands on the page even when the writer left it out.
+  // A skill the candidate confirmed ("#graphql") goes in the skills section, through the
+  // same checker as the answers update, so the confirmation lands on the page even when the
+  // writer left it out. Skills are not tied to one job: a confirmation filed under a job the
+  // selection left out still counts (base indexes; addConfirmedSkills uses only the term).
   const selection = tailored.selection;
-  const onPage = selection?.active ? reindexAnswers(baseContent, selection.content, answers) : answers;
-  const confirmations = skillConfirmations(onPage.filter((a) => isMustHaveAnchor(a.bullet)), mustHaveTerms);
+  const confirmations = skillConfirmations(answers.filter((a) => isMustHaveAnchor(a.bullet)), mustHaveTerms);
   const written = confirmations.length
     ? addConfirmedSkills({
         resume: tailored.resume,
@@ -288,6 +297,7 @@ export async function tailorAndSaveWith(store: TailorStore, input: TailorCoreInp
     pages: selection?.pages ?? 2,
     render: (c) => store.renderPdf(c as ResumeContent, templateId),
     count: (pdf) => countPdfPages(new Uint8Array(pdf)),
+    fill: (pdf) => lastPageFill(new Uint8Array(pdf)),
   });
   const content = fit.content as ResumeContent;
   const pdf = fit.pdf;
@@ -304,15 +314,17 @@ export async function tailorAndSaveWith(store: TailorStore, input: TailorCoreInp
   // Questions: the must-haves the candidate's record does not show at all, then the
   // writer's questions about bullets still on the page.
   const notOnBase = scoreMustHaves(mustHaveTerms, { base: baseContent, answers: answers.map((a) => affirmativeAnswerText(a.answer)), ownerStatements }).missing;
-  const questions = [
-    ...mustHaveQuestions({
+  // One list of MAX_QUESTIONS: every must-have question first, number questions in the slots left.
+  const questions = mergeQuestions(
+    mustHaveQuestions({
       content,
       terms: notOnBase,
       resumeText: JSON.stringify([baseContent, answers.map((a) => affirmativeAnswerText(a.answer)), ownerStatements]),
       answers,
     }),
-    ...stillOnPage(tailored.questions, content).slice(0, MAX_QUESTIONS),
-  ];
+    stillOnPage(tailored.questions, content),
+    MAX_QUESTIONS,
+  );
 
   const named = tailoredResumeName({ content, company: job.company, role: job.title });
   const fileName = input.replaceFileName || named.fileName;
@@ -384,7 +396,14 @@ export async function tailorAndSaveWith(store: TailorStore, input: TailorCoreInp
             trimmedBullets: selection.trimmedBullets,
             swaps: selection.swaps,
             notOnBase,
-            pageGuard: { renders: fit.renders, fits: fit.fits, trimmed: fit.trimmed, removedItems: fit.removedItems },
+            pageGuard: {
+              renders: fit.renders,
+              fits: fit.fits,
+              trimmed: fit.trimmed,
+              removedItems: fit.removedItems,
+              refilled: fit.refilled,
+              ...(fit.lastPageFill !== undefined ? { lastPageFill: Math.round(fit.lastPageFill * 100) / 100 } : {}),
+            },
           },
         }
       : {}),

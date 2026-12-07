@@ -47,11 +47,12 @@ export function stripVendor(term: string): string | null {
 
 /**
  * Generic trailing words a posting tacks onto a skill ("MCP Integration", "REST API
- * Development"). Dropped for matching only when a distinguishing core term remains.
+ * Development", "RAG pipeline"). Dropped for matching only when a distinguishing core term
+ * remains ("Data pipeline" keeps its suffix: "data" alone is too vague).
  */
 export const GENERIC_SUFFIXES = [
   "integration", "integrations", "development", "experience", "skills", "frameworks",
-  "framework", "expertise", "proficiency", "knowledge",
+  "framework", "expertise", "proficiency", "knowledge", "pipeline", "pipelines",
 ];
 
 /** Cores too vague to stand for a requirement on their own ("Web Development" is not "web"). */
@@ -165,6 +166,16 @@ export const MUST_HAVE_CONCEPTS: MustHaveConcept[] = [
       /\bconversational(?:ly)?\b[^\n]{0,60}\b(?:quer\w*|ask\w*|answer\w*|search\w*|interface)\b/,
       /\bnatural[- ]language (?:quer\w*|questions?|interface)\b/,
       /\b(?:llm|ai|bedrock|gpt|rag)[- ](?:powered |based )?assistants?\b/,
+    ],
+  },
+  // "Vector databases" is met by a named vector store (Pinecone, pgvector, FAISS, ...) or by
+  // vector search / a vector index. Plain "database", "search" or "embeddings" never is.
+  {
+    names: ["vector database", "vector db", "vector store", "vector search database", "vector databases/search"],
+    evidence: [
+      /\b(?:pinecone|weaviate|chroma(?:db)?|pgvector|faiss|milvus|qdrant|lancedb|turbopuffer|vespa)\b/,
+      /\bvector[- ](?:search\w*|stores?|index(?:es|ed|ing)?|indices|dbs?|databases?|similarity|retrieval)\b/,
+      /\b(?:opensearch|elasticsearch|redis|mongodb atlas)\b[^\n]{0,30}\bvectors?\b/,
     ],
   },
   {
