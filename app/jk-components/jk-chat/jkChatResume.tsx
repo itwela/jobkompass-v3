@@ -9,7 +9,7 @@
  */
 import { createPortal } from "react-dom";
 import { useLayoutEffect, useRef, useState } from "react";
-import { ChevronLeft, X } from "lucide-react";
+import { ChevronLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import JkResumePage from "@/app/jk-components/jk-onboarding/jkResumePage";
@@ -24,6 +24,7 @@ import type { ResumeContent } from "@/lib/resume/types";
 import type { Id } from "@/convex/_generated/dataModel";
 import JkSegmented from "@/app/jk-components/jk-app/jkSegmented";
 import { JkResumeScorecardLine } from "@/app/jk-components/jk-resume-questions/jkResumeQuestionsCard";
+import { JkMustHaveList, useMustHaves } from "@/app/jk-components/jk-resume-questions/jkMustHavesList";
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
@@ -31,8 +32,8 @@ const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 export function useChatArtifact(artifact: ChatArtifact | null | undefined) {
   const { resumes } = useJobKompassResume();
   const doc = artifact?.resumeId ? (resumes ?? []).find((r: any) => String(r._id) === String(artifact.resumeId)) : undefined;
-  // The live document first: an answers update rewrites its tailoring record in place, and the
-  // chat message's copy still describes the first pass.
+  // The document first: a rewrite in place (answers, confirmed must-haves) updates it, while
+  // the tool result keeps the first run.
   const tailoring: ResumeTailoring | undefined = (doc as any)?.tailoring ?? artifact?.tailoring;
   return {
     doc,
@@ -117,32 +118,23 @@ export function JkChatResultCard({ artifact, onOpen, onWriteLetter }: { artifact
   );
 }
 
-/** Must-haves score: segmented bar + what was left out (D02). */
-export function JkMustHaves({ tailoring }: { tailoring?: ResumeTailoring }) {
-  const mh = tailoring?.mustHaves;
-  if (!mh || mh.total === 0) return null;
+/** Must-haves score: segmented bar, then what matched and what was left out (D02). */
+export function JkMustHaves({ tailoring, resumeId }: { tailoring?: ResumeTailoring; resumeId?: string }) {
+  const mh = useMustHaves(resumeId, tailoring?.mustHaves);
+  const view = mh.view;
+  if (!view) return null;
   return (
     <div>
       <div className="flex items-baseline justify-between">
         <p className="text-[15px] font-medium leading-[18px] text-foreground">Must-haves</p>
-        <p className="font-mono text-[13px] font-medium text-foreground">{mh.met.length}/{mh.total}</p>
+        <p className="font-mono text-[13px] font-medium text-foreground">{view.metCount}/{view.total}</p>
       </div>
-      <div className="mt-[10px] flex gap-[6px]" aria-label={`${mh.met.length} of ${mh.total} must-haves on this resume`}>
-        {Array.from({ length: mh.total }, (_, i) => (
-          <span key={i} className={cn("h-[5px] flex-1 rounded-full", i < mh.met.length ? "bg-bar-4" : "bg-input")} />
+      <div className="mt-[10px] flex gap-[6px]" aria-hidden>
+        {Array.from({ length: view.total }, (_, i) => (
+          <span key={i} className={cn("h-[5px] flex-1 rounded-full", i < view.metCount ? "bg-bar-4" : "bg-input")} />
         ))}
       </div>
-      {mh.missing.length > 0 && (
-        <ul className="mt-[18px] space-y-[13px]">
-          {mh.missing.map((term) => (
-            <li key={term} className="flex items-center gap-3">
-              <X className="size-[13px] shrink-0 text-destructive" strokeWidth={2} aria-hidden />
-              <span className="min-w-0 flex-1 truncate text-[14px] leading-[17px] text-foreground">{term}</span>
-              <span className="shrink-0 font-mono text-[11px] text-subtle-foreground">left out, not on your resume</span>
-            </li>
-          ))}
-        </ul>
-      )}
+      <JkMustHaveList className="mt-[18px]" resumeId={resumeId} view={view} content={mh.content} tailored={mh.tailored} onFresh={mh.setFresh} />
     </div>
   );
 }
@@ -280,9 +272,9 @@ export function JkChatArtifactsPanel({ artifacts, selectedKey, onSelect }: { art
               <p className="mt-[10px] font-mono text-[9.5px] uppercase tracking-[0.12em] text-subtle-foreground" style={{ width: Math.max(240, Math.min(344, w - 164)), textAlign: "center" }}>
                 Page 1 of {pages ?? 1}
               </p>
-              <JkResumeScorecardLine scorecard={artifact.scorecard} className="mt-3" />
+              <JkResumeScorecardLine scorecard={artifact.scorecard} expandMustHaves={false} className="mt-3" />
               {(tailoring?.mustHaves?.total ?? 0) > 0 && (
-                <div className="mt-6 border-t border-border pt-[18px]"><JkMustHaves tailoring={tailoring} /></div>
+                <div className="mt-6 border-t border-border pt-[18px]"><JkMustHaves tailoring={tailoring} resumeId={artifact.resumeId} /></div>
               )}
               {artifact.resumeId && (
                 <div className="mt-6 border-t border-border pt-[18px]"><TemplateRow resumeId={artifact.resumeId} current={template} /></div>
@@ -328,11 +320,11 @@ export function JkChatChangesSheet({ artifact, onClose }: { artifact: ChatArtifa
           )}
         </div>
       </div>
-      <div className="absolute inset-x-0 bottom-0 rounded-t-[20px] border-t border-input bg-card px-5 pb-[max(16px,env(safe-area-inset-bottom))] pt-[10px]">
+      <div className="absolute inset-x-0 bottom-0 max-h-[85dvh] overflow-y-auto rounded-t-[20px] border-t border-input bg-card px-5 pb-[max(16px,env(safe-area-inset-bottom))] pt-[10px]">
         <div className="mx-auto w-full max-w-[560px]">
           <span aria-hidden className="mx-auto block h-1 w-10 rounded-full bg-border-strong" />
           <p className="mt-[22px] font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-subtle-foreground">What changed and why</p>
-          <JkResumeScorecardLine scorecard={artifact.scorecard} className="mt-2" />
+          <JkResumeScorecardLine scorecard={artifact.scorecard} resumeId={artifact.resumeId} className="mt-2" />
           {changes.length > 0 ? (
             <ul className="mt-4 space-y-[18px]">
               {changes.map((c) => (
