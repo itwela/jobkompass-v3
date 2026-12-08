@@ -138,7 +138,7 @@ export default function JkPublicHeader({
                   initial={{ opacity: 0, y: -10 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.5, delay: 0.35, ease: [0.16, 1, 0.3, 1] }}
-                  className={overlay && showNav ? "hidden lg:block" : undefined}
+                  className={showNav ? "hidden lg:block" : undefined}
                 >
                   <Link href="/auth">
                     <Button variant="ghost" size="sm" className={overlay ? "px-3 text-[15px] text-hero-ink hover:bg-hero-ink/10 hover:text-hero-ink" : undefined}>

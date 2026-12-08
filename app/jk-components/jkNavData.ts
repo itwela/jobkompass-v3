@@ -61,12 +61,13 @@ export const NAV_MENUS: NavMenu[] = [
   {
     id: "resources",
     label: "Resources",
-    note: "Roadmap, FAQ, contact",
+    note: "Roadmap, blog, FAQ, contact",
     groups: [
       {
         title: "Resources",
         items: [
           { label: "Roadmap", note: "What's live and what we build next", href: "/roadmap", tag: "New" },
+          { label: "Blog", note: "Guides on resumes, cover letters and tracking", href: "/blog" },
           { label: "FAQ", note: "Answers before you sign up", href: "/#faq" },
           { label: "Contact", note: "Questions, bugs and ideas", href: "/contact" },
         ],

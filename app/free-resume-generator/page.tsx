@@ -475,7 +475,7 @@ export default function FreeResumeGeneratorPage() {
       'Download formatted resume',
       'No signup required to access',
     ],
-    url: 'https://jobkompass.com/free-resume-generator',
+    url: 'https://www.myjobkompass.com/free-resume-generator',
     author: { '@type': 'Organization', name: 'JobKompass' },
   };
 

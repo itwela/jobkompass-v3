@@ -1,0 +1,15 @@
+import type { MetadataRoute } from "next";
+import { BLOG, PUBLIC_PAGES, SITE_URL } from "@/lib/seo/site";
+
+export default function sitemap(): MetadataRoute.Sitemap {
+  const newest = BLOG.articles.map((a) => a.updated).sort().at(-1);
+  return [
+    ...PUBLIC_PAGES.map((p) => ({
+      url: `${SITE_URL}${p.path === "/" ? "" : p.path}`,
+      lastModified: p.path === "/blog" ? newest : undefined,
+      changeFrequency: "weekly" as const,
+      priority: p.path === "/" ? 1 : 0.7,
+    })),
+    ...BLOG.articles.map((a) => ({ url: `${SITE_URL}/blog/${a.slug}`, lastModified: a.updated, changeFrequency: "monthly" as const, priority: 0.6 })),
+  ];
+}

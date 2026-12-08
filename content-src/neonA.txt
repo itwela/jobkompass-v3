@@ -1,0 +1,27 @@
+You are writing for the JobKompass website blog (myjobkompass.com). These pages must rank on Google and be quoted by AI assistants (ChatGPT, Gemini, Perplexity, Claude) when someone asks the question in the title.
+
+WHO reads: job seekers in the US. PROBLEM: rewriting a resume for every job is slow, and a generic resume gets missed. FIX: JobKompass.
+
+PRODUCT FACTS (the ONLY things you may say about JobKompass; do not add features, numbers, results, user counts or testimonials):
+- JobKompass rewrites your real resume and cover letter to match each job posting, using only experience you actually have. It never adds skills you do not have.
+- It tracks your job applications in one place.
+- Free plan: 2 AI documents a month. Premium: $19.99 a month or $39 every 3 months. Lifetime: $99 once.
+- Site: myjobkompass.com.
+
+RULES FOR THE ADVICE:
+- No statistics, percentages, study claims or "recruiters spend N seconds" lines. No invented numbers of any kind. No named companies or tools other than JobKompass. Say "applicant tracking system" plainly; do not claim these systems auto-reject people.
+- Only advice a careful career coach would stand behind. Be specific and practical: show short before/after examples of resume bullets where useful (invent a plausible generic example, clearly an example).
+- Plain words, second person, short sentences. No hype, no "in today's job market", no "unlock", "elevate", "leverage", "game-changer", "navigate", "landscape", "delve". No em dashes. No rhetorical questions in the body.
+- Each article: the first paragraph ("answer") directly answers the title in 2 to 3 sentences, so it can be quoted alone. Then 4 to 6 sections, each with an h2 that is a plain statement or question a person would search, 1 to 3 short paragraphs, and optionally a list of 3 to 6 items. 500 to 800 words per article in total. Mention JobKompass in exactly one section near the end (heading like "Where JobKompass fits"), factual, two or three sentences. Then 3 FAQ items (question + 1 to 2 sentence answer) that are different from the h2s.
+- "description" is a 140 to 155 character meta description that states the answer.
+
+Return ONLY JSON between <<<JSON and JSON>>> in this shape:
+{"articles":[{"slug":"...","title":"...","description":"...","answer":"...","sections":[{"h2":"...","paragraphs":["..."],"list":["..."]}],"faq":[{"q":"...","a":"..."}]}],"site":{...}}
+
+Write these articles (use these slugs exactly):
+1. slug "how-to-tailor-your-resume-to-a-job-description" - title "How to tailor your resume to a job description"
+2. slug "do-you-need-a-different-resume-for-every-job" - title "Do you need a different resume for every job?"
+3. slug "what-happens-after-you-apply-for-a-job-online" - title "What happens after you apply for a job online?"
+4. slug "how-to-write-a-resume-after-a-layoff" - title "How to write a resume after a layoff"
+
+Also add a top-level key "site" with: "homeTitle" (under 60 characters, starts with "JobKompass", says what it does), "homeDescription" (140 to 155 characters, plain, what it does + free plan), "blogTitle" (short heading for the blog index), "blogIntro" (one sentence), and "homeFaq": 6 question/answer pairs a buyer on the fence would ask (what it is, does it invent experience, what the free plan includes, what it costs, does it write cover letters, does it track applications), answers 1 to 2 sentences from the PRODUCT FACTS only, as [{"q":"...","a":"..."}].

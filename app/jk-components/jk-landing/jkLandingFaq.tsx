@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from "react";
-import { AnimatePresence, motion } from "framer-motion";
+import { motion } from "framer-motion";
 import { Plus } from "lucide-react";
 import { cn } from "@/lib/utils";
 import JkArt from "../jkArt";
@@ -36,20 +36,17 @@ export default function JkLandingFaq() {
                     {item.question}
                     <Plus className={cn("size-3.5 shrink-0 lg:size-4 text-muted-foreground transition-transform duration-200", isOpen && "rotate-45")} />
                   </button>
-                  <AnimatePresence initial={false}>
-                    {isOpen && (
-                      <motion.div
-                        id={`faq-answer-${i}`}
-                        initial={{ height: 0, opacity: 0 }}
-                        animate={{ height: "auto", opacity: 1 }}
-                        exit={{ height: 0, opacity: 0 }}
-                        transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
-                        className="overflow-hidden"
-                      >
-                        <p className="max-w-2xl pb-5 text-sm leading-relaxed text-muted-foreground lg:pb-6 lg:text-base">{item.answer}</p>
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
+                  {/* Always in the page (closed = zero height) so search engines and AI readers get the answers. */}
+                  <motion.div
+                    id={`faq-answer-${i}`}
+                    initial={false}
+                    animate={{ height: isOpen ? "auto" : 0, opacity: isOpen ? 1 : 0 }}
+                    transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
+                    className="overflow-hidden"
+                    aria-hidden={!isOpen}
+                  >
+                    <p className="max-w-2xl pb-5 text-sm leading-relaxed text-muted-foreground lg:pb-6 lg:text-base">{item.answer}</p>
+                  </motion.div>
                 </li>
               );
             })}

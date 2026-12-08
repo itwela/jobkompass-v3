@@ -4,6 +4,10 @@ import { JetBrains_Mono } from "next/font/google";
 import localFont from "next/font/local";
 import { JobKompassThemeProvider } from "@/providers/jkThemeProvider";
 import "./globals.css";
+import JsonLd from "@/lib/seo/jsonLd";
+import { BLOG, PRODUCT_FACTS, SITE_URL } from "@/lib/seo/site";
+import { CHROME_EXTENSION_URL, SOCIAL_LINKS } from "@/app/lib/constants";
+import { LIFETIME_PRICE, PREMIUM_MONTHLY, PREMIUM_QUARTERLY } from "@/app/jk-components/jkPlanData";
 
 const creato = localFont({
   src: [
@@ -37,84 +41,74 @@ import { JkToastProvider } from "@/providers/jkToastProvider";
 import { SubscriptionProvider } from "@/providers/jkSubscriptionProvider";
 
 export const metadata: Metadata = {
-  title: {
-    default: "JobKompass - Career Management Platform | Organize Your Job Search",
-    template: "%s | JobKompass"
-  },
-  description: "100% AI-powered career management platform. Manage your job search with artificial intelligence, organize applications, and create tailored resumes and cover letters using advanced AI technology. Chat with AI to refine and improve your documents with intelligent career guidance.",
-  keywords: [
-    "AI career management",
-    "artificial intelligence job search",
-    "AI resume builder",
-    "AI cover letter generator",
-    "AI-powered career platform",
-    "100% AI job tracker",
-    "AI career guidance",
-    "AI interview prep",
-    "GPT-powered resume builder",
-    "machine learning job search",
-    "AI document refinement",
-    "intelligent career management",
-    "AI job application tracker",
-    "AI-powered ATS optimization",
-    "artificial intelligence career assistant",
-    "job search",
-    "career management",
-    "resume builder",
-    "cover letter generator",
-    "job application tracker",
-    "career guidance",
-    "interview prep",
-    "AI resume",
-    "ATS optimization",
-    "job organizer"
-  ],
+  metadataBase: new URL(SITE_URL),
+  title: { default: BLOG.site.homeTitle, template: "%s | JobKompass" },
+  description: BLOG.site.homeDescription,
+  applicationName: "JobKompass",
   authors: [{ name: "JobKompass" }],
   creator: "JobKompass",
   publisher: "JobKompass",
+  // "./" resolves against each route, so every page that sets nothing gets its own address.
+  alternates: { canonical: "./" },
   openGraph: {
     type: "website",
     locale: "en_US",
-    url: "https://myjobkompass.com",
+    url: SITE_URL,
     siteName: "JobKompass",
-    title: "JobKompass - 100% AI-Powered Career Management Platform",
-    description: "AI-powered career management platform using artificial intelligence. Manage your job search with AI, organize applications, and create tailored resumes and cover letters using advanced AI technology. Chat with AI to refine and improve your documents with intelligent career guidance.",
-    images: [
-      {
-        url: "/images/jobkompass_logo.png",
-        width: 1200,
-        height: 630,
-        alt: "JobKompass - Career Management Platform",
-      },
-    ],
+    title: BLOG.site.homeTitle,
+    description: BLOG.site.homeDescription,
+    images: [{ url: "/images/jobkompass_logo.png", width: 1200, height: 630, alt: "JobKompass" }],
   },
   twitter: {
     card: "summary_large_image",
-    title: "JobKompass - Career Management Platform",
-    description: "Manage your job search, organize applications, and create tailored resumes and cover letters—all in one place.",
+    title: BLOG.site.homeTitle,
+    description: BLOG.site.homeDescription,
     images: ["/images/jobkompass_logo.png"],
   },
   robots: {
     index: true,
     follow: true,
-    googleBot: {
-      index: true,
-      follow: true,
-      "max-video-preview": -1,
-      "max-image-preview": "large",
-      "max-snippet": -1,
-    },
-  },
-  verification: {
-    // Add your verification codes here when available
+    googleBot: { index: true, follow: true, "max-video-preview": -1, "max-image-preview": "large", "max-snippet": -1 },
   },
   icons: {
-    icon: [
-      { url: '/favicon.ico', sizes: 'any' },
-    ],
-    shortcut: '/favicon.ico',
-    apple: '/favicon.ico',
+    icon: [{ url: "/favicon.ico", sizes: "any" }],
+    shortcut: "/favicon.ico",
+    apple: "/favicon.ico",
   },
+};
+
+// Who we are and what the product is, for search engines and AI assistants. On every page.
+const ORG_ID = `${SITE_URL}/#organization`;
+const siteJsonLd = {
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "Organization",
+      "@id": ORG_ID,
+      name: "JobKompass",
+      url: SITE_URL,
+      logo: `${SITE_URL}/images/jobkompass_logo.png`,
+      sameAs: [SOCIAL_LINKS.tiktok, SOCIAL_LINKS.instagram, SOCIAL_LINKS.youtube, CHROME_EXTENSION_URL],
+    },
+    { "@type": "WebSite", "@id": `${SITE_URL}/#website`, url: SITE_URL, name: "JobKompass", publisher: { "@id": ORG_ID } },
+    {
+      "@type": "SoftwareApplication",
+      "@id": `${SITE_URL}/#app`,
+      name: "JobKompass",
+      url: SITE_URL,
+      applicationCategory: "BusinessApplication",
+      operatingSystem: "Web",
+      description: BLOG.site.homeDescription,
+      featureList: PRODUCT_FACTS,
+      publisher: { "@id": ORG_ID },
+      offers: [
+        { "@type": "Offer", name: "Free", price: "0", priceCurrency: "USD" },
+        { "@type": "Offer", name: "Premium, monthly", price: PREMIUM_MONTHLY.price.replace("$", ""), priceCurrency: "USD" },
+        { "@type": "Offer", name: "Premium, every 3 months", price: PREMIUM_QUARTERLY.price.replace("$", ""), priceCurrency: "USD" },
+        { "@type": "Offer", name: "Lifetime", price: LIFETIME_PRICE.replace("$", ""), priceCurrency: "USD" },
+      ],
+    },
+  ],
 };
 
 export default function RootLayout({
@@ -143,6 +137,7 @@ export default function RootLayout({
                           <script dangerouslySetInnerHTML={{ __html: themeScript }} />
                         </head>
                         <body className={`${creato.className} antialiased min-h-screen bg-background text-foreground`}>
+                          <JsonLd data={siteJsonLd} />
                           {children}
                         </body>
                       </html>

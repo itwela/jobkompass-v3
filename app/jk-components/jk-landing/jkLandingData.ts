@@ -1,3 +1,5 @@
+import { BLOG } from "@/lib/seo/site";
+
 // Copy for the landing page. Kept in one place so sections stay presentational.
 
 
@@ -6,11 +8,9 @@ export interface FAQItem {
   answer: string;
 }
 
+// The first six are the questions a buyer on the fence asks (content/blog.json, written by Neon).
 export const faqData: FAQItem[] = [
-  {
-    question: "What is JobKompass?",
-    answer: "JobKompass is a career management platform that helps you organize your job search, manage resumes, and streamline your application process. It's designed to make your career journey more efficient and organized."
-  },
+  ...BLOG.site.homeFaq.map((f) => ({ question: f.q, answer: f.a })),
   {
     question: "How do I get started?",
     answer: "Simply click Get started to begin. You can upload a PDF resume in My Documents and we'll extract it, or paste your resume into Chat and ask the AI to tweak or create one for you. Add your first job in My Jobs and the platform will guide you through the rest."
@@ -22,10 +22,6 @@ export const faqData: FAQItem[] = [
   {
     question: "Can I customize my resume?",
     answer: "Yes. We currently offer one resume template, with more on the way soon. You can still customize your resume for each job—edit, format, and tailor it to match specific job requirements."
-  },
-  {
-    question: "How do I track my job applications?",
-    answer: "You can add jobs to your dashboard and track their status. The platform helps you organize applications by company, position, and status, making it easy to stay on top of your job search."
   },
   {
     question: "What is the JobKompass CLI, and do I need it?",

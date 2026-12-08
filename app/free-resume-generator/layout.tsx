@@ -22,7 +22,7 @@ export const metadata: Metadata = {
     title: 'Free Resume Generator — Extract & Format Your Resume Instantly | JobKompass',
     description:
       'Paste your resume text — we\'ll extract and format it into a professional PDF for free. Extract experience, education, skills automatically. Download a professionally formatted PDF.',
-    url: 'https://jobkompass.com/free-resume-generator',
+    url: 'https://www.myjobkompass.com/free-resume-generator',
     siteName: 'JobKompass',
     type: 'website',
   },
@@ -32,7 +32,7 @@ export const metadata: Metadata = {
     description: 'Paste your resume text. We extract and format it into a professional PDF. Download in seconds.',
   },
   alternates: {
-    canonical: 'https://jobkompass.com/free-resume-generator',
+    canonical: 'https://www.myjobkompass.com/free-resume-generator',
   },
   robots: {
     index: true,

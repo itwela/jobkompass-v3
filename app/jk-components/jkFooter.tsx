@@ -20,6 +20,7 @@ const COLUMNS: { heading: string; links: { label: string; href: string }[] }[] =
     links: [
       { label: "Free resume generator", href: "/free-resume-generator" },
       { label: "Roadmap", href: "/roadmap" },
+      { label: "Blog", href: "/blog" },
       { label: "FAQ", href: "/#faq" },
     ],
   },
@@ -51,6 +52,7 @@ const PHONE_COLUMNS: typeof COLUMNS = [
       { label: "Pricing", href: "/pricing" },
       { label: "Free resume generator", href: "/free-resume-generator" },
       { label: "Roadmap", href: "/roadmap" },
+      { label: "Blog", href: "/blog" },
       { label: "Contact", href: "/contact" },
       { label: "Privacy", href: "/privacy" },
       { label: "Terms", href: "/terms" },
