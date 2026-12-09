@@ -6,6 +6,7 @@ import { api } from "@/convex/_generated/api";
 import { isDeleteConfirmed } from "@/convex/accountTables";
 import { billingCaller } from "@/lib/billing/caller";
 import { stopBilling } from "@/lib/account/stripeStop";
+import { eraseAnalytics } from "@/lib/account/posthogErase";
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || "sk_test_default", {
   apiVersion: "2025-12-15.clover",
@@ -16,6 +17,7 @@ const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || "sk_test_default", {
  *  1. Cancel every Stripe subscription that could still charge them. If that fails, stop:
  *     nothing has been deleted and they can try again.
  *  2. Delete the account in Convex (convex/account.ts deleteMyAccount).
+ *  3. Erase their analytics from PostHog (best effort, lib/account/posthogErase.ts).
  * The customer comes from the session, never from the request body.
  */
 export async function POST(request: NextRequest) {
@@ -45,6 +47,8 @@ export async function POST(request: NextRequest) {
     const convex = new ConvexHttpClient(convexUrl);
     convex.setAuth(token);
     await convex.mutation(api.account.deleteMyAccount, { serverSecret, confirm: body.confirm });
+    const analytics = await eraseAnalytics([caller.userId]);
+    if (analytics !== "erased") console.warn(`[Account] Analytics for ${caller.userId}: ${analytics}`);
     return NextResponse.json({ deleted: true });
   } catch (error: any) {
     console.error("[Account] Delete failed:", error);

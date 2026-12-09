@@ -5,6 +5,7 @@ import { ConvexHttpClient } from "convex/browser";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { stopBilling } from "@/lib/account/stripeStop";
+import { eraseAnalytics } from "@/lib/account/posthogErase";
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || "sk_test_default", {
   apiVersion: "2025-12-15.clover",
@@ -52,7 +53,8 @@ export async function POST(request: NextRequest) {
     for (const customerId of found.stripeCustomerIds) cancelled.push(...(await stopBilling(stripe, customerId)));
     await convex.mutation(api.account.operatorDelete, { serverSecret, userId: found.userId as Id<"users"> });
     console.log(`[Account] Operator deleted ${found.userId}; cancelled ${cancelled.length} subscription(s)`);
-    return NextResponse.json({ deleted: true, userId: found.userId, cancelledSubscriptions: cancelled });
+    const analytics = await eraseAnalytics([found.userId]);
+    return NextResponse.json({ deleted: true, userId: found.userId, cancelledSubscriptions: cancelled, analytics });
   } catch (error: any) {
     console.error("[Account] Operator delete failed:", error);
     return NextResponse.json({ error: error?.message || "Delete failed; nothing was removed from the account" }, { status: 500 });
