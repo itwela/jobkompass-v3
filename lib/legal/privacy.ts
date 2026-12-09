@@ -147,7 +147,7 @@ export const PRIVACY: LegalDoc = {
             "Free resume generator queue entries are removed after one day. Password reset codes expire after 20 minutes.",
             "Messages sent through the contact form are kept until your request is handled and for our records afterwards, or until you ask us to delete them.",
             "The analytics cookie lasts up to one year and is removed as soon as you decline.",
-            "Analytics events, if you accepted analytics, are stored under a random account id and not under your name or email. After you delete your account that id no longer points to anyone. Email us if you want those events erased as well.",
+            "Analytics events, if you accepted analytics, are stored under a random account id and not under your name or email. When you delete your account we ask PostHog to delete that analytics profile, its events and any session recordings. PostHog removes the profile within minutes and clears the events in its next scheduled clean-up, and its backups age out after that.",
             "Email change and verification codes expire after 20 minutes.",
           ],
         },
