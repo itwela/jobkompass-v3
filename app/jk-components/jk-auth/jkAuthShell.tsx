@@ -56,10 +56,12 @@ export default function JkAuthShell({
           <JkEnter />
           <div key={enterKey} data-enter className="w-full lg:max-w-[400px]">{children}</div>
         </main>
-        <p className="px-5 pb-8 pt-10 text-center font-mono text-[8px] uppercase leading-[11px] tracking-[0.06em] text-subtle-foreground lg:mx-auto lg:w-[400px] lg:px-0 lg:pb-[45px] lg:pt-0 lg:text-left lg:text-[9.5px] lg:leading-[13px] lg:tracking-[0.126em]">
-          By continuing you agree to the{" "}
-          <Link href="/terms" className="transition-colors hover:text-foreground">terms</Link> and{" "}
-          <Link href="/privacy" className="transition-colors hover:text-foreground">privacy policy</Link>
+        <p className="px-5 pb-8 pt-10 text-center text-[12.5px] leading-[19px] text-muted-foreground lg:mx-auto lg:w-[400px] lg:px-0 lg:pb-[45px] lg:pt-0 lg:text-left">
+          <Link href="/terms" className="underline decoration-border-strong underline-offset-[3px] transition-colors hover:text-foreground">Terms</Link>
+          <span aria-hidden className="mx-2 text-subtle-foreground">·</span>
+          <Link href="/privacy" className="underline decoration-border-strong underline-offset-[3px] transition-colors hover:text-foreground">Privacy</Link>
+          <span aria-hidden className="mx-2 text-subtle-foreground">·</span>
+          <Link href="/privacy-choices" className="underline decoration-border-strong underline-offset-[3px] transition-colors hover:text-foreground">Privacy choices</Link>
         </p>
       </div>
     </div>

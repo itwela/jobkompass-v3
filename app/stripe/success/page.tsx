@@ -85,7 +85,7 @@ export default function StripeSuccessPage() {
         <CheckCircle className="h-16 w-16 mx-auto text-ok" />
         <h1 className="text-2xl font-bold">Payment Successful!</h1>
         <p className="text-muted-foreground">
-          Your subscription has been activated. Redirecting you to the app...
+          Your plan is active. Redirecting you to the app...
         </p>
         <Link href="/app">
           <Button>Go to App</Button>

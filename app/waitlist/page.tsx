@@ -1,5 +1,7 @@
 'use client'
 
+import JkAgreement from "@/app/jk-components/jk-legal/jkAgreement"
+import { AGREEMENT_COPY } from "@/lib/legal/copy"
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -124,6 +126,7 @@ export default function WaitlistPage() {
             >
               {isSubmitting ? "Submitting..." : "Join Waitlist"}
             </Button>
+            <JkAgreement text={AGREEMENT_COPY.contact} className="text-center" />
           </form>
 
           <div className="text-center pt-4">

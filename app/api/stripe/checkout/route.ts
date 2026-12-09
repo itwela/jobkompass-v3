@@ -1,3 +1,4 @@
+import { BILLING_COPY } from "@/lib/legal/copy";
 import { NextRequest, NextResponse } from "next/server";
 import Stripe from "stripe";
 import { resolveCheckout } from "@/lib/billing/catalog";
@@ -24,6 +25,12 @@ const LIVE_STATUSES = new Set(["active", "trialing", "past_due"]);
  * subscription is allowed; the webhook stops that subscription from renewing once
  * Lifetime is paid. 409 { error } only for someone who already owns Lifetime.
  */
+/** The renewal terms for Stripe's payment page, with the terms of service as a real link. */
+function checkoutTerms(mode: "subscription" | "payment", baseUrl: string): string {
+  const text = mode === "subscription" ? BILLING_COPY.checkoutSubscription : BILLING_COPY.checkoutLifetime;
+  return text.replace("{terms}", `[terms of service](${baseUrl}/terms)`);
+}
+
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json().catch(() => ({}));
@@ -106,7 +113,8 @@ export async function POST(request: NextRequest) {
       success_url: `${baseUrl}/stripe/success?session_id={CHECKOUT_SESSION_ID}${planQuery}`,
       cancel_url: `${baseUrl}/pricing`,
       metadata,
-      ...(lifetimeNote ? { custom_text: { submit: { message: lifetimeNote } } } : {}),
+      // Shown above the pay button: the renewal terms and the agreement to the terms of service.
+      custom_text: { submit: { message: [lifetimeNote, checkoutTerms(entry.mode, baseUrl)].filter(Boolean).join(" ") } },
       ...(entry.mode === "subscription"
         ? {
             subscription_data: {

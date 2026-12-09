@@ -1,5 +1,5 @@
 import { v } from "convex/values";
-import { mutation, query } from "./_generated/server";
+import { mutation, query, internalQuery } from "./_generated/server";
 import { sanitizeEmail, sanitizeInput } from "./inputSanitizer";
 
 export const submissionTypes = {
@@ -71,8 +71,8 @@ export const checkEmail = query({
   },
 });
 
-// List all email list entries (admin - can be protected later)
-export const list = query({
+// Internal only: this returns personal data, so it must never be callable from the public API.
+export const list = internalQuery({
   args: {
     submissionType: v.optional(v.string()),
   },

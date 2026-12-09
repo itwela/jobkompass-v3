@@ -1,4 +1,4 @@
-import { Analytics } from "@vercel/analytics/next"  
+import { JkConsentBanner, JkVercelAnalytics } from "@/app/jk-components/jk-legal/jkConsent";
 import type { Metadata } from "next";
 import { JetBrains_Mono } from "next/font/google";
 import localFont from "next/font/local";
@@ -120,7 +120,7 @@ export default function RootLayout({
 }>) {
   return (
     <>
-    <Analytics/>
+    <JkVercelAnalytics />
     <ConvexAuthNextjsServerProvider>
       <JkConvexProviders>
         <JkAuthProvider>
@@ -141,6 +141,7 @@ export default function RootLayout({
                         <body className={`${creato.className} antialiased min-h-screen bg-background text-foreground`}>
                           <JsonLd data={siteJsonLd} />
                           {children}
+                          <JkConsentBanner />
                         </body>
                       </html>
                         </JkToastProvider>

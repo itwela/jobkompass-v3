@@ -1,5 +1,7 @@
 'use client'
 
+import JkAgreement from "@/app/jk-components/jk-legal/jkAgreement"
+import { AGREEMENT_COPY } from "@/lib/legal/copy"
 import { useState } from 'react'
 import JkPublicHeader from "@/app/jk-components/jkPublicHeader"
 import JkFooter from "@/app/jk-components/jkFooter"
@@ -200,6 +202,7 @@ export default function ContactPage() {
                     </>
                   )}
                 </Button>
+                <JkAgreement text={AGREEMENT_COPY.contact} className="text-center" />
               </form>
             </div>
           </div>

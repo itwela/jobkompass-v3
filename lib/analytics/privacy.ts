@@ -5,6 +5,24 @@
  */
 
 export const OPT_OUT_STORAGE_KEY = "jk_analytics_opt_out";
+/** The visitor's answer to the consent card: JSON {analytics: boolean, at: ISO date, v: 1}. */
+export const CONSENT_STORAGE_KEY = "jk_consent_v1";
+/** Fired on window whenever the answer changes, so open pages react at once. */
+export const CONSENT_EVENT = "jk:consent";
+
+export type ConsentAnswer = "granted" | "declined" | "unset";
+
+export function parseConsent(raw: string | null | undefined): ConsentAnswer {
+  if (!raw) return "unset";
+  try {
+    const value = JSON.parse(raw) as { analytics?: unknown };
+    if (value && value.analytics === true) return "granted";
+    if (value && value.analytics === false) return "declined";
+  } catch {
+    return "unset";
+  }
+  return "unset";
+}
 
 const EMAIL_RE = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g;
 
@@ -99,19 +117,32 @@ export type AnalyticsSignals = {
   doNotTrack?: string | null;
   globalPrivacyControl?: boolean;
   optOut?: string | null;
+  consent?: ConsentAnswer;
 };
 
-export function isTrackingDeclined(signals: AnalyticsSignals): boolean {
-  if (signals.optOut === "1") return true;
+/** The browser itself is asking not to be tracked (Global Privacy Control or Do Not Track). */
+export function hasBrowserPrivacySignal(signals: AnalyticsSignals): boolean {
   const dnt = signals.doNotTrack;
-  if (dnt === "1" || dnt === "yes") return true;
-  if (signals.globalPrivacyControl === true) return true;
-  return false;
+  return dnt === "1" || dnt === "yes" || signals.globalPrivacyControl === true;
+}
+
+/** The visitor said no: by the consent card, the old opt-out key, or a browser signal. */
+export function hasRefusedTracking(signals: AnalyticsSignals): boolean {
+  return signals.optOut === "1" || signals.consent === "declined" || hasBrowserPrivacySignal(signals);
+}
+
+/**
+ * Cookie-based analytics (PostHog: page visits, heatmaps, masked recordings) is opt-in.
+ * It runs only after the visitor accepts, and never when they or their browser refused.
+ */
+export function isTrackingDeclined(signals: AnalyticsSignals): boolean {
+  if (hasRefusedTracking(signals)) return true;
+  return signals.consent !== "granted";
 }
 
 export function readBrowserTrackingSignals(): AnalyticsSignals {
   if (typeof window === "undefined") {
-    return { doNotTrack: null, globalPrivacyControl: false, optOut: null };
+    return { doNotTrack: null, globalPrivacyControl: false, optOut: null, consent: "unset" };
   }
   const nav = navigator as Navigator & {
     msDoNotTrack?: string;
@@ -119,8 +150,10 @@ export function readBrowserTrackingSignals(): AnalyticsSignals {
   };
   const win = window as Window & { doNotTrack?: string };
   let optOut: string | null = null;
+  let consent: ConsentAnswer = "unset";
   try {
     optOut = window.localStorage.getItem(OPT_OUT_STORAGE_KEY);
+    consent = parseConsent(window.localStorage.getItem(CONSENT_STORAGE_KEY));
   } catch {
     optOut = null;
   }
@@ -128,6 +161,7 @@ export function readBrowserTrackingSignals(): AnalyticsSignals {
     doNotTrack: nav.doNotTrack || win.doNotTrack || nav.msDoNotTrack || null,
     globalPrivacyControl: nav.globalPrivacyControl === true,
     optOut,
+    consent,
   };
 }
 

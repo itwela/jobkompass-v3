@@ -17,11 +17,11 @@ export const faqData: FAQItem[] = [
   },
   {
     question: "Is my data secure?",
-    answer: "Yes, we take data security seriously. All your information is encrypted and stored securely. We never share your personal data with third parties."
+    answer: "JobKompass uses an encrypted connection between your browser and the site. Resumes, job postings, and chat messages are sent to AI model providers through OpenRouter to write documents, and payments go through Stripe. Site analytics use PostHog and Vercel Analytics based on your privacy choices, and we do not sell personal data or show ads."
   },
   {
     question: "Can I customize my resume?",
-    answer: "Yes. We currently offer one resume template, with more on the way soon. You can still customize your resume for each job—edit, format, and tailor it to match specific job requirements."
+    answer: "Yes. JobKompass includes three resume templates. Jake is free, while Joseph and Mar require a paid plan. You can still customize your resume for each job—edit, format, and tailor it to match specific job requirements."
   },
   {
     question: "What is the JobKompass CLI, and do I need it?",

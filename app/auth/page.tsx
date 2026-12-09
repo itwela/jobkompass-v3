@@ -1,5 +1,7 @@
 'use client'
 
+import JkAgreement from "@/app/jk-components/jk-legal/jkAgreement"
+import { AGREEMENT_COPY } from "@/lib/legal/copy"
 import { useState, useEffect, useRef } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
@@ -121,6 +123,7 @@ export default function AuthPage() {
             <GoogleG className="size-[18px] shrink-0" />
             {googleLoading ? "Opening Google…" : "Continue with Google"}
           </Button>
+          <div className="jk-enter" style={{ "--i": 3.5 } as React.CSSProperties}><JkAgreement text={AGREEMENT_COPY.google} className="mt-2.5 text-center lg:text-left" /></div>
           <div aria-hidden style={{ "--i": 4 } as React.CSSProperties} className="jk-enter mt-[26px] hidden items-center gap-[23px] lg:flex">
             <span className="h-px flex-1 bg-border" />
             <span className="font-mono text-[10px] leading-[13px] tracking-[0.12em] text-subtle-foreground">OR</span>
@@ -161,6 +164,7 @@ export default function AuthPage() {
         <Button type="submit" disabled={authLoading} style={{ "--i": 8 } as React.CSSProperties} className={cn("jk-enter", primaryCls, isSignUp ? "mt-9 lg:mt-[38px]" : "mt-8 lg:mt-9")}>
           {authLoading ? "One moment…" : isSignUp ? "Create account" : "Sign in"}
         </Button>
+        {isSignUp && <div className="jk-enter" style={{ "--i": 8.5 } as React.CSSProperties}><JkAgreement text={AGREEMENT_COPY.signup} className="mt-3 text-center lg:text-left" /></div>}
       </form>
 
       <p style={{ "--i": 9 } as React.CSSProperties} className={cn("jk-enter text-center text-[14px] leading-[17px] text-muted-foreground lg:text-left", isSignUp ? "mt-[19px] lg:mt-[22px]" : "mt-[23px]")}>

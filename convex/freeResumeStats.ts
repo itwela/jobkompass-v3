@@ -1,13 +1,14 @@
 import { v } from "convex/values";
-import { mutation, query } from "./_generated/server";
+import { mutation, query, internalQuery } from "./_generated/server";
 import { planRank, RANK_FREE } from "./plans";
 
 const FREE_RESUME_LIMIT = 2;
 
 /**
  * Get count of free resume generations for an email (for limit enforcement).
+ * Internal only: it reveals whether an email has used the generator.
  */
-export const getCountByEmail = query({
+export const getCountByEmail = internalQuery({
   args: { email: v.string() },
   handler: async (ctx, args) => {
     const normalized = args.email.trim().toLowerCase();

@@ -1,0 +1,123 @@
+/* Consent card, privacy switches and the legal pages. Site tokens only.
+   The legal pages reuse the blog's article layout (.jk-blog); the rules here are what a legal page adds. */
+
+/* ── Consent card: bottom left on wide screens, full width at the bottom of a phone ── */
+.jk-consent {
+  --tone: var(--bar-3);
+  --tone-ink: color-mix(in srgb, var(--bar-3) 70%, var(--foreground));
+  position: fixed;
+  left: 20px;
+  bottom: 20px;
+  z-index: 70;
+  width: min(400px, calc(100vw - 40px));
+  padding: 20px 20px 16px;
+  border-radius: 20px;
+  border-width: 1px;
+  border-style: solid;
+  animation: jk-consent-in 0.45s 0.6s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+/* The glow card's wash is translucent; a fixed card needs a solid base so page text never shows through. */
+.jk-consent.jk-step-glow { background-color: var(--card); }
+@keyframes jk-consent-in {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: none; }
+}
+@media (max-width: 640px) {
+  .jk-consent { left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); width: auto; padding: 18px 18px 14px; }
+  /* Inside the app the tab bar sits at the bottom: clear it. */
+  .jk-app-shell ~ .jk-consent, body:has(.jk-app-shell) .jk-consent { bottom: calc(var(--jk-tabbar-h, 60px) + 24px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .jk-consent { animation: none; }
+}
+
+/* ── Switch ── */
+.jk-switch { position: relative; flex: none; width: 46px; height: 28px; border-radius: 999px; border: 1px solid var(--border-strong); background: var(--muted); transition: background-color 0.2s ease, border-color 0.2s ease; }
+.jk-switch.is-on { background: var(--bar-3); border-color: var(--bar-3); }
+.jk-switch:disabled { cursor: not-allowed; opacity: 0.75; }
+.jk-switch-knob { position: absolute; left: 3px; top: 3px; display: flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 999px; background: var(--paper); color: var(--paper-foreground); transition: transform 0.2s ease; }
+.jk-switch.is-on .jk-switch-knob { transform: translateX(18px); }
+.jk-switch:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  .jk-switch, .jk-switch-knob { transition: none; }
+}
+
+/* ── Legal pages ── */
+.jk-blog.jk-legal .mast h1 { max-width: 900px; }
+.jk-blog.jk-legal .cols { margin-top: 56px; }
+.jk-blog.jk-legal .toc,
+.jk-blog.jk-legal .rail { margin-top: 0; }
+.jk-blog.jk-legal .toc ol { max-height: calc(100vh - 220px); overflow-y: auto; }
+.jk-blog.jk-legal .answer ul { margin-top: 16px; display: grid; gap: 12px; }
+.jk-blog.jk-legal .answer li { display: flex; gap: 12px; font-size: 17.5px; line-height: 28px; color: var(--foreground); }
+.jk-blog.jk-legal .answer li svg { width: 18px; height: 18px; margin-top: 5px; flex: none; color: var(--tone-ink); }
+.jk-blog.jk-legal .sec { margin-top: 64px; }
+.jk-blog.jk-legal .sec h3 { margin-top: 30px; font-size: 19px; line-height: 27px; font-weight: 500; color: var(--foreground); }
+.jk-blog.jk-legal .sec > p + h3 { margin-top: 30px; }
+.jk-blog.jk-legal .sec h3 + p { margin-top: 8px; }
+.jk-blog.jk-legal .sec p strong { font-weight: 500; color: var(--foreground); }
+.jk-blog.jk-legal .sec a,
+.jk-blog.jk-legal .answer a { color: var(--foreground); text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 3px; transition: text-decoration-color 0.2s ease; }
+.jk-blog.jk-legal .sec a:hover,
+.jk-blog.jk-legal .answer a:hover { text-decoration-color: var(--foreground); }
+.jk-blog.jk-legal .dots { margin-top: 18px; display: grid; gap: 12px; }
+.jk-blog.jk-legal .dots li { position: relative; padding-left: 22px; font-size: 17px; line-height: 29px; color: var(--muted-foreground); }
+.jk-blog.jk-legal .dots li::before { content: ""; position: absolute; left: 2px; top: 12px; width: 6px; height: 6px; border-radius: 9px; background: var(--tone); }
+.jk-blog.jk-legal .notice { margin-top: 18px; padding: 16px 20px; border-radius: 14px; border: 1px solid color-mix(in srgb, var(--tone) var(--tint-b), var(--border)); background: color-mix(in srgb, var(--tone) var(--tint), var(--card)); font-size: 16.5px; line-height: 26px; color: var(--foreground); }
+/* Tables: columns on wide screens; on phones each row becomes a small card with its column names as labels. */
+.jk-blog.jk-legal .tbl { margin-top: 22px; border-radius: 16px; border: 1px solid var(--border); background: var(--card); overflow-x: auto; }
+.jk-blog.jk-legal .tbl table { width: 100%; border-collapse: collapse; text-align: left; }
+.jk-blog.jk-legal .tbl th { padding: 13px 18px; font-family: var(--font-jetbrains), ui-monospace, monospace; font-size: 10.5px; font-weight: 500; letter-spacing: 0.12em; text-transform: uppercase; color: var(--subtle-foreground); border-bottom: 1px solid var(--border); white-space: nowrap; }
+.jk-blog.jk-legal .tbl td { padding: 14px 18px; vertical-align: top; font-size: 15px; line-height: 23px; color: var(--muted-foreground); border-top: 1px solid var(--border); }
+.jk-blog.jk-legal .tbl tr:first-child td { border-top: 0; }
+.jk-blog.jk-legal .tbl td:first-child { color: var(--foreground); font-weight: 500; min-width: 150px; overflow-wrap: anywhere; }
+.jk-blog.jk-legal .rail h2 { font-size: 15px; line-height: 21px; font-weight: 500; }
+.jk-blog.jk-legal .rail ul { margin-top: 12px; display: grid; gap: 2px; }
+.jk-blog.jk-legal .rail li a { display: flex; align-items: center; justify-content: space-between; padding: 9px 0; border-top: 1px solid color-mix(in srgb, var(--tone) 24%, var(--border)); font-size: 14.5px; color: var(--muted-foreground); transition: color 0.2s ease; }
+.jk-blog.jk-legal .rail li a:hover,
+.jk-blog.jk-legal .rail li a[aria-current] { color: var(--foreground); }
+.jk-blog.jk-legal .rail li a svg { width: 14px; height: 14px; color: var(--tone-ink); }
+
+.jk-blog.jk-legal .choices { margin-top: 40px; }
+.jk-blog.jk-legal .choice { display: flex; align-items: flex-start; justify-content: space-between; gap: 28px; padding: 26px 28px; border-radius: 20px; border: 1px solid var(--border); background: var(--card); }
+.jk-blog.jk-legal .choice + .choice { margin-top: 14px; }
+.jk-blog.jk-legal .choice h2 { font-size: 20px; line-height: 27px; font-weight: 500; }
+.jk-blog.jk-legal .choice p { margin-top: 8px; max-width: 560px; font-size: 16px; line-height: 26px; color: var(--muted-foreground); }
+.jk-blog.jk-legal .choice .signal { color: var(--tone-ink); }
+.jk-blog.jk-legal .saved { min-height: 22px; margin-top: 16px; display: flex; align-items: center; gap: 8px; font-size: 14.5px; color: var(--tone-ink); }
+.jk-blog.jk-legal .saved svg { width: 15px; height: 15px; }
+
+@media (max-width: 1100px) {
+  .jk-blog.jk-legal .cols { margin-top: 44px; }
+}
+@media (max-width: 760px) {
+  .jk-blog.jk-legal .cols { margin-top: 28px; }
+  .jk-blog.jk-legal .answer { margin: 0; }
+  .jk-blog.jk-legal .answer li { font-size: 16px; line-height: 26px; }
+  .jk-blog.jk-legal .sec { margin-top: 48px; }
+  .jk-blog.jk-legal .dots li { font-size: 16px; line-height: 27px; }
+  .jk-blog.jk-legal .tbl thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .jk-blog.jk-legal .tbl table, .jk-blog.jk-legal .tbl tbody, .jk-blog.jk-legal .tbl tr, .jk-blog.jk-legal .tbl td { display: block; }
+  .jk-blog.jk-legal .tbl tr { padding: 16px 18px; border-top: 1px solid var(--border); }
+  .jk-blog.jk-legal .tbl tr:first-child { border-top: 0; }
+  .jk-blog.jk-legal .tbl td { padding: 0; border: 0; font-size: 15px; line-height: 24px; }
+  .jk-blog.jk-legal .tbl td:first-child { font-size: 16.5px; min-width: 0; }
+  .jk-blog.jk-legal .tbl td + td { margin-top: 10px; }
+  .jk-blog.jk-legal .tbl td + td::before { content: attr(data-label); display: block; margin-bottom: 2px; font-family: var(--font-jetbrains), ui-monospace, monospace; font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--subtle-foreground); }
+  .jk-blog.jk-legal .choice { padding: 20px; gap: 18px; }
+  .jk-blog.jk-legal .choice h2 { font-size: 18px; }
+  .jk-blog.jk-legal .choice p { font-size: 15px; line-height: 24px; }
+}
+/* A wide table must scroll inside its own box, never widen the column that holds it. */
+.jk-blog.jk-legal .cols > article { min-width: 0; }
+@media (max-width: 760px) {
+  .jk-blog.jk-legal .cols { grid-template-columns: minmax(0, 1fr); }
+}
+/* A page with no section list (privacy choices): the content takes the left side. */
+@media (min-width: 761px) {
+  .jk-blog.jk-legal .cols.no-toc { grid-template-columns: minmax(0, 760px) 232px; }
+  .jk-blog.jk-legal .cols.no-toc .choices { margin-top: 0; }
+}
+@media (min-width: 761px) and (max-width: 1100px) {
+  .jk-blog.jk-legal .cols.no-toc { grid-template-columns: minmax(0, 1fr); }
+}

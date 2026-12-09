@@ -1,5 +1,5 @@
 import { v } from "convex/values";
-import { mutation, query } from "./_generated/server";
+import { mutation, query, internalQuery } from "./_generated/server";
 import { sanitizeEmail, sanitizeInput } from "./inputSanitizer";
 
 // Add email to waitlist
@@ -39,8 +39,8 @@ export const add = mutation({
   },
 });
 
-// Get all waitlist entries (admin query - can be protected later)
-export const list = query({
+// Internal only: this returns personal data, so it must never be callable from the public API.
+export const list = internalQuery({
   args: {},
   handler: async (ctx) => {
     return await ctx.db.query("waitlist").order("desc").collect();

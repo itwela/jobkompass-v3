@@ -1,11 +1,13 @@
 'use client'
 
+import { useEffect, useState } from "react";
+import { BILLING_COPY } from "@/lib/legal/copy";
 import { Check, Minus } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { JkTick } from "./jkBars";
 import JkArt from "./jkArt";
-import { PLANS, PREMIUM_QUARTERLY, PRICING_NOTE, type Plan } from "./jkPlanData";
+import { PLANS, PREMIUM_MONTHLY, PREMIUM_QUARTERLY, PRICING_NOTE, type Plan } from "./jkPlanData";
 import type { JkPlanActions } from "./jkPricing";
 
 /**
@@ -37,6 +39,16 @@ function PlanButton({ plan, actions, onBlue }: { plan: Plan; actions: JkPlanActi
 }
 
 /** Quarterly billing, inside the Premium card: $13/month, billed $39 every 3 months. */
+/** The trial's renewal terms, with the real date of the first charge once the page is in the browser. */
+function TrialTerms() {
+  const [date, setDate] = useState("the day your trial ends");
+  useEffect(() => {
+    const end = new Date(Date.now() + PREMIUM_MONTHLY.trialDays * 24 * 60 * 60 * 1000);
+    setDate(end.toLocaleDateString("en-US", { month: "long", day: "numeric" }));
+  }, []);
+  return <>{BILLING_COPY.trial.replace("{date}", date)}</>;
+}
+
 function QuarterlyPanel({ actions }: { actions: JkPlanActions }) {
   const loading = actions.loading === "premium-quarterly";
   return (
@@ -54,6 +66,7 @@ function QuarterlyPanel({ actions }: { actions: JkPlanActions }) {
             <span className="@min-[336px]:hidden">{PREMIUM_QUARTERLY.perMonth}/mo, {PREMIUM_QUARTERLY.price} every 3 months</span>
             <span className="hidden @min-[336px]:inline">{PREMIUM_QUARTERLY.perMonth}/month, billed {PREMIUM_QUARTERLY.price} every 3 months</span>
           </p>
+          <p className="mt-1.5 text-[12px] leading-[17px] text-premium-foreground/90">{BILLING_COPY.quarterly}</p>
         </div>
         <button
           type="button"
@@ -104,6 +117,11 @@ export function JkPlanCard({ plan, actions }: { plan: Plan; actions: JkPlanActio
       </p>
 
       <PlanButton plan={plan} actions={actions} onBlue={premium} />
+      {plan.id !== "free" && (
+        <p className={cn("relative mt-3 text-[12.5px] leading-[18px]", premium ? "text-premium-foreground/90" : "text-muted-foreground")}>
+          {plan.id === "lifetime" ? BILLING_COPY.lifetime : actions.trialEligible ? <TrialTerms /> : BILLING_COPY.monthly}
+        </p>
+      )}
 
       <div className={cn("relative mt-6 border-t pt-[18px]", premium ? "border-premium-foreground/30" : "border-border")}>
         <p className={cn("font-mono text-[10px] uppercase tracking-[1.2px]", premium ? "font-semibold text-premium-foreground" : "font-medium text-subtle-foreground")}>{plan.eyebrow}</p>

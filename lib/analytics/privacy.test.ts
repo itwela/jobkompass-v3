@@ -14,10 +14,17 @@ describe("analytics privacy", () => {
   it("honors Do Not Track, Global Privacy Control, and the local opt-out flag", () => {
     expect(isTrackingDeclined({ doNotTrack: "1" })).toBe(true);
     expect(isTrackingDeclined({ doNotTrack: "yes" })).toBe(true);
-    expect(isTrackingDeclined({ doNotTrack: "0" })).toBe(false);
+    expect(isTrackingDeclined({ doNotTrack: "0", consent: "granted" })).toBe(false);
     expect(isTrackingDeclined({ globalPrivacyControl: true })).toBe(true);
     expect(isTrackingDeclined({ optOut: "1" })).toBe(true);
-    expect(isTrackingDeclined({})).toBe(false);
+    // Opt-in: nothing runs until the visitor accepts, and a browser signal or a "no" always wins.
+    expect(isTrackingDeclined({})).toBe(true);
+    expect(isTrackingDeclined({ consent: "unset" })).toBe(true);
+    expect(isTrackingDeclined({ consent: "declined" })).toBe(true);
+    expect(isTrackingDeclined({ consent: "granted" })).toBe(false);
+    expect(isTrackingDeclined({ consent: "granted", globalPrivacyControl: true })).toBe(true);
+    expect(isTrackingDeclined({ consent: "granted", doNotTrack: "1" })).toBe(true);
+    expect(isTrackingDeclined({ consent: "granted", optOut: "1" })).toBe(true);
   });
 
   it("treats the app shell, free generator, and editor routes as sensitive", () => {

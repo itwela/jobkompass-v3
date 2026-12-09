@@ -1,5 +1,5 @@
 import { v } from "convex/values";
-import { mutation, query } from "./_generated/server";
+import { mutation, query, internalQuery } from "./_generated/server";
 import { sanitizeEmail, sanitizeInput } from "./inputSanitizer";
 
 export const add = mutation({
@@ -69,8 +69,8 @@ export const add = mutation({
   },
 });
 
-// Admin query to list contacts (optional - for admin dashboard)
-export const list = query({
+// Internal only: this returns personal data, so it must never be callable from the public API.
+export const list = internalQuery({
   args: {
     limit: v.optional(v.number()),
   },
@@ -85,8 +85,8 @@ export const list = query({
   },
 });
 
-// Count total contacts (for admin)
-export const count = query({
+// Internal only: this returns personal data, so it must never be callable from the public API.
+export const count = internalQuery({
   args: {},
   handler: async (ctx) => {
     const contacts = await ctx.db.query("contacts").collect();

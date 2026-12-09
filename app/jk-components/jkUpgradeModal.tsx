@@ -7,6 +7,7 @@
  * ($13/month, billed $39 every 3 months, picked by default) or Monthly ($19.99 with a 3-day
  * free trial), and "Or pay once for Lifetime, $99" when Lifetime would unlock the feature too.
  */
+import { BILLING_COPY } from '@/lib/legal/copy'
 import { useEffect, useMemo, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { X, Check } from 'lucide-react'
@@ -167,11 +168,7 @@ export default function JkUpgradeModal({ isOpen, onClose, feature, currentPlan }
                     {loading === pick ? "Opening checkout…" : quarterly ? "Continue with Quarterly" : trial ? `Start ${PREMIUM_MONTHLY.trialDays}-day free trial` : "Continue with Monthly"}
                   </Button>
                   <p className="jk-enter mt-[14px] text-center text-[13px] leading-5 text-muted-foreground md:mt-4" style={enter(5)}>
-                    {quarterly
-                      ? `${PREMIUM_QUARTERLY.price} today, then every 3 months. Cancel anytime.`
-                      : trial
-                        ? `$0 today, then ${PREMIUM_MONTHLY.price} a month from ${trialEnd}. Cancel anytime.`
-                        : `${PREMIUM_MONTHLY.price} today, then every month. Cancel anytime.`}
+                    {quarterly ? BILLING_COPY.quarterly : trial ? BILLING_COPY.trial.replace("{date}", trialEnd) : BILLING_COPY.monthly}
                   </p>
                   {offer.lifetime && (
                     <button type="button" disabled={busy} onClick={() => go('lifetime')}

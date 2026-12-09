@@ -5,6 +5,8 @@ import { X } from "lucide-react";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import JkArt from "../jkArt";
+import JkAgreement from "../jk-legal/jkAgreement";
+import { AGREEMENT_COPY } from "@/lib/legal/copy";
 import { JkTick } from "../jkBars";
 
 export type GateMode = "signup" | "verify" | "limit";
@@ -26,7 +28,7 @@ interface JkFreeEmailGateProps {
 
 // D24 / D25 / D26 (desktop modal) and M25 (phone bottom sheet).
 const COPY: Record<GateMode, { eyebrow: string; title: string; body: string }> = {
-  signup: { eyebrow: "Last step", title: "Your resume is one step away", body: "Add your email and we'll make it. Now and then we send a job search tip. Nothing else." },
+  signup: { eyebrow: "Last step", title: "Your resume is one step away", body: "Add your email and we'll make it." },
   verify: { eyebrow: "Welcome back", title: "Use the email you signed up with", body: "We'll find you on the list and make your resume." },
   limit: { eyebrow: "Free limit", title: "That's your two free resumes", body: "Make an account to keep going: a tailored resume for every job, cover letters, and one place to track every application. Free to start. Premium from $13 a month, or $99 once." },
 };
@@ -100,6 +102,7 @@ export default function JkFreeEmailGate(p: JkFreeEmailGateProps) {
                 <Field id="gate-email" label="Email" type="email" autoComplete="email" placeholder="you@email.com" value={p.email} onChange={(e) => p.onEmail(e.target.value)} />
               </div>
               <div className="mt-6"><Primary type="submit">Make my resume</Primary></div>
+              <JkAgreement text={AGREEMENT_COPY.gate} className="mt-3 text-center" />
               <SwitchLine lead="Already on the list?" action="Use your email" onClick={() => p.onMode("verify")} />
             </form>
           )}
@@ -108,6 +111,7 @@ export default function JkFreeEmailGate(p: JkFreeEmailGateProps) {
             <form onSubmit={p.onVerify} className="mt-6">
               <Field id="verify-email" label="Email" type="email" autoComplete="email" placeholder="you@email.com" value={p.verifyEmail} onChange={(e) => p.onVerifyEmail(e.target.value)} />
               <div className="mt-6"><Primary type="submit">Make my resume</Primary></div>
+              <JkAgreement text={AGREEMENT_COPY.gate} className="mt-3 text-center" />
               <SwitchLine lead="New here?" action="Sign up" onClick={() => p.onMode("signup")} />
             </form>
           )}

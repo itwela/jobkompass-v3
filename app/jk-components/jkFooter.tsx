@@ -3,6 +3,7 @@ import Image from "next/image"
 import { Instagram, Youtube } from "lucide-react"
 import { CHROME_EXTENSION_URL, SOCIAL_LINKS, mainAssets } from "../lib/constants"
 import JkThemeSwitch from "./jkThemeSwitch"
+import { CONSENT_COPY } from "@/lib/legal/copy"
 
 const COLUMNS: { heading: string; links: { label: string; href: string }[] }[] = [
   {
@@ -30,6 +31,9 @@ const COLUMNS: { heading: string; links: { label: string; href: string }[] }[] =
       { label: "Contact", href: "/contact" },
       { label: "Privacy", href: "/privacy" },
       { label: "Terms", href: "/terms" },
+      { label: "Cookies", href: "/cookies" },
+      { label: "Accessibility", href: "/accessibility" },
+      { label: CONSENT_COPY.footerChoices, href: "/privacy-choices" },
     ],
   },
 ]
@@ -56,6 +60,9 @@ const PHONE_COLUMNS: typeof COLUMNS = [
       { label: "Contact", href: "/contact" },
       { label: "Privacy", href: "/privacy" },
       { label: "Terms", href: "/terms" },
+      { label: "Cookies", href: "/cookies" },
+      { label: "Accessibility", href: "/accessibility" },
+      { label: CONSENT_COPY.footerChoices, href: "/privacy-choices" },
     ],
   },
 ]

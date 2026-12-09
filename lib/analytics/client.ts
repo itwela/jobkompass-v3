@@ -8,7 +8,7 @@
  * masked, images are blocked, and recording stops on the app, auth, and documents.
  */
 import posthog from "posthog-js";
-import { captureFirstTouch, firstTouchProperties, readFirstTouch } from "./attribution";
+import { FIRST_TOUCH_STORAGE_KEY, captureFirstTouch, firstTouchProperties, readFirstTouch } from "./attribution";
 import {
   AnalyticsEvent,
   buildCheckoutStartedProperties,
@@ -23,6 +23,9 @@ import {
   checkoutPlanSelection,
 } from "./events";
 import {
+  CONSENT_EVENT,
+  CONSENT_STORAGE_KEY,
+  OPT_OUT_STORAGE_KEY,
   isPublicReplayPath,
   isSessionReplayEnabled,
   isTrackingDeclinedInBrowser,
@@ -111,6 +114,8 @@ export function initAnalytics(): boolean {
       disable_session_recording: true,
       disable_surveys: true,
       person_profiles: "identified_only",
+      // Once a visitor says no, keep nothing of theirs in cookies or browser storage.
+      opt_out_persistence_by_default: true,
       session_recording: {
         maskAllInputs: true,
         maskTextSelector: "*",
@@ -143,6 +148,63 @@ export function initAnalytics(): boolean {
   } catch {
     initialized = false;
     return false;
+  }
+}
+
+/**
+ * Records the visitor's answer and applies it at once.
+ * Yes starts analytics on this page. No stops it, and clears what analytics had stored in this browser.
+ */
+export function setAnalyticsConsent(granted: boolean): void {
+  if (typeof window === "undefined") return;
+  const storage = browserStorage();
+  try {
+    storage?.setItem(CONSENT_STORAGE_KEY, JSON.stringify({ analytics: granted, at: new Date().toISOString(), v: 1 }));
+    if (granted) storage?.removeItem(OPT_OUT_STORAGE_KEY);
+  } catch {
+    // Storage blocked: the answer lasts for this page only.
+  }
+  if (granted) {
+    if (initialized) {
+      posthog.opt_in_capturing();
+      syncSessionReplay(window.location.pathname);
+    } else if (initAnalytics()) {
+      capturePageview(window.location.pathname, window.location.search);
+    }
+  } else {
+    if (initialized) {
+      posthog.stopSessionRecording();
+      // With opt_out_persistence_by_default this also stops PostHog writing its cookie and stored id.
+      posthog.opt_out_capturing();
+    }
+    clearAnalyticsStorage();
+    // PostHog can write once more as it shuts down, so sweep again after it settles.
+    window.setTimeout(clearAnalyticsStorage, 400);
+  }
+  window.dispatchEvent(new Event(CONSENT_EVENT));
+}
+
+/** Removes PostHog's cookie and stored ids, and our first-visit source note. */
+function clearAnalyticsStorage(): void {
+  try {
+    const storage = browserStorage();
+    storage?.removeItem(FIRST_TOUCH_STORAGE_KEY);
+    if (storage) {
+      for (const key of Object.keys(storage)) {
+        if (/^ph_.*_posthog$/.test(key)) storage.removeItem(key);
+      }
+    }
+    for (const part of document.cookie.split(";")) {
+      const name = part.split("=")[0]?.trim();
+      if (!name || !/^ph_.*_posthog$/.test(name)) continue;
+      const host = window.location.hostname;
+      const root = host.split(".").slice(-2).join(".");
+      for (const domain of ["", `; domain=${host}`, `; domain=.${root}`]) {
+        document.cookie = `${name}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/${domain}`;
+      }
+    }
+  } catch {
+    // Nothing to clear.
   }
 }
 

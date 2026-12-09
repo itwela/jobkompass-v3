@@ -6,6 +6,7 @@
  * On desktop the app rail is swapped for JkSettingsRail (Back to My Jobs + section nav that
  * follows the scroll); jkConsole.tsx renders it while this mode is open.
  */
+import { BILLING_COPY } from "@/lib/legal/copy"
 import { useEffect, useMemo, useState } from "react"
 import Image from "next/image"
 import Link from "next/link"
@@ -212,6 +213,7 @@ export default function JkCW_SettingsMode() {
   // The plan the person is on now (Premium, Lifetime, an old plan, or Free).
   const base = normalizePlanId(planId)
   const paid = base !== "free" && rank > 0
+  const renews = paid && base !== "lifetime"
 
   const billingLine = useMemo(() => {
     if (!paid) return "No card on file. Upgrade any time."
@@ -323,6 +325,7 @@ export default function JkCW_SettingsMode() {
                 <span className={cn("rounded-full px-2 py-[3px] font-mono text-[9.5px] font-bold tracking-[0.8px]", paid ? "bg-plan/15 text-plan-text" : "bg-muted text-muted-foreground")}>CURRENT PLAN</span>
               </div>
               <p className="mt-1.5 text-[13px] text-muted-foreground max-lg:hidden">{billingLine}</p>
+              {renews && <p className="mt-1 text-[13px] text-muted-foreground max-lg:hidden">{BILLING_COPY.manage}</p>}
               <div className="flex flex-col gap-6 lg:mt-7 lg:gap-[22px]">
                 <JkUsageBar label="AI documents" value={`${usage.documentsUsed} / ${usage.documentsLimit}`}
                   ratio={usage.documentsUsed / Math.max(1, usage.documentsLimit)} tone={paid ? "var(--plan)" : "var(--bar-3)"} />
@@ -339,6 +342,7 @@ export default function JkCW_SettingsMode() {
           <Button variant="outline" className="mt-7 h-12 w-full text-[16px] lg:hidden" disabled={busy === "billing"} onClick={paid ? manageBilling : () => setUpgrade({ feature: "Plans" })}>
             {paid ? "Manage billing" : "Upgrade"}
           </Button>
+          {renews && <p className="mt-3 text-center text-[13px] leading-[19px] text-muted-foreground lg:hidden">{BILLING_COPY.manage}</p>}
         </JkSettingsSection>
 
         {/* Resume preferences */}

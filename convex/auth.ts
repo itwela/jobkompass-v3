@@ -1,7 +1,7 @@
 import { convexAuth } from "@convex-dev/auth/server";
 import { Password } from "@convex-dev/auth/providers/Password";
 import Google from "@auth/core/providers/google";
-import { query, mutation, type MutationCtx } from "./_generated/server";
+import { query, internalQuery, mutation, type MutationCtx } from "./_generated/server";
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { ConvexError, v } from "convex/values";
 import { Id } from "./_generated/dataModel";
@@ -116,7 +116,8 @@ export const currentUser = query({
   },
 });
 
-export const getPublicProfileById = query({
+// Internal only: this returns personal data, so it must never be callable from the public API.
+export const getPublicProfileById = internalQuery({
   args: { userId: v.string() },
   handler: async (ctx, args) => {
     const user = await ctx.db.get(args.userId as Id<"users">);
