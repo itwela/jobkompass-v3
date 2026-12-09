@@ -1,7 +1,11 @@
 /**
  * Browser analytics. No-ops when NEXT_PUBLIC_POSTHOG_KEY is unset, when the
- * browser sends Do Not Track / Global Privacy Control, or when the visitor
- * has set localStorage jk_analytics_opt_out=1.
+ * browser sends Do Not Track / Global Privacy Control, when the visitor declined
+ * on the consent card, or when they set localStorage jk_analytics_opt_out=1.
+ *
+ * Before a visitor answers the card, PostHog runs in cookieless mode: page visits and
+ * a few button clicks are counted with no cookie, nothing stored in the browser and no
+ * identity (see analyticsMode in ./privacy). Everything else waits for Accept.
  *
  * Heatmaps are on for every page. Session replay runs only on public marketing
  * pages unless NEXT_PUBLIC_POSTHOG_SESSION_REPLAY=false. Text and inputs are
@@ -26,6 +30,8 @@ import {
   CONSENT_EVENT,
   CONSENT_STORAGE_KEY,
   OPT_OUT_STORAGE_KEY,
+  analyticsModeInBrowser,
+  isAllowedWithoutConsent,
   isPublicReplayPath,
   isSessionReplayEnabled,
   isTrackingDeclinedInBrowser,
@@ -90,26 +96,32 @@ export function initAnalytics(): boolean {
   if (initialized) return true;
   const key = process.env.NEXT_PUBLIC_POSTHOG_KEY?.trim();
   if (!key) return false;
-  if (isTrackingDeclinedInBrowser()) return false;
+  const mode = analyticsModeInBrowser();
+  if (mode === "off") return false;
+  const full = mode === "full";
 
   captureFirstTouchFromBrowser();
 
   try {
     posthog.init(key, {
+      // No answer yet: count visits without cookies or storage. Accept switches to the normal mode.
+      ...(full ? {} : { cookieless_mode: "on_reject" as const, opt_out_capturing_by_default: true }),
       api_host: process.env.NEXT_PUBLIC_POSTHOG_HOST || "https://us.i.posthog.com",
       capture_pageview: false,
       capture_pageleave: false,
       autocapture: false,
       // posthog-js 1.435.8 heatmap points are {x, y, target_fixed, type} only.
       // capture_heatmaps: true turns them on in code, including inside the app.
-      capture_heatmaps: true,
-      enable_heatmaps: true,
+      capture_heatmaps: full,
+      enable_heatmaps: full,
       capture_dead_clicks: false,
-      capture_exceptions: {
-        capture_unhandled_errors: true,
-        capture_unhandled_rejections: true,
-        capture_console_errors: false,
-      },
+      capture_exceptions: full
+        ? {
+            capture_unhandled_errors: true,
+            capture_unhandled_rejections: true,
+            capture_console_errors: false,
+          }
+        : false,
       // Stay stopped until syncSessionReplay sees a public marketing path.
       disable_session_recording: true,
       disable_surveys: true,
@@ -130,6 +142,10 @@ export function initAnalytics(): boolean {
       },
       before_send: (event) => {
         if (!event) return null;
+        // Read the answer on every event, so Decline stops sending at once.
+        const now = analyticsModeInBrowser();
+        if (now === "off") return null;
+        if (now === "cookieless" && !isAllowedWithoutConsent(event.event)) return null;
         if (event.event === "$autocapture" || event.event === "$dead_click") return null;
         scrubOutboundProperties(event.properties);
         event.properties = sanitizeProperties(event.properties);
@@ -167,6 +183,9 @@ export function setAnalyticsConsent(granted: boolean): void {
   if (granted) {
     if (initialized) {
       posthog.opt_in_capturing();
+      posthog.set_config({ capture_heatmaps: true, enable_heatmaps: true });
+      captureFirstTouchFromBrowser();
+      registerFirstTouch();
       syncSessionReplay(window.location.pathname);
     } else if (initAnalytics()) {
       capturePageview(window.location.pathname, window.location.search);
@@ -210,7 +229,7 @@ function clearAnalyticsStorage(): void {
 
 export function syncSessionReplay(pathname: string): void {
   if (!initialized) return;
-  if (!isSessionReplayEnabled() || !isPublicReplayPath(pathname)) {
+  if (analyticsModeInBrowser() !== "full" || !isSessionReplayEnabled() || !isPublicReplayPath(pathname)) {
     posthog.stopSessionRecording();
     return;
   }
@@ -266,6 +285,8 @@ function isSafeUserId(userId: string): boolean {
 
 export function identifyUser(userId: string): void {
   if (!isSafeUserId(userId)) return;
+  // Linking visits to an account is only for visitors who accepted.
+  if (analyticsModeInBrowser() !== "full") return;
   if (!initAnalytics()) return;
   const props = firstTouchProperties(readFirstTouch(browserStorage()));
   posthog.identify(userId, undefined, Object.keys(props).length > 0 ? props : undefined);
@@ -300,6 +321,8 @@ export function trackCheckoutStarted(input: { checkout: string }): void {
 
 export function trackSignup(): void {
   if (!initAnalytics()) return;
+  // Without consent nothing is written to the browser, so there is no repeat guard either.
+  if (analyticsModeInBrowser() !== "full") return capture(AnalyticsEvent.signup, buildSignupProperties());
   try {
     if (window.sessionStorage.getItem(SIGNUP_DEDUPE_KEY) === "1") return;
     capture(AnalyticsEvent.signup, buildSignupProperties());
@@ -329,6 +352,7 @@ function consumeResumeCreateSource(): string {
 
 export function trackFirstResumeCreated(userKey: string, source?: string | null, templateId?: string | null): void {
   if (!/^[A-Za-z0-9_-]{1,128}$/.test(userKey)) return;
+  if (analyticsModeInBrowser() !== "full") return;
   if (!initAnalytics()) return;
   const storageKey = `jk_first_resume_tracked:${userKey}`;
   try {
@@ -381,6 +405,7 @@ export function trackPaidConversion(
   dedupeKey?: string | null
 ): void {
   if (!initAnalytics()) return;
+  if (analyticsModeInBrowser() !== "full") return capture(AnalyticsEvent.paidConversion, buildPaidConversionProperties(input));
   const safeKey = dedupeKey && /^[A-Za-z0-9_]{1,120}$/.test(dedupeKey) ? dedupeKey : "checkout";
   const storageKey = `jk_paid_conversion:${safeKey}`;
   try {

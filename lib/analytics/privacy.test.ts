@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  analyticsMode,
+  isAllowedWithoutConsent,
   isPublicReplayPath,
   isSensitivePath,
   isTrackingDeclined,
@@ -122,5 +124,23 @@ describe("analytics privacy", () => {
     expect(url).toBe("https://myjobkompass.com/pricing?utm_source=ph&utm_medium=post");
     expect(url).not.toContain("session_id");
     expect(url).not.toContain("ada@");
+  });
+
+  it("counts visits without cookies until the visitor answers, and stops on any no", () => {
+    expect(analyticsMode({ consent: "unset" })).toBe("cookieless");
+    expect(analyticsMode({ consent: "granted" })).toBe("full");
+    expect(analyticsMode({ consent: "declined" })).toBe("off");
+    expect(analyticsMode({ consent: "unset", optOut: "1" })).toBe("off");
+    expect(analyticsMode({ consent: "unset", doNotTrack: "1" })).toBe("off");
+    expect(analyticsMode({ consent: "granted", globalPrivacyControl: true })).toBe("off");
+  });
+
+  it("sends only counts before consent: no heatmaps, recordings, errors or identity", () => {
+    for (const e of ["$pageview", "cta_clicked", "signup", "free_generator_started", "checkout_started"]) {
+      expect(isAllowedWithoutConsent(e)).toBe(true);
+    }
+    for (const e of ["$$heatmap", "$snapshot", "$exception", "$identify", "$set", "first_resume_created", "resume_exported", "$autocapture"]) {
+      expect(isAllowedWithoutConsent(e)).toBe(false);
+    }
   });
 });

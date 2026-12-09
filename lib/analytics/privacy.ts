@@ -140,6 +140,41 @@ export function isTrackingDeclined(signals: AnalyticsSignals): boolean {
   return signals.consent !== "granted";
 }
 
+/**
+ * How much analytics may run for this visitor.
+ * - "off": they declined, or their browser sends a privacy signal. Nothing is sent.
+ * - "cookieless": they haven't answered the card yet. PostHog only counts page visits and a few
+ *   button clicks, with no cookie, nothing stored in the browser and no id that follows them
+ *   (PostHog's cookieless mode, hashed on PostHog's servers).
+ * - "full": they accepted. Cookie, heatmaps, masked recordings of public pages, error reports.
+ */
+export type AnalyticsMode = "off" | "cookieless" | "full";
+
+export function analyticsMode(signals: AnalyticsSignals): AnalyticsMode {
+  if (hasRefusedTracking(signals)) return "off";
+  return signals.consent === "granted" ? "full" : "cookieless";
+}
+
+/** The only events sent before a visitor answers: counts, nothing tied to a person. */
+const COOKIELESS_EVENTS = new Set([
+  "$pageview",
+  "cta_clicked",
+  "signup",
+  "free_generator_started",
+  "free_generator_completed",
+  "upgrade_clicked",
+  "checkout_started",
+  "paid_conversion",
+]);
+
+export function isAllowedWithoutConsent(event: string): boolean {
+  return COOKIELESS_EVENTS.has(event);
+}
+
+export function analyticsModeInBrowser(): AnalyticsMode {
+  return analyticsMode(readBrowserTrackingSignals());
+}
+
 export function readBrowserTrackingSignals(): AnalyticsSignals {
   if (typeof window === "undefined") {
     return { doNotTrack: null, globalPrivacyControl: false, optOut: null, consent: "unset" };

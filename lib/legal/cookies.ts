@@ -58,7 +58,7 @@ export const COOKIES: LegalDoc = {
             ],
           },
         },
-        { p: "Vercel, which hosts the site, also counts page visits. It uses no cookies and stores nothing in your browser. It stops if you decline analytics or your browser sends a privacy signal." },
+        { p: "Before you answer, PostHog counts visits and key actions without cookies or browser storage. Vercel, which hosts the site, also counts page visits without cookies or browser storage. Both stop if you decline analytics or your browser sends a privacy signal." },
       ],
     },
     {

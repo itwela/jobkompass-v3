@@ -5,7 +5,7 @@
  */
 export const CONSENT_COPY = {
   bannerTitle: "Analytics and cookies",
-  bannerBody: "If you accept, we collect page visits, clicks, and masked recordings of public pages with all text and typing hidden. The site works the same either way.",
+  bannerBody: "Before you answer, we count visits and key actions without cookies. If you accept, we add a cookie for click heatmaps, masked recordings of public pages with all text and typing hidden, and error reports. If you decline, all analytics stops. The site works the same either way.",
   bannerAccept: "Accept",
   bannerDecline: "Decline",
   bannerMore: "Manage choices",
@@ -14,7 +14,7 @@ export const CONSENT_COPY = {
   choiceNeededTitle: "Required for the site",
   choiceNeededBody: "Used for sign-in, your theme preference, and site security. These stay on because JobKompass needs them to work.",
   choiceAnalyticsTitle: "Site analytics",
-  choiceAnalyticsBody: "Turns on PostHog, which sets a cookie for page visits, click heatmaps, and masked recordings of public pages with all text and typing hidden, plus cookie-free page counts from Vercel Analytics. When off, none of this runs.",
+  choiceAnalyticsBody: "Turns on PostHog with a cookie for page visits, click heatmaps, masked recordings of public pages with all text and typing hidden, and error reports, plus cookie-free page counts from Vercel Analytics. This switch shows off until you accept: before you answer, PostHog and Vercel still run cookie-free counts, and neither runs if you decline or your browser sends a privacy signal.",
   choiceSignalOn: "Your browser sent a Global Privacy Control or Do Not Track signal, so analytics is off automatically.",
   choiceSaved: "Choices saved",
   footerChoices: "Your privacy choices",
