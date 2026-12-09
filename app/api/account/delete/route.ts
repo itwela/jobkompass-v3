@@ -5,7 +5,7 @@ import { ConvexHttpClient } from "convex/browser";
 import { api } from "@/convex/_generated/api";
 import { isDeleteConfirmed } from "@/convex/accountTables";
 import { billingCaller } from "@/lib/billing/caller";
-import { ACCOUNT_DELETED_FLAG, subscriptionsToCancel } from "@/lib/account/stripeStop";
+import { stopBilling } from "@/lib/account/stripeStop";
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || "sk_test_default", {
   apiVersion: "2025-12-15.clover",
@@ -38,13 +38,8 @@ export async function POST(request: NextRequest) {
     }
 
     if (caller.customerId) {
-      const subs = await stripe.subscriptions.list({ customer: caller.customerId, status: "all", limit: 100 });
-      for (const id of subscriptionsToCancel(subs.data)) {
-        // The flag tells the webhook that the row for this subscription is gone on purpose.
-        await stripe.subscriptions.update(id, { metadata: { [ACCOUNT_DELETED_FLAG]: new Date().toISOString() } });
-        await stripe.subscriptions.cancel(id);
-        console.log(`[Account] Cancelled ${id}: its owner is deleting their account`);
-      }
+      const cancelled = await stopBilling(stripe, caller.customerId);
+      for (const id of cancelled) console.log(`[Account] Cancelled ${id}: its owner is deleting their account`);
     }
 
     const convex = new ConvexHttpClient(convexUrl);

@@ -7,6 +7,7 @@
  * follows the scroll); jkConsole.tsx renders it while this mode is open.
  */
 import { ACCOUNT_COPY, BILLING_COPY } from "@/lib/legal/copy"
+import { MAILTO } from "@/lib/legal/types"
 import { useEffect, useMemo, useState } from "react"
 import Image from "next/image"
 import Link from "next/link"
@@ -209,7 +210,7 @@ export default function JkCW_SettingsMode() {
     if (user) setProfile({ name: user.name || "", username: user.username || "", email: user.email || "" })
   }, [user])
 
-  const dirty = !!user && (profile.name !== (user.name || "") || profile.username !== (user.username || "") || profile.email !== (user.email || ""))
+  const dirty = !!user && (profile.name !== (user.name || "") || profile.username !== (user.username || ""))
   const prefs: string[] = resumePreferences ?? []
   const effectiveDefault = defaultTemplate ?? "jake"
   // The plan the person is on now (Premium, Lifetime, an old plan, or Free).
@@ -235,7 +236,7 @@ export default function JkCW_SettingsMode() {
   const saveProfile = async () => {
     setSavingProfile(true)
     try {
-      await updateProfile({ name: profile.name.trim() || undefined, username: profile.username.trim() || undefined, email: profile.email.trim() || undefined })
+      await updateProfile({ name: profile.name.trim() || undefined, username: profile.username.trim() || undefined })
       toast.success("Saved", { description: "Your account details are updated", duration: 2000 })
     } catch (e) {
       toast.error("Not saved", { description: e instanceof Error ? e.message.replace(/^.*Error: /, "") : "Try again", duration: 3000 })
@@ -287,9 +288,15 @@ export default function JkCW_SettingsMode() {
     <div className={cls}>
       <JkFieldLabel htmlFor={`jk-set-${key}`} className="max-lg:mb-2.5 max-lg:[&_label]:text-[11px] max-lg:[&_label]:tracking-[2.5px]">{label}</JkFieldLabel>
       <input id={`jk-set-${key}`} type={key === "email" ? "email" : "text"} value={profile[key]}
-        onChange={(e) => setProfile({ ...profile, [key]: e.target.value })}
+        readOnly={key === "email"} aria-describedby={key === "email" ? "jk-set-email-note" : undefined}
+        onChange={(e) => { if (key !== "email") setProfile({ ...profile, [key]: e.target.value }) }}
         onKeyDown={(e) => { if (e.key === "Enter" && dirty) void saveProfile() }}
-        className={cn(jkFieldCls, "h-[45px] rounded-[12px] bg-card max-lg:h-11 max-lg:text-[16px]")} />
+        className={cn(jkFieldCls, "h-[45px] rounded-[12px] bg-card max-lg:h-11 max-lg:text-[16px]", key === "email" && "text-muted-foreground focus-visible:border-input focus-visible:shadow-none")} />
+      {key === "email" && (
+        <p id="jk-set-email-note" className="mt-2 text-[12px] leading-[17px] text-subtle-foreground max-lg:text-[13px]">
+          {ACCOUNT_COPY.emailLocked.replace(" Email us to change it.", "")} <a href={MAILTO} className="underline underline-offset-4 hover:text-foreground">Email us to change it.</a>
+        </p>
+      )}
     </div>
   )
 

@@ -221,16 +221,67 @@ export const deleteMyAccount = mutation({
   },
 });
 
-/** Operator tool (npx convex run): delete an account by id, for requests that arrive by email. */
-export const deleteAccountById = internalMutation({
-  args: { userId: v.id("users") },
+/**
+ * Operator delete, for a request that arrives by email (the person cannot sign in, or asks
+ * us to do it). Reached only through app/api/account/operator-delete, which reads the
+ * Stripe customer with operatorLookup, stops billing, then calls operatorDelete. There is
+ * deliberately no version that skips the billing step.
+ */
+export const operatorLookup = query({
+  args: { serverSecret: v.string(), userId: v.optional(v.string()), email: v.optional(v.string()) },
   handler: async (ctx, args) => {
+    assertServerSecret(args.serverSecret);
+    let user = null as any;
+    const asId = args.userId ? ctx.db.normalizeId("users", args.userId) : null;
+    if (asId) user = await ctx.db.get(asId);
+    if (!user && args.email) {
+      const matches = await ctx.db.query("users").withIndex("email", (q) => q.eq("email", args.email!.trim())).take(2);
+      if (matches.length > 1) throw new ConvexError("More than one account has that email: use the user id");
+      user = matches[0] ?? null;
+    }
+    if (!user) return null;
+    const customers = new Set<string>();
+    for (const key of ownerKeys(user._id, user.convex_user_id)) {
+      const rows = await ctx.db.query("subscriptions").withIndex("by_user", (q) => q.eq("userId", key)).collect();
+      for (const row of rows) if (row.stripeCustomerId) customers.add(row.stripeCustomerId);
+    }
+    return { userId: user._id as string, email: (user.email ?? null) as string | null, stripeCustomerIds: [...customers] };
+  },
+});
+
+export const operatorDelete = mutation({
+  args: { serverSecret: v.string(), userId: v.id("users") },
+  handler: async (ctx, args) => {
+    assertServerSecret(args.serverSecret);
     const user = await ctx.db.get(args.userId);
     if (!user) throw new ConvexError("No such user");
     const keys = ownerKeys(args.userId, (user as any).convex_user_id);
     const signIn = await deleteSignIn(ctx, args.userId);
     await ctx.scheduler.runAfter(0, internal.account.purge, { keys });
     return { deleted: true, ...signIn };
+  },
+});
+
+/**
+ * Accounts whose email was changed away from the address they sign in with, from before
+ * the email became read-only. Counts only.
+ */
+export const emailAudit = internalQuery({
+  args: {},
+  handler: async (ctx) => {
+    const users = await ctx.db.query("users").take(5000);
+    let mismatched = 0;
+    let sharedEmail = 0;
+    const seen = new Map<string, number>();
+    for (const user of users) {
+      const email = String((user as any).email ?? "").trim().toLowerCase();
+      if (email) seen.set(email, (seen.get(email) ?? 0) + 1);
+      const accounts = await ctx.db.query("authAccounts").withIndex("userIdAndProvider", (q) => q.eq("userId", user._id)).collect();
+      const password = accounts.filter((a) => a.provider === "password");
+      if (password.length && email && !password.some((a) => a.providerAccountId.trim().toLowerCase() === email)) mismatched++;
+    }
+    for (const n of seen.values()) if (n > 1) sharedEmail += n;
+    return { users: users.length, passwordEmailMismatch: mismatched, usersSharingAnEmail: sharedEmail };
   },
 });
 

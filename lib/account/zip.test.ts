@@ -80,3 +80,26 @@ describe("subscriptionsToCancel", () => {
     ])).toEqual(["a", "b", "c", "f", "g"]);
   });
 });
+
+describe("stopBilling", () => {
+  it("flags then cancels each live subscription, in order", async () => {
+    const { stopBilling, ACCOUNT_DELETED_FLAG } = await import("./stripeStop");
+    const calls: string[] = [];
+    const stripe = { subscriptions: {
+      list: async () => ({ data: [{ id: "a", status: "active" }, { id: "d", status: "canceled" }, { id: "t", status: "trialing" }] }),
+      update: async (id: string, args: { metadata: Record<string, string> }) => { calls.push(`flag ${id} ${ACCOUNT_DELETED_FLAG in args.metadata}`); },
+      cancel: async (id: string) => { calls.push(`cancel ${id}`); },
+    } };
+    expect(await stopBilling(stripe, "cus_1")).toEqual(["a", "t"]);
+    expect(calls).toEqual(["flag a true", "cancel a", "flag t true", "cancel t"]);
+  });
+
+  it("stops at the first Stripe error so the caller deletes nothing", async () => {
+    const { stopBilling } = await import("./stripeStop");
+    const stripe = { subscriptions: {
+      list: async () => { throw new Error("No such customer"); },
+      update: async () => {}, cancel: async () => {},
+    } };
+    await expect(stopBilling(stripe, "cus_missing")).rejects.toThrow("No such customer");
+  });
+});

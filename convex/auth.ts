@@ -91,6 +91,8 @@ export const { auth, signIn, signOut, store, isAuthenticated } = convexAuth({
   },
 });
 
+export const EMAIL_LOCKED_MESSAGE = "You can't change your sign-in email here. Email support to update it.";
+
 export const currentUser = query({
   args: {},
   handler: async (ctx) => {
@@ -174,9 +176,15 @@ export const updateUserProfile = mutation({
       }
     }
 
+    // The email is the sign-in address and what Google sign-in matches accounts on. Letting a
+    // browser set it to any address, unproven, would let someone put another person's email on
+    // their own account and have that person's Google sign-in land in it. It is not editable.
+    if (args.email !== undefined && args.email.trim().toLowerCase() !== String((user as any).email ?? "").trim().toLowerCase()) {
+      throw new ConvexError(EMAIL_LOCKED_MESSAGE);
+    }
+
     const updateData: any = {};
     if (args.name !== undefined) updateData.name = args.name;
-    if (args.email !== undefined) updateData.email = args.email;
     if (args.username !== undefined) updateData.username = args.username.trim().toLowerCase().replace(/[^a-z0-9._-]/g, '');
     if (args.resumePreferences !== undefined) updateData.resumePreferences = args.resumePreferences;
 

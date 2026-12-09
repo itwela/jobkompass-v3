@@ -67,6 +67,8 @@ export const ACCOUNT_COPY = {
   cancelButton: "Keep my account",
   deleting: "Deleting…",
   deleteError: "We could not delete your account. Nothing was deleted. Try again or email us.",
+  emailLocked: "This is your sign-in email. Email us to change it.",
+  emailLockedError: "You can't change your sign-in email here. Email support to update it.",
   goodbyeTitle: "Account deleted",
   goodbyeBody: "You are signed out. Signing up again later starts a new account.",
 } as const;
