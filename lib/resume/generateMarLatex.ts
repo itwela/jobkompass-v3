@@ -1,6 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-import { ResumeContent, escapeLatex, getFullName } from './types';
+import { ResumeContent, escapeLatex, escapeLatexBody, getFullName } from './types';
 
 /** Contact line for page 1: location | phone | email | Linkedin | GitHub | portfolio. */
 function marFirstPageContact(content: ResumeContent): string {
@@ -61,7 +61,7 @@ function marRightMeta(date?: string | null): string {
 function marBulletBlock(details?: string[] | null): string {
   const bullets = (details || []).filter((d) => typeof d === 'string' && d.trim());
   if (!bullets.length) return '';
-  const items = bullets.map((b) => `  \\item ${escapeLatex(b)}`).join('\n');
+  const items = bullets.map((b) => `  \\item ${escapeLatexBody(b)}`).join('\n');
   return `\n\\marbullets{\n${items}\n}`;
 }
 
@@ -97,7 +97,7 @@ export function generateMarLatex(content: ResumeContent): string {
 
   // Professional Summary
   if (content.personalInfo.summary && content.personalInfo.summary.trim()) {
-    sections.push(`\\marsection{Professional Summary}\n\\marpara{${e(content.personalInfo.summary)}}`);
+    sections.push(`\\marsection{Professional Summary}\n\\marpara{${escapeLatexBody(content.personalInfo.summary)}}`);
   }
 
   // Technical Skills — one "Label: values" line per category.
@@ -139,16 +139,16 @@ export function generateMarLatex(content: ResumeContent): string {
     for (const g of groups) {
       const values = g.values.filter((v) => v).join(', ');
       if (g.label === null) {
-        if (values) lines.push(`\\marpara{${e(values)}}`);
+        if (values) lines.push(`\\marpara{${escapeLatexBody(values)}}`);
       } else {
-        lines.push(`\\marskillline{${e(g.label)}}{${e(values)}}`);
+        lines.push(`\\marskillline{${e(g.label)}}{${escapeLatexBody(values)}}`);
       }
     }
     if (comps.length) {
-      lines.push(`\\marskillline{Core Competencies:}{${comps.map((c) => e(c)).join(', ')}}`);
+      lines.push(`\\marskillline{Core Competencies:}{${comps.map((c) => escapeLatexBody(c)).join(', ')}}`);
     }
     if (extraSkills.length) {
-      lines.push(`\\marskillline{Additional Skills:}{${extraSkills.map((s) => e(s)).join(', ')}}`);
+      lines.push(`\\marskillline{Additional Skills:}{${extraSkills.map((s) => escapeLatexBody(s)).join(', ')}}`);
     }
     sections.push(`\\marsection{Technical Skills}\n${lines.join('\n')}`);
   }
@@ -211,9 +211,9 @@ export function generateMarLatex(content: ResumeContent): string {
         let entry = `\\marentry{${left}}{${marRightMeta(p.date)}}`;
         const details = (p.details || []).filter((d) => typeof d === 'string' && d.trim());
         const techs = (p.technologies || []).filter((t) => t && t.trim());
-        const items = details.map((b) => `  \\item ${e(b)}`);
+        const items = details.map((b) => `  \\item ${escapeLatexBody(b)}`);
         if (techs.length) {
-          items.push(`  \\item \\textbf{Technologies:} ${techs.map((t) => e(t)).join(', ')}`);
+          items.push(`  \\item \\textbf{Technologies:} ${techs.map((t) => escapeLatexBody(t)).join(', ')}`);
         }
         if (items.length) entry += `\n\\marbullets{\n${items.join('\n')}\n}`;
         return entry;

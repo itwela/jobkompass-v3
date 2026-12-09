@@ -18,7 +18,8 @@ describe('mar technical skills', () => {
         additional: ['Systems Design'],
       },
     });
-    expect(tex).toContain('\\marskillline{Languages:}{Python, TypeScript, JavaScript}');
+    // Mixed-case tool names are kept whole at a line end (\mbox, escapeLatexBody).
+    expect(tex).toContain('\\marskillline{Languages:}{Python, \\mbox{TypeScript}, \\mbox{JavaScript}}');
     expect(tex).toContain('\\marskillline{Frontend:}{React, Next.js, Tailwind CSS}');
     expect(tex).toContain('\\marskillline{Additional Skills:}{Systems Design}');
   });
@@ -28,7 +29,7 @@ describe('mar technical skills', () => {
       ...base,
       skills: { technical: ['Databases: PostgreSQL, Pinecone'], additional: [] },
     });
-    expect(tex).toContain('\\marskillline{Databases:}{PostgreSQL, Pinecone}');
+    expect(tex).toContain('\\marskillline{Databases:}{\\mbox{PostgreSQL}, Pinecone}');
   });
 
   it('does not treat a URL colon as a category label', () => {

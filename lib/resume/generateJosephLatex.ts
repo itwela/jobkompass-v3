@@ -1,6 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-import { ResumeContent, escapeLatex, getFullName } from './types';
+import { ResumeContent, escapeLatex, escapeLatexBody, getFullName } from './types';
 
 /** Build the right-aligned header contact block (each line separated by \\). */
 function josephContactLines(content: ResumeContent): string {
@@ -64,7 +64,7 @@ export function generateJosephLatex(content: ResumeContent): string {
 
   // Profile Summary
   if (content.personalInfo.summary && content.personalInfo.summary.trim()) {
-    sections.push(`\\josephsection{Profile Summary}\n${e(content.personalInfo.summary)}`);
+    sections.push(`\\josephsection{Profile Summary}\n${escapeLatexBody(content.personalInfo.summary)}`);
   }
 
   // Core Competencies (pipe list) + Technical Skills (bullets)
@@ -73,13 +73,13 @@ export function generateJosephLatex(content: ResumeContent): string {
   const extraSkills = (content.skills?.additional || []).filter((s) => s && s.trim());
   if (comps.length || tech.length || extraSkills.length) {
     let block = `\\josephsection{Core Competencies}`;
-    if (comps.length) block += `\n${comps.map((c) => e(c)).join(' $|$ ')}`;
+    if (comps.length) block += `\n${comps.map((c) => escapeLatexBody(c)).join(' $|$ ')}`;
     if (tech.length) {
-      const items = tech.map((s) => `  \\item ${e(s)}`).join('\n');
+      const items = tech.map((s) => `  \\item ${escapeLatexBody(s)}`).join('\n');
       block += `\n\n\\vspace{4pt}\\noindent\\textbf{Technical Skills:}\n\\josephbullets{\n${items}\n}`;
     }
     if (extraSkills.length) {
-      block += `\n\n\\vspace{4pt}\\noindent\\textbf{Additional Skills:}\n${extraSkills.map((s) => e(s)).join(' $|$ ')}`;
+      block += `\n\n\\vspace{4pt}\\noindent\\textbf{Additional Skills:}\n${extraSkills.map((s) => escapeLatexBody(s)).join(' $|$ ')}`;
     }
     sections.push(block);
   }
@@ -93,7 +93,7 @@ export function generateJosephLatex(content: ResumeContent): string {
         let entry = `\\josephentry{${e(x.title)}}{${e(x.company)}}{${meta}}`;
         const bullets = (x.details || []).filter((d) => typeof d === 'string' && d.trim());
         if (bullets.length) {
-          const items = bullets.map((b) => `  \\item ${e(b)}`).join('\n');
+          const items = bullets.map((b) => `  \\item ${escapeLatexBody(b)}`).join('\n');
           entry += `\n\\josephbullets{\n${items}\n}`;
         }
         return entry;
@@ -109,13 +109,13 @@ export function generateJosephLatex(content: ResumeContent): string {
       .map((p) => {
         let entry = `\\josephsimpleentry{${e(p.name)}}{${p.date ? e(p.date) : ''}}`;
         if (p.description && p.description.trim()) {
-          entry += `\n\\josephdesc{${e(p.description)}}`;
+          entry += `\n\\josephdesc{${escapeLatexBody(p.description)}}`;
         }
         const bullets = (p.details || []).filter((d) => typeof d === 'string' && d.trim());
         const tech = (p.technologies || []).filter((t) => t && t.trim());
-        const items = bullets.map((b) => `  \\item ${e(b)}`);
+        const items = bullets.map((b) => `  \\item ${escapeLatexBody(b)}`);
         if (tech.length) {
-          items.push(`  \\item \\textbf{Technologies:} ${tech.map((t) => e(t)).join(', ')}`);
+          items.push(`  \\item \\textbf{Technologies:} ${tech.map((t) => escapeLatexBody(t)).join(', ')}`);
         }
         if (items.length) entry += `\n\\josephbullets{\n${items.join('\n')}\n}`;
         return entry;
@@ -150,7 +150,7 @@ export function generateJosephLatex(content: ResumeContent): string {
       parts.push(`\\josephentry{${deg}}{${e(ed.name)}}{${josephRightMeta(ed.location, dates)}}`);
       const bullets = (ed.details || []).filter((d) => typeof d === 'string' && d.trim());
       if (bullets.length) {
-        parts.push(`\\josephbullets{\n${bullets.map((b) => `  \\item ${e(b)}`).join('\n')}\n}`);
+        parts.push(`\\josephbullets{\n${bullets.map((b) => `  \\item ${escapeLatexBody(b)}`).join('\n')}\n}`);
       }
     }
     for (const c of certs) {
