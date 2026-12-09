@@ -1413,7 +1413,9 @@ export function mergeBulletAnswers(
   for (const raw of incoming) {
     const bullet = squash(raw.bullet ?? "");
     const answer = squash(raw.answer ?? "").slice(0, MAX_ANSWER_CHARS).trim();
-    if (!bullet || !answer || !Number.isInteger(raw.index) || raw.index < 0) continue;
+    // index -1: a "#" confirmation that names no place (lib/resume/confirmedSkills.ts PLACELESS_INDEX).
+    const placeless = raw.index === -1 && /^#\S+$/.test(bullet);
+    if (!bullet || !answer || !Number.isInteger(raw.index) || (raw.index < 0 && !placeless)) continue;
     merged = merged.filter(
       (a) => !(a.section === raw.section && a.index === raw.index && bulletSimilarity(a.bullet, bullet) >= 0.5),
     );

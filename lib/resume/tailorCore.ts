@@ -12,12 +12,13 @@ import { tailoredResumeName } from "../emailAgent/draftMessage";
 import { mustHavesForJob, scoreMustHaves, countPdfPages, lastPageFill, type MustHaves } from "../chat/mustHaves";
 import { canUseResumeTemplate, isValidResumeTemplateId } from "../templates";
 import type { PlanRank } from "../../convex/plans";
-import { addConfirmedSkills, answerFactSource, rewriteAnsweredBullets, skillConfirmations, type AppliedAnswer, type ConfirmedSkill } from "./answerRewrite";
+import { addConfirmedSkills, answerFactSource, confirmedSkillsFor, rewriteAnsweredBullets, skillConfirmations, type AppliedAnswer, type ConfirmedSkill } from "./answerRewrite";
 import { bulletSimilarity, matchBullet, MAX_QUESTIONS, reindexAnswers, sanitizeAnswers, type BulletAnswer, type BulletQuestion } from "./bulletQuestions";
 import { fitToPages, type BulletSelection, type FitResult, type SelectionJob } from "./bulletSelection";
 import { answersToMustHaveQuestions, isMustHaveAnchor, isMustHaveQuestion, mergeQuestions, mustHaveQuestions } from "./mustHaveConfirm";
 import { affirmativeAnswerText, ownerStatementLines } from "./ownerFacts";
 import { scoreResume, type ResumeScorecard } from "./scorecard";
+import { confineConfirmedSkills, placeConfirmations } from "./confirmedSkills";
 import { tailorResume } from "./tailorResume";
 import type { ResumeContent } from "./types";
 
@@ -248,8 +249,10 @@ export class TailorFailedError extends Error {
 export async function tailorAndSaveWith(store: TailorStore, input: TailorCoreInput): Promise<TailorAndSaveResult> {
   const { baseResume, job, templateId, premium } = input;
   const baseContent = (baseResume.content ?? {}) as ResumeContent;
-  const newAnswers = sanitizeAnswers(input.extraAnswers);
-  const answers = mergeAnswers(baseResume.bulletAnswers ?? [], newAnswers);
+  // A "#" confirmation is filed by what its answer says (./confirmedSkills.ts): under the
+  // job or project it names, else placeless (skills only), whatever index it came with.
+  const newAnswers = placeConfirmations(sanitizeAnswers(input.extraAnswers), baseContent);
+  const answers = placeConfirmations(mergeAnswers(baseResume.bulletAnswers ?? [], newAnswers), baseContent);
 
   // Answers are the user's facts: keep them on the base even if this write fails.
   if (baseResume._id && newAnswers.length) await store.saveAnswers(baseResume._id, newAnswers);
@@ -279,16 +282,21 @@ export async function tailorAndSaveWith(store: TailorStore, input: TailorCoreInp
   // same checker as the answers update, so the confirmation lands on the page even when the
   // writer left it out. Skills are not tied to one job: a confirmation filed under a job the
   // selection left out still counts (base indexes; addConfirmedSkills uses only the term).
+  // Then each confirmed skill appears once: skills (and the summary at most), and a bullet
+  // only of the job or project its answer names.
   const selection = tailored.selection;
   const confirmations = skillConfirmations(answers.filter((a) => isMustHaveAnchor(a.bullet)), mustHaveTerms);
   const written = confirmations.length
-    ? addConfirmedSkills({
-        resume: tailored.resume,
-        baseContent,
-        source: answerFactSource({ baseContent, answers: [], groundingAnswers: answers, instructions: input.instructions }),
-        confirmations,
-        applicationTarget: { company: job.company, role: job.title },
-      }).resume
+    ? confineConfirmedSkills(
+        addConfirmedSkills({
+          resume: tailored.resume,
+          baseContent,
+          source: answerFactSource({ baseContent, answers: [], groundingAnswers: answers, instructions: input.instructions }),
+          confirmations,
+          applicationTarget: { company: job.company, role: job.title },
+        }).resume,
+        { skills: tailored.confirmedSkills ?? confirmedSkillsFor(answers, baseContent, mustHaveTerms), base: baseContent },
+      ).resume
     : tailored.resume;
 
   // The rendered-page guard: past the page limit, the weakest bullets of the final resume go.

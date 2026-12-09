@@ -116,7 +116,9 @@ describe("confirmed must-have as an answer", () => {
   it("needs a real job or project to attach to", () => {
     expect(mustHaveAnswer("GraphQL", null)).toBeNull();
     expect(mustHaveAnswer("", { section: "experience", index: 0 })).toBeNull();
-    expect(mustHaveAnswer("GraphQL", { section: "experience", index: -1 })).toBeNull();
+    expect(mustHaveAnswer("GraphQL", { section: "experience", index: -2 })).toBeNull();
+    // -1 is the placeless index: a skill not tied to any job (lib/resume/confirmedSkills.ts).
+    expect(mustHaveAnswer("GraphQL", { section: "experience", index: -1 })).toEqual({ section: "experience", index: -1, bullet: "#graphql", answer: "Used GraphQL" });
     expect(mustHaveAnswer("GraphQL", { section: "projects", index: 0 }, "Trail API")).toEqual({
       section: "projects", index: 0, bullet: "#graphql", answer: "Used GraphQL. Trail API",
     });
@@ -231,8 +233,10 @@ describe("answers update on the tailored resume with confirmed must-haves", () =
     skills: { technical: ["React", "TypeScript"] },
   };
   const job = { _id: "job1" as any, title: "Frontend Engineer", company: "Initech", description: "React, GraphQL, Jest" };
-  const graphql = mustHaveAnswer("GraphQL", { section: "experience", index: 0 }, "built the orders API")!;
-  const jest = mustHaveAnswer("Jest", { section: "experience", index: 0 }, "Wrote Jest tests for checkout")!;
+  // As the app sends them (confirmationsToAnswers with the resume): each names the job picked,
+  // which is what lets the skill go in that job's bullet.
+  const graphql = mustHaveAnswer("GraphQL", { section: "experience", index: 0 }, "built the orders API", "Acme")!;
+  const jest = mustHaveAnswer("Jest", { section: "experience", index: 0 }, "Wrote Jest tests for checkout", "Acme")!;
   const numberAnswer = { section: "experience" as const, index: 1, bullet: "Shipped the admin dashboard", answer: "About 12 ops staff use it daily" };
 
   function store(): TailorStore & { tailoring: any[]; replaced: any[] } {
@@ -372,7 +376,9 @@ describe("answers update on the tailored resume with confirmed must-haves", () =
     const s = store();
     const { rewrite } = writer({});
     await updateWithAnswersWith(s, input([graphql, { ...graphql }], grouped), { rewrite });
-    expect(s.replaced[0].content.skills.technical).toEqual(["Frontend: React, TypeScript", "GraphQL"]);
+    // A labelled list with no AI / ML line: a bare entry would render inside the last
+    // category's line, so the skill goes in additional.
+    expect(s.replaced[0].content.skills).toEqual({ technical: ["Frontend: React, TypeScript"], additional: ["GraphQL"] });
   });
 
   it("does not ground a skill the answer denies, so nothing is used or charged", async () => {
@@ -391,14 +397,14 @@ describe("answers update on the tailored resume with confirmed must-haves", () =
     expect(confirmedSkillTerm("#graphql", "I did not use GraphQL")).toBeNull();
     expect(confirmedSkillTerm("#graphql", "Built the orders API")).toBeNull();
     expect(skillConfirmations([numberAnswer, graphql])).toEqual([
-      { section: "experience", index: 0, anchor: "#graphql", term: "GraphQL", answer: "Used GraphQL. Built the orders API" },
+      { section: "experience", index: 0, anchor: "#graphql", term: "GraphQL", answer: "Used GraphQL at Acme. Built the orders API" },
     ]);
   });
 });
 
 describe("stored # answers on the base resume", () => {
   const stored = [
-    { ...mustHaveAnswer("GraphQL", { section: "experience", index: 0 }, "built the orders API")!, answeredAt: 1 },
+    { ...mustHaveAnswer("GraphQL", { section: "experience", index: 0 }, "built the orders API", "Acme")!, answeredAt: 1 },
     { section: "experience" as const, index: 1, bullet: "Shipped the admin dashboard", answer: "About 12 ops staff", answeredAt: 1 },
   ];
 

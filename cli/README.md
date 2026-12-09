@@ -128,8 +128,9 @@ was kept, left out and trimmed. `mustHaves` is scored on the final resume.
 A must-have the base resume does not show at all is never written. `questions` asks about it instead: its `bullet` is
 `#<term>` ("#kubernetes") and its question reads "The posting requires Kubernetes. Have you used it, and where?". Relay
 it, then answer with the question's `id` or with `{"mustHave":"Kubernetes","answer":"..."}`. A yes is saved on the base
-as a confirmation under the job or project your human named, and every later tailor puts the skill on the page. A no saves
-nothing and closes the question. The response lists `confirmed` and `declined`.
+as a confirmation under the job or project your human named ("Yes, at Dope Marketing, for the pricing model"), and later
+tailors may use it in that item's bullets. A yes that names no place ("I have used Kubernetes") is saved as a skill: every
+later tailor lists it in the skills section only, never in a bullet. A no saves nothing and closes the question. The response lists `confirmed` and `declined`.
 
 Resume templates: `jake` (default), `joseph` (Calibri-style, competencies-forward: use `--core-competencies` and `--early-career`) or `mar` (Times serif, categorized skills). Joseph and Mar need a paid plan. Run `jk resumes add --help` for all fields.
 

@@ -259,6 +259,8 @@ const jakeCoverLetterTemplatePath = path.join(process.cwd(), 'templates/coverlet
               written: tailored.resume,
               guarded: reguarded,
               selection: tailored.selection,
+              confirmedSkills: tailored.confirmedSkills,
+              posting: writerJob.description,
             }).resume as Record<string, any>;
             const personalInfo = { ...(input.personalInfo ?? {}), ...(written.personalInfo ?? {}) };
             if (personalInfo.firstName && personalInfo.lastName) {

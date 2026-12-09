@@ -24,6 +24,7 @@ import { resumeWriterModels } from "../aiModels";
 import { parseTailoredResumeResponse } from "../emailAgent/draftMessage";
 import { bulletSimilarity, matchBullet, reindexAnswers, sanitizeAnswers, sourceWithAnswers, type BulletAnswer, type QuestionSection } from "./bulletQuestions";
 import { descriptorPhrases, keepsDescriptor } from "./descriptorGuard";
+import { confineConfirmedSkills, confinedSkills, placeConfirmations, PLACELESS_INDEX, type ConfinedSkill } from "./confirmedSkills";
 import { isMustHaveAnchor, mustHaveAnchor } from "./mustHaveConfirm";
 import { affirmativeAnswerText, ownerStatementLines, sourceWithOwnerStatements } from "./ownerFacts";
 import { dedupeResumeSkills, skillKey } from "./skills";
@@ -148,6 +149,16 @@ export function confirmedSkillTerm(anchor: string, answer: string, terms: string
   return fromPosting || clean(found[0]);
 }
 
+/**
+ * The confirmed skills in a set of answers ("#" confirmations whose words name the skill),
+ * each with the job or project its answer names, or none: skills section only. Placement
+ * is read from the answer text, never from the index it was stored under.
+ */
+export function confirmedSkillsFor(answers: BulletAnswer[], baseContent: AnyResume, terms: string[] = []): ConfinedSkill[] {
+  const placed = placeConfirmations(sanitizeAnswers(answers).filter((a) => isMustHaveAnchor(a.bullet)), baseContent);
+  return confinedSkills(skillConfirmations(placed, terms), baseContent);
+}
+
 /** One "#" answer, resolved: the skill and the item the candidate picked. */
 export interface SkillConfirmation {
   section: QuestionSection;
@@ -214,11 +225,45 @@ function skillGrounded(baseContent: AnyResume, source: AnyResume, term: string, 
 const skillsKeys = (resume: AnyResume) =>
   JSON.stringify([resume?.skills?.technical ?? null, resume?.skills?.additional ?? null, resume?.coreCompetencies ?? null]);
 
+/** Labels of a skills line where a confirmed tool or framework fits ("AI & Agents:", "Machine Learning:"). */
+const AI_LABEL = /\b(?:ai|ml|machine learning|deep learning|data science|llms?|genai|frameworks?)\b/i;
+const labelOf = (entry: string): string | null => {
+  const idx = entry.indexOf(":");
+  return idx > 0 && entry[idx + 1] !== "/" ? entry.slice(0, idx) : null;
+};
+
 /**
- * Puts each confirmed skill in the skills section (technical, else additional; and the
- * Joseph template's core competencies when it has them), then runs the shared dedupe, so a
- * skill already listed or inside a combined entry ("React + GraphQL") is not repeated.
- * A skill the checker cannot ground in the base and the candidate's answers stays out.
+ * Where a confirmed skill goes in a technical list. Labelled lines ("AI & Agents: a, b") are
+ * one category each, and a bare entry after a label belongs to that label's line (how Mar and
+ * Joseph render the flat list), so a bare skill appended at the end would land in whatever
+ * the last category is ("Payments & Integrations: Stripe, …, TensorFlow"). The skill goes in
+ * the AI / ML line when there is one; a list with labels but no such line returns null (the
+ * caller uses `additional`); an unlabelled list gets it at the end.
+ */
+export function withConfirmedSkill(technical: string[], term: string): string[] | null {
+  const labels = technical.map((e) => (typeof e === "string" ? labelOf(e) : null));
+  if (!labels.some(Boolean)) return [...technical, term];
+  const at = labels.findIndex((l) => !!l && AI_LABEL.test(l));
+  if (at < 0) return null;
+  let end = at + 1;
+  while (end < technical.length && !labels[end]) end++;
+  const line = technical[at];
+  // "Label: a, b, c" on one entry, with nothing after it: append to the line itself.
+  if (end === at + 1 && line.slice(line.indexOf(":") + 1).trim()) {
+    const next = [...technical];
+    next[at] = `${line.replace(/[\s,]+$/, "")}, ${term}`;
+    return next;
+  }
+  return [...technical.slice(0, end), term, ...technical.slice(end)];
+}
+
+/**
+ * Puts each confirmed skill in the skills section (the AI / ML line of technical, else
+ * technical's end when it has no labels, else additional; core competencies only on a
+ * resume with no skills lists, since Mar renders both and a second copy is padding), then
+ * runs the shared dedupe, so a skill already listed or inside a combined entry
+ * ("React + GraphQL") is not repeated. A skill the checker cannot ground in the base and
+ * the candidate's answers stays out.
  */
 export function addConfirmedSkills(args: {
   resume: AnyResume;
@@ -242,11 +287,17 @@ export function addConfirmedSkills(args: {
     const before = skillsKeys(resume);
     const next = structuredClone(resume);
     const skills = next.skills && typeof next.skills === "object" && !Array.isArray(next.skills) ? next.skills : {};
-    if (Array.isArray(skills.technical)) skills.technical = [...skills.technical, c.term];
-    else if (Array.isArray(skills.additional)) skills.additional = [...skills.additional, c.term];
-    else skills.technical = [c.term];
-    next.skills = skills;
-    if (Array.isArray(next.coreCompetencies) && next.coreCompetencies.length) next.coreCompetencies = [...next.coreCompetencies, c.term];
+    const hasLists = (Array.isArray(skills.technical) && skills.technical.length > 0) || (Array.isArray(skills.additional) && skills.additional.length > 0);
+    const comps = Array.isArray(next.coreCompetencies) && next.coreCompetencies.length > 0;
+    if (!hasLists && comps) next.coreCompetencies = [...next.coreCompetencies, c.term];
+    else {
+      const inTechnical = Array.isArray(skills.technical) ? withConfirmedSkill(skills.technical, c.term) : null;
+      if (inTechnical) skills.technical = inTechnical;
+      else if (Array.isArray(skills.additional)) skills.additional = [...skills.additional, c.term];
+      else if (Array.isArray(skills.technical)) skills.additional = [c.term];
+      else skills.technical = [c.term];
+      next.skills = skills;
+    }
     resume = dedupeResumeSkills(next);
     (skillsKeys(resume) === before ? present : added).push(c);
   }
@@ -259,8 +310,12 @@ export function addConfirmedSkills(args: {
  * base's (where they are stored); the tailored ones move to the base's before grounding.
  */
 export function answerFactSource(input: Pick<AnswerRewriteInput, "baseContent" | "answers" | "groundingAnswers" | "instructions"> & { tailoredContent?: AnyResume }): AnyResume {
-  const asked = input.tailoredContent ? reindexAnswers(input.tailoredContent, input.baseContent ?? {}, sanitizeAnswers(input.answers)) : input.answers;
-  const all = sanitizeAnswers([...(input.groundingAnswers ?? []), ...asked]);
+  // "#" confirmations are filed by their words first: one that names no place grounds the
+  // skill only (sourceWithAnswers), not the bullets of the job it happened to be stored under.
+  const asked = input.tailoredContent
+    ? reindexAnswers(input.tailoredContent, input.baseContent ?? {}, placeConfirmations(sanitizeAnswers(input.answers), input.tailoredContent))
+    : placeConfirmations(sanitizeAnswers(input.answers), input.baseContent ?? {});
+  const all = sanitizeAnswers([...placeConfirmations(sanitizeAnswers(input.groundingAnswers ?? []), input.baseContent ?? {}), ...asked]);
   const grounded = all.map((a) => ({ ...a, answer: affirmativeAnswerText(a.answer) })).filter((a) => a.answer);
   return sourceWithOwnerStatements(sourceWithAnswers(input.baseContent ?? {}, grounded), ownerStatementLines(input.instructions));
 }
@@ -453,14 +508,22 @@ export async function rewriteAnsweredBullets(
 ): Promise<AnswerRewriteResult | null> {
   const complete = deps.complete ?? openRouterComplete;
   const answerTargetList = answerTargets(input.tailoredContent, input.answers);
-  const confirmations = skillConfirmations(input.answers, input.skillTerms);
-  const skillTargets = confirmationTargets(input.tailoredContent, confirmations, answerTargetList);
+  // A confirmation goes in a bullet only of the item its answer names; one that names no
+  // place goes in the skills section only.
+  const confirmations = skillConfirmations(placeConfirmations(sanitizeAnswers(input.answers), input.tailoredContent), input.skillTerms);
+  const skillTargets = confirmationTargets(
+    input.tailoredContent,
+    confirmations.filter((c) => c.index !== PLACELESS_INDEX),
+    answerTargetList,
+  );
   const targets = [...answerTargetList, ...skillTargets];
   const source = answerFactSource(input);
   const applicationTarget = { company: input.company, role: input.role };
 
   const finish = (out: { resume: AnyResume; applied: AppliedAnswer[]; rejected: AnswerTarget[] }, model: string): AnswerRewriteResult => {
-    const skills = addConfirmedSkills({ resume: out.resume, baseContent: input.baseContent, source, confirmations, applicationTarget });
+    const added = addConfirmedSkills({ resume: out.resume, baseContent: input.baseContent, source, confirmations, applicationTarget });
+    // Each confirmed skill once on the page, in a bullet only where its answer said it was used.
+    const skills = { ...added, resume: confineConfirmedSkills(added.resume, { skills: confinedSkills(confirmations, input.tailoredContent), base: input.baseContent }).resume };
     const bulletFor = (c: SkillConfirmation) => {
       const t = skillTargets.find((x) => x.section === c.section && x.index === c.index && x.skill === c.term);
       const hit = t ? out.applied.find((a) => a.section === t.section && a.index === t.index && a.from === t.bullet) : undefined;

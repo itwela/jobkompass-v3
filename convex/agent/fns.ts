@@ -542,8 +542,9 @@ export const resumesQuestions = internalAction({
  *
  * An answer to a must-have question ("The posting requires Kubernetes. Have you used
  * it, and where?") that says yes is saved as a "#" confirmation, filed under the job or
- * project the human named (else the one the question was filed under): every later
- * tailor puts the skill on the page. One that says no saves nothing and closes the question.
+ * project the human named. One that names no place ("I have used Kubernetes") is saved as
+ * a skill (index -1, not under any job): every later tailor puts it in the skills section
+ * and never in a bullet. One that says no saves nothing and closes the question.
  */
 export const resumesAnswer = internalAction({
   args: { userId: v.string(), id: v.id("resumes"), answers: v.any() },
@@ -593,7 +594,9 @@ export const resumesAnswer = internalAction({
       );
       if (remaining.length !== resume.pendingQuestions.length) await savePending(ctx, args.userId, resume._id, remaining);
     }
+    // Placeless confirmations are skills, not tied to any job: reported as "skills".
     const itemName = (a: { section: string; index: number }) => {
+      if (a.index < 0) return "skills";
       const it = (content as any)?.[a.section]?.[a.index];
       return String(it?.company ?? it?.name ?? "");
     };

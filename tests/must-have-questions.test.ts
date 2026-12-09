@@ -72,7 +72,8 @@ describe("an answer to a must-have question", () => {
       bullet: "#kubernetes",
       answer: "Used Kubernetes. At Globex, for the dashboard workers",
     });
-    expect(mustHaveQuestionAnswer({ term: "Kubernetes", answer: "yes", content: tailored, at })).toEqual({ ...at, bullet: "#kubernetes", answer: "Used Kubernetes" });
+    // A yes that names no place is a skill, not a fact about the job the question was filed under.
+    expect(mustHaveQuestionAnswer({ term: "Kubernetes", answer: "yes", content: tailored, at })).toEqual({ section: "experience", index: -1, bullet: "#kubernetes", answer: "Used Kubernetes" });
     expect(namedItem(tailored, "on the trailhead app")).toEqual({ section: "projects", index: 0 });
   });
 
