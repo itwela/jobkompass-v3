@@ -97,7 +97,8 @@ export function JkMustHaveList({ resumeId, view, content, tailored, onFresh, onU
   };
 
   const send = async () => {
-    const answers = confirmationsToAnswers(queued);
+    // Each answer names the job or project picked, so the skill can go in its bullets.
+    const answers = confirmationsToAnswers(queued, content as Record<string, any> | null);
     if (!resumeId || !answers.length) return;
     setPhase("sending");
     setError(null);

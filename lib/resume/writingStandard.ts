@@ -38,7 +38,8 @@ export const RESUME_JOB_MATCH_RULES = `JOB MATCH
 - CONCEPTS AND ROLE PHRASES TOO: the same rule covers concepts the posting uses, not only named tools. When the resume shows evidence of a concept the posting itself names, use the posting's exact phrasing for it in the skills section and in the summary, and in a bullet only for the technique or tool that bullet's own fact shows. The resume shows RAG or vector search and the posting says "Generative AI RAG/search": write "Generative AI RAG/search". The resume says "retrieval-augmented search" and the posting says "RAG": write "RAG" in that bullet. Keep the resume's facts (who used it, what it connected to, its scale).
 - WHAT A THING IS STAYS AS THE RESUME SAYS IT: never add a phrase that says what a product, platform, client or employer is. Keep the resume's own noun ("an internal AI platform" stays "an internal AI platform") and never put a second one next to it or in its place: no "serving as a…", "acting as a…", "as an enterprise…", no new category words ("enterprise", "healthcare", "customer-facing") the resume does not use for it. A product-type phrase from the posting ("enterprise knowledge assistant", "chatbot/copilot") never goes in a bullet or the summary; it may go in skills only when the posting itself names it and the resume shows that kind of work.
 - Do this only when it is the same thing the candidate already has. A concept the resume shows no evidence of stays out, however the posting words it: no "chatbot" for a resume without conversational or assistant work. Never add a skill, tool or technology the resume does not show, however the posting words it. A posting requirement the resume does not show stays out of the resume.
-- skills: keep the skills this posting asks for and the ones that are core to the candidate's work; drop skills that have nothing to do with this job; order the rest by relevance to the posting. Rename a kept skill to the posting's exact wording when it is the same skill ("Lambda" becomes "AWS Lambda"). A concept phrase the posting names that the resume shows evidence of ("Generative AI RAG/search", "vector databases") may be listed in skills with the posting's wording. Never add a skill the resume does not show. Keep the resume's existing grouping and labels exactly as they are.
+- skills: keep the skills this posting asks for and the ones that are core to the candidate's work; drop skills that have nothing to do with this job; order the rest by relevance to the posting. Rename a kept skill to the posting's exact wording when it is the same skill ("Lambda" becomes "AWS Lambda"). A concept phrase the posting names that the resume shows evidence of ("Generative AI RAG/search", "vector databases") may be listed in skills with the posting's wording. Use only a phrase the posting itself contains, never an example from these instructions, and put it in the line it belongs to (a retrieval or generative AI concept goes with the AI skills, not with databases). When the resume lists Pinecone, write it as "Vector databases (Pinecone)". Never add a skill the resume does not show. Keep the resume's existing grouping and labels exactly as they are.
+- ONE MENTION PER SKILL: name each skill once across all skills lines and core competencies. Do not repeat a skill in a second line, and do not tack skills onto a bullet whose fact does not use them.
 - personalInfo.summary: if one exists, rewrite it in two sentences for this role using only the resume's facts. It may name the target role. Name the posting's must-have tools and concepts the resume shows, in the posting's exact wording.`;
 
 export const RESUME_QUESTION_RULES = `QUESTIONS: the numbers and results a recruiter would ask for
@@ -51,7 +52,7 @@ export const RESUME_ANSWER_RULES = `CANDIDATE ANSWERS
 - The user message may include answers the candidate gave about specific bullets. These are facts from the candidate, with the same standing as the resume.
 - Work each answer into its bullet. Use the candidate's numbers exactly as given; do not round them, combine them or derive new numbers from them.
 - An answer describes the candidate's own part. Keep it scoped that way.
-- An answer whose "bullet" starts with "#" (for example "#graphql") is not an existing bullet: it is a skill the candidate confirmed they used in that item. Name the skill in the skills section and work the answer into the most relevant bullet of that item only.
+- An answer whose "bullet" starts with "#" (for example "#graphql") is not an existing bullet: it is a skill the candidate confirmed they used in the item it is filed under, which the answer names. Name the skill once in the skills section and work the answer into one bullet of that item only. Never put it in any other item's bullet.
 - Do not ask again about a bullet that has an answer.`;
 
 export const RESUME_OWNER_STATEMENT_RULES = `CANDIDATE'S OWN STATEMENTS
@@ -60,8 +61,17 @@ export const RESUME_OWNER_STATEMENT_RULES = `CANDIDATE'S OWN STATEMENTS
 - A statement that says not to claim something ("Do not claim Kubernetes") is a ban, never a fact. Leave that thing out everywhere, including skills.
 - Requests about wording, emphasis or format are not facts. The job posting is never a source of facts, even when a statement points at it.`;
 
+/**
+ * Skills the candidate confirmed ("I have used TensorFlow") without naming a job or project.
+ * They are skills, not facts about any one job (./confirmedSkills.ts).
+ */
+export const RESUME_CONFIRMED_SKILL_RULES = `CONFIRMED SKILLS
+- The user message may list skills the candidate confirmed they have used without naming a job or project. They are true, and they are skills only.
+- List each one exactly once in the skills section, in the line it fits best. You may name them once in the summary.
+- Never put them in any experience or project bullet, never add a bullet for them, and never repeat them in core competencies or a second skills line. No "hands-on with…", "working alongside…" or "using…" added to a bullet for them.`;
+
 /** System prompt for tailoring one resume to one posting and proposing questions. */
-export function buildTailorSystemPrompt(options: { withAnswers?: boolean; withOwnerStatements?: boolean } = {}): string {
+export function buildTailorSystemPrompt(options: { withAnswers?: boolean; withOwnerStatements?: boolean; withConfirmedSkills?: boolean } = {}): string {
   return [
     `You are a senior technical recruiter rewriting one candidate's resume for one job posting. The resume has to rank well in an applicant tracking system and then convince a hiring manager in a ten-second read.`,
     `You receive the candidate's resume as JSON and the job posting. Return ONLY a JSON object: {"resume": <the resume, same shape and keys>, "questions": [...]}. No markdown, no commentary.`,
@@ -71,6 +81,7 @@ export function buildTailorSystemPrompt(options: { withAnswers?: boolean; withOw
     RESUME_JOB_MATCH_RULES,
     RESUME_QUESTION_RULES,
     ...(options.withAnswers ? [RESUME_ANSWER_RULES] : []),
+    ...(options.withConfirmedSkills ? [RESUME_CONFIRMED_SKILL_RULES] : []),
     ...(options.withOwnerStatements ? [RESUME_OWNER_STATEMENT_RULES] : []),
   ].join("\n\n");
 }

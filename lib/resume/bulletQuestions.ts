@@ -3,6 +3,8 @@
  * the answers that come back. Pure functions: no network, no model.
  */
 
+import { PLACELESS_INDEX } from "./confirmedSkills";
+
 export type QuestionSection = "experience" | "projects";
 
 /** One question about one bullet, shown as a card in chat or returned by the CLI. */
@@ -122,11 +124,20 @@ export function sanitizeAnswers(raw: unknown): BulletAnswer[] {
     const index = typeof a.index === "number" ? a.index : Number.parseInt(String(a.index), 10);
     const bullet = clean(a.bullet);
     const answer = clean(a.answer).slice(0, 400);
-    if (!section || !Number.isInteger(index) || index < 0 || !bullet || !answer) continue;
+    // A "#" confirmation that names no place is stored at PLACELESS_INDEX (./confirmedSkills.ts).
+    const placeless = index === PLACELESS_INDEX && /^#\S+$/.test(bullet);
+    if (!section || !Number.isInteger(index) || (index < 0 && !placeless) || !bullet || !answer) continue;
     out.push({ section, index, bullet, answer });
   }
   return out.slice(0, 20);
 }
+
+/**
+ * Where sourceWithAnswers puts confirmations that name no place: a list beside the resume
+ * (the guard reads every string in the source). stripAnswerLines removes it if the guard
+ * copied it into the output.
+ */
+export const CONFIRMED_SKILLS_KEY = "confirmedSkillAnswers";
 
 /**
  * The fact source for a run that includes answers: the base resume with each answer
@@ -137,6 +148,11 @@ export function sourceWithAnswers<T extends AnyResume>(base: T, answers: BulletA
   if (!answers.length) return base;
   const source = structuredClone(base) as AnyResume;
   for (const a of answers) {
+    // A confirmation that names no place grounds the skill, not any one job's bullets.
+    if (a.index === PLACELESS_INDEX) {
+      source[CONFIRMED_SKILLS_KEY] = [...(Array.isArray(source[CONFIRMED_SKILLS_KEY]) ? source[CONFIRMED_SKILLS_KEY] : []), a.answer];
+      continue;
+    }
     const item = itemsOf(source, a.section)[a.index];
     if (!item) continue;
     item.details = [...bulletsOf(item), a.answer];
@@ -150,8 +166,9 @@ export function sourceWithAnswers<T extends AnyResume>(base: T, answers: BulletA
  * Removes any bullet that is just an answer's raw text.
  */
 export function stripAnswerLines<T extends AnyResume>(resume: T, answers: BulletAnswer[]): T {
-  if (!answers.length) return resume;
+  if (!answers.length && !(resume && typeof resume === "object" && CONFIRMED_SKILLS_KEY in resume)) return resume;
   const out = structuredClone(resume) as AnyResume;
+  delete out[CONFIRMED_SKILLS_KEY];
   for (const section of ["experience", "projects"] as const) {
     itemsOf(out, section).forEach((item, index) => {
       const raw = new Set(answers.filter((a) => a.section === section && a.index === index).map((a) => clean(a.answer).toLowerCase()));
@@ -246,6 +263,11 @@ export const itemKey = (item: any) =>
 export function reindexAnswers<A extends { section: QuestionSection; index: number }>(from: AnyResume, to: AnyResume, answers: A[]): A[] {
   const out: A[] = [];
   for (const a of answers) {
+    // Not about any one item: nothing to move.
+    if (a.index === PLACELESS_INDEX) {
+      out.push(a);
+      continue;
+    }
     const item = itemsOf(from, a.section)[a.index];
     if (!item) continue;
     const key = itemKey(item);

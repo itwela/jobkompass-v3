@@ -1486,6 +1486,10 @@ function skillPhraseNotOrg(phrase: string, allow: Allow): boolean {
 
 function namedOrgUnsupported(phrase: string, allow: Allow): boolean {
   if (phraseIn(phrase, allow.corpus)) return false;
+  // "REST APIs" when the resume says "REST API design": the plural of a phrase the resume
+  // uses is the same thing, not a company. Only the last word, and only a plain "s".
+  const singular = phrase.replace(/([A-Za-z]{2,})s$/, "$1");
+  if (singular !== phrase && phraseIn(singular, allow.corpus)) return false;
   if (isEvidencedConcept(phrase, allow)) return false;
   if (skillPhraseNotOrg(phrase, allow)) return false;
   if (employerSupported(phrase, allow) || schoolOk(phrase, allow)) return false;

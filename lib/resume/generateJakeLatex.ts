@@ -1,6 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-import { escapeLatex, type Language } from './types';
+import { escapeLatex, escapeLatexBody, type Language } from './types';
 
 export type { Language, ResumeContent } from './types';
 
@@ -143,7 +143,7 @@ export function generateJakeLatex(content: ResumeContentForJake): string {
     latexTemplate = latexTemplate.replace(
         /\\section{Professional Summary}[\s\S]*?\\end{itemize}/,
         summaryText
-            ? `\\section{Professional Summary}\n  \\begin{itemize}[leftmargin=0.15in, label={}]\n    \\small{\\item{\n        ${escapeLatex(summaryText)}\n    }}\n  \\end{itemize}`
+            ? `\\section{Professional Summary}\n  \\begin{itemize}[leftmargin=0.15in, label={}]\n    \\small{\\item{\n        ${escapeLatexBody(summaryText)}\n    }}\n  \\end{itemize}`
             : ''
     );
 
@@ -155,7 +155,7 @@ export function generateJakeLatex(content: ResumeContentForJake): string {
             const validDetails = (Array.isArray(edu.details) ? edu.details : [])
                 .filter((d) => typeof d === 'string' && d.trim().length > 0);
             const items = validDetails.length
-                ? `\n    \\resumeItemListStart\n${validDetails.map((detail) => `      \\resumeItem{${escapeLatex(detail)}}`).join('\n')}\n    \\resumeItemListEnd`
+                ? `\n    \\resumeItemListStart\n${validDetails.map((detail) => `      \\resumeItem{${escapeLatexBody(detail)}}`).join('\n')}\n    \\resumeItemListEnd`
                 : '';
             return `    \\resumeSubheading\n      {${escapeLatex(edu.name)}}{${escapeLatex(edu.location || '')}}\n      {${degreeText}}{${dates}}${items}`;
         }).join('\n')
@@ -173,7 +173,7 @@ export function generateJakeLatex(content: ResumeContentForJake): string {
             const validDetails = (Array.isArray(exp.details) ? exp.details : [])
                 .filter((d) => typeof d === 'string' && d.trim().length > 0);
             const items = validDetails.length
-                ? `\n    \\resumeItemListStart\n${validDetails.map((detail) => `      \\resumeItem{${escapeLatex(detail)}}`).join('\n')}\n    \\resumeItemListEnd`
+                ? `\n    \\resumeItemListStart\n${validDetails.map((detail) => `      \\resumeItem{${escapeLatexBody(detail)}}`).join('\n')}\n    \\resumeItemListEnd`
                 : '';
             return `    \\resumeSubheading\n      {${escapeLatex(exp.title)}}{${escapeLatex(exp.date)}}\n      {${escapeLatex(exp.company)}}{${escapeLatex(exp.location || '')}}${items}`;
         }).join('\n')
@@ -197,9 +197,9 @@ export function generateJakeLatex(content: ResumeContentForJake): string {
                 const detailList = (Array.isArray(proj.details) ? proj.details : [])
                     .filter((d) => typeof d === 'string' && d.trim().length > 0);
                 const textBullets = desc ? [desc, ...detailList] : detailList;
-                const bulletLines = textBullets.map((b) => `      \\resumeItem{${escapeLatex(b)}}`);
+                const bulletLines = textBullets.map((b) => `      \\resumeItem{${escapeLatexBody(b)}}`);
                 if (proj.technologies && proj.technologies.length) {
-                    bulletLines.unshift(`      \\resumeItem{\\textit{Technologies: ${escapeLatex(proj.technologies.join(', '))}}}`);
+                    bulletLines.unshift(`      \\resumeItem{\\textit{Technologies: ${escapeLatexBody(proj.technologies.join(', '))}}}`);
                 }
                 if (bulletLines.length === 0) return null;
                 const items = `\n    \\resumeItemListStart\n${bulletLines.join('\n')}\n    \\resumeItemListEnd`;
@@ -220,10 +220,10 @@ export function generateJakeLatex(content: ResumeContentForJake): string {
     // Generate skills content
     const skillsParts = [];
     if (content.skills?.technical && content.skills.technical.length) {
-        skillsParts.push(`        \\textbf{Languages}{: ${escapeLatex(content.skills.technical.join(', '))}} \\\\`);
+        skillsParts.push(`        \\textbf{Languages}{: ${escapeLatexBody(content.skills.technical.join(', '))}} \\\\`);
     }
     if (content.skills?.additional && content.skills.additional.length) {
-        skillsParts.push(`        \\textbf{Additional Skills}{: ${escapeLatex(content.skills.additional.join(', '))}}`);
+        skillsParts.push(`        \\textbf{Additional Skills}{: ${escapeLatexBody(content.skills.additional.join(', '))}}`);
     }
     const skillsContent = skillsParts.length > 0 ? skillsParts.join('\n') : '';
     

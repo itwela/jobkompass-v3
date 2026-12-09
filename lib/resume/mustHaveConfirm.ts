@@ -8,6 +8,7 @@
  * the answer is built only from the term the candidate confirmed and their own words.
  */
 import { MAX_QUESTIONS, questionId, type BulletAnswer, type BulletQuestion, type QuestionSection } from "./bulletQuestions";
+import { confirmationPlace, PLACELESS_INDEX } from "./confirmedSkills";
 import { affirmativeAnswerText } from "./ownerFacts";
 
 /** One must-have as a row in the list: met (with the resume line that shows it) or missing. */
@@ -113,21 +114,36 @@ export const MAX_DETAIL_CHARS = 200;
 /**
  * The answer for one confirmed must-have, in the candidate's words. Without a detail it is
  * "Used GraphQL". With one that names the term, the detail is the answer; otherwise the
- * term leads so the guard can ground it ("Used GraphQL. Built the orders API").
+ * term leads so the guard can ground it ("Used GraphQL. Built the orders API"). With
+ * `place` (the job or project the candidate picked), the answer names it ("Used GraphQL at
+ * Caveman Creative"): placement is read from the answer's words (./confirmedSkills.ts), so
+ * a confirmation that should reach a bullet has to say where.
  */
-export function mustHaveAnswerText(term: string, detail?: string): string {
+export function mustHaveAnswerText(term: string, detail?: string, place?: string): string {
   const t = clean(term);
+  const p = clean(place);
   const d = clean(detail).slice(0, MAX_DETAIL_CHARS).replace(/[.!\s]+$/, "");
-  if (!d) return `Used ${t}`;
-  if (d.toLowerCase().includes(t.toLowerCase())) return d;
-  return `Used ${t}. ${d.charAt(0).toUpperCase()}${d.slice(1)}`;
+  const names = (text: string) => !p || text.toLowerCase().includes(p.toLowerCase());
+  const lead = p ? `Used ${t} at ${p}` : `Used ${t}`;
+  if (!d) return lead;
+  if (d.toLowerCase().includes(t.toLowerCase())) return names(d) ? d : `${d} (at ${p})`;
+  return `${names(d) ? `Used ${t}` : lead}. ${d.charAt(0).toUpperCase()}${d.slice(1)}`;
 }
 
-/** A confirmed must-have as a bullet answer for POST /api/resume/answers. Null if incomplete. */
-export function mustHaveAnswer(term: string, item: { section: QuestionSection; index: number } | null | undefined, detail?: string): BulletAnswer | null {
+/**
+ * A confirmed must-have as a bullet answer for POST /api/resume/answers. Null if incomplete.
+ * `item` may be PLACELESS_INDEX: the skill goes in the skills section only.
+ */
+export function mustHaveAnswer(
+  term: string,
+  item: { section: QuestionSection; index: number } | null | undefined,
+  detail?: string,
+  place?: string,
+): BulletAnswer | null {
   const t = clean(term);
-  if (!t || !item || (item.section !== "experience" && item.section !== "projects") || !Number.isInteger(item.index) || item.index < 0) return null;
-  return { section: item.section, index: item.index, bullet: mustHaveAnchor(t), answer: mustHaveAnswerText(t, detail) };
+  if (!t || !item || (item.section !== "experience" && item.section !== "projects") || !Number.isInteger(item.index)) return null;
+  if (item.index < 0 && item.index !== PLACELESS_INDEX) return null;
+  return { section: item.section, index: item.index, bullet: mustHaveAnchor(t), answer: mustHaveAnswerText(t, detail, place) };
 }
 
 /** One "I have this" the candidate filled in and has not sent yet. */
@@ -138,11 +154,17 @@ export interface MustHaveConfirmation {
   detail?: string;
 }
 
-/** Every confirmation as an answer, one per term (the latest wins), for a single paid rewrite. */
-export function confirmationsToAnswers(list: MustHaveConfirmation[]): BulletAnswer[] {
+/**
+ * Every confirmation as an answer, one per term (the latest wins), for a single paid rewrite.
+ * With the resume's `content`, each answer names the job or project the candidate picked, so
+ * it can go in that item's bullets (an answer that names no place goes in skills only).
+ */
+export function confirmationsToAnswers(list: MustHaveConfirmation[], content?: Record<string, any> | null): BulletAnswer[] {
   const byTerm = new Map<string, BulletAnswer>();
   for (const c of list) {
-    const a = mustHaveAnswer(c.term, c, c.detail);
+    const item = content && c.index >= 0 ? (content as any)?.[c.section]?.[c.index] : undefined;
+    const place = clean(c.section === "experience" ? item?.company : item?.name).split(/\s+[-–—|:]\s+/)[0];
+    const a = mustHaveAnswer(c.term, c, c.detail, place || undefined);
     if (a) byTerm.set(clean(c.term).toLowerCase(), a);
   }
   return [...byTerm.values()];
@@ -278,23 +300,25 @@ const YES = /^(?:yes|yeah|yep|yup|sure|correct|i have|i did)\b[\s,.:;!-]*/i;
 
 /**
  * The answer to a must-have question, as a "#" confirmation filed under the job or
- * project the candidate named ("Yes, at JobKompass, for the LaTeX service"), else under
- * the item the question was filed under. Null when the answer declines, or says nothing
- * affirmative: only the candidate's own yes grounds the skill.
+ * project the candidate named ("Yes, at JobKompass, for the LaTeX service"). An answer that
+ * names no place ("I have used TensorFlow") is a skill, not a fact about one job: it is
+ * stored at PLACELESS_INDEX and goes in the skills section only, never under the item the
+ * question happened to be filed under (the first job). Null when the answer declines, or
+ * says nothing affirmative: only the candidate's own yes grounds the skill.
  */
 export function mustHaveQuestionAnswer(args: {
   term: string;
   answer: string;
   /** The resume the question was asked about, to find the job or project the answer names. */
   content: Record<string, any>;
-  /** Where the question was filed. */
+  /** Where the question was filed. Only its section is kept for a placeless answer. */
   at: { section: QuestionSection; index: number };
 }): BulletAnswer | null {
   const raw = clean(args.answer);
   if (!raw || DECLINE.test(raw)) return null;
   if (!affirmativeAnswerText(raw)) return null;
   const detail = raw.replace(YES, "").trim();
-  return mustHaveAnswer(args.term, namedItem(args.content, raw) ?? args.at, detail);
+  return mustHaveAnswer(args.term, confirmationPlace(raw, args.content) ?? { section: args.at.section, index: PLACELESS_INDEX }, detail);
 }
 
 /** The job or project an answer names by company or project name, or null. Longest name wins. */
@@ -334,13 +358,11 @@ export function answersToMustHaveQuestions(
     const q = isMustHaveAnchor(a.bullet)
       ? (pending ?? []).find((p) => isMustHaveQuestion(p) && p.bullet.toLowerCase() === a.bullet.toLowerCase())
       : undefined;
-    if (!q) {
-      out.push(a);
-      continue;
-    }
-    const term = mustHaveTermFor(q.bullet, terms, q.question);
-    if (!term) {
-      out.push(a);
+    const term = q ? mustHaveTermFor(q.bullet, terms, q.question) : null;
+    if (!q || !term) {
+      // A "#" confirmation sent as is ({section, index, bullet, answer}, or "I have this"):
+      // filed where its words say, else placeless, never under an index it was given by default.
+      out.push(isMustHaveAnchor(a.bullet) && affirmativeAnswerText(a.answer) ? refile(a, content) : a);
       continue;
     }
     const yes = mustHaveQuestionAnswer({ term, answer: a.answer, content, at: { section: q.section, index: q.index } });
@@ -350,4 +372,11 @@ export function answersToMustHaveQuestions(
     } else declined.push({ term, anchor: q.bullet.toLowerCase() });
   }
   return { answers: out, declined, confirmed };
+}
+
+/** A "#" answer under the item its words name, else at PLACELESS_INDEX. */
+function refile(a: BulletAnswer, content: Record<string, any>): BulletAnswer {
+  const at = confirmationPlace(a.answer, content);
+  if (at) return at.section === a.section && at.index === a.index ? a : { ...a, ...at };
+  return a.index === PLACELESS_INDEX ? a : { ...a, index: PLACELESS_INDEX };
 }

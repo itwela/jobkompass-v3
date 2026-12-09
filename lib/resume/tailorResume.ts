@@ -15,8 +15,13 @@ import {
   type BulletAnswer,
   type BulletQuestion,
 } from "./bulletQuestions";
+import { skillConfirmations } from "./answerRewrite";
+export { confirmedSkillsFor } from "./answerRewrite";
+import { confineConfirmedSkills, confinedSkills, placeConfirmations, PLACELESS_INDEX, type ConfinedSkill } from "./confirmedSkills";
 import { preserveDescriptors, type DescriptorRestore } from "./descriptorGuard";
+import { isMustHaveAnchor } from "./mustHaveConfirm";
 import { scrubInventedExperience } from "./noInventedFacts";
+import { vectorDatabasesPhrase, withoutPromptExamples } from "./skillPhrasing";
 import { affirmativeAnswerText, ownerStatementLines, sourceWithOwnerStatements, withoutOwnerStatements } from "./ownerFacts";
 import { dedupeResumeSkills } from "./skills";
 import { buildTailorSystemPrompt } from "./writingStandard";
@@ -64,7 +69,10 @@ export interface TailorResult {
   ownerStatements?: string[];
   /** What the writer was given, when the run selected bullets. */
   selection?: BulletSelection;
+  /** The candidate's confirmed skills and where each may appear (./confirmedSkills.ts). */
+  confirmedSkills?: ConfinedSkill[];
 }
+
 
 /**
  * Tailors a resume to one posting under the shared writing standard and proposes the
@@ -75,20 +83,33 @@ export async function tailorResume(input: TailorInput): Promise<TailorResult | n
   const key = process.env.OPENROUTER_API_KEY;
   if (!key) throw new Error("OpenRouter API key not configured on server");
 
-  const answers = sanitizeAnswers(input.answers);
-  const ownerStatements = input.instructionsFromOwner ? ownerStatementLines(input.instructions) : [];
   const baseContent = input.baseContent ?? {};
+  // "#" confirmations are filed by what their words say: under the job or project the answer
+  // names, else placeless (skills only), whatever index they were stored under.
+  const answers = placeConfirmations(sanitizeAnswers(input.answers), baseContent);
+  const confirmed = confinedSkills(skillConfirmations(answers.filter((a) => isMustHaveAnchor(a.bullet)), input.select?.mustHaves ?? []), baseContent);
+  const skillsOnly = confirmed.filter((c) => !c.place).map((c) => c.term);
+  const ownerStatements = input.instructionsFromOwner ? ownerStatementLines(input.instructions) : [];
   // The writer's input: the selected items and bullets, or the whole base. Answers are stored
   // with the base's item indexes, so they move to the selection's before the writer sees them.
   const selection = input.select ? selectBullets(baseContent, input.select, { answers, instructions: input.instructions }) : undefined;
   const writerContent = selection?.active ? selection.content : baseContent;
-  const writerAnswers = selection?.active ? reindexAnswers(baseContent, writerContent, answers) : answers;
-  const system = buildTailorSystemPrompt({ withAnswers: writerAnswers.length > 0, withOwnerStatements: ownerStatements.length > 0 });
+  // Placeless confirmations are not about any item: they reach the writer only as skills.
+  const itemAnswers = answers.filter((a) => a.index !== PLACELESS_INDEX);
+  const writerAnswers = selection?.active ? reindexAnswers(baseContent, writerContent, itemAnswers) : itemAnswers;
+  const system = buildTailorSystemPrompt({
+    withAnswers: writerAnswers.length > 0,
+    withOwnerStatements: ownerStatements.length > 0,
+    withConfirmedSkills: skillsOnly.length > 0,
+  });
   const posting = input.jobDescription?.trim()
     ? `\n\nJob posting (what the employer wants; not a source of facts about the candidate):\n${input.jobDescription.trim().slice(0, 12000)}`
     : "";
   const answerBlock = writerAnswers.length
     ? `\n\nCandidate answers (facts from the candidate about specific bullets):\n${JSON.stringify(writerAnswers)}`
+    : "";
+  const skillsOnlyBlock = skillsOnly.length
+    ? `\n\nSkills the candidate confirmed without naming a job or project (see CONFIRMED SKILLS: skills section once each, never in a bullet):\n${skillsOnly.map((t) => `- ${t}`).join("\n")}`
     : "";
   const notes = (input.instructions ?? []).map((n) => (typeof n === "string" ? n.trim().slice(0, 600) : "")).filter(Boolean).slice(0, 12);
   const instructionBlock = !notes.length
@@ -101,7 +122,7 @@ export async function tailorResume(input: TailorInput): Promise<TailorResult | n
   const ownerFactBlock = ownerStatements.length
     ? `\n\nCandidate's own statements of fact (the fact guard accepts exactly these; work each one into the resume, attributed only to the employer or project it names):\n${ownerStatements.map((n) => `- ${n}`).join("\n")}`
     : "";
-  const user = `Target company: ${input.company}\nTarget role: ${input.role}${posting}${answerBlock}${instructionBlock}${ownerFactBlock}\n\nCandidate resume JSON:\n${JSON.stringify(writerContent)}`;
+  const user = `Target company: ${input.company}\nTarget role: ${input.role}${posting}${answerBlock}${skillsOnlyBlock}${instructionBlock}${ownerFactBlock}\n\nCandidate resume JSON:\n${JSON.stringify(writerContent)}`;
 
   // Fact source: the base, the owner's answers (only what they affirmatively say) and the
   // owner's affirmative statements. Never the posting, never model output.
@@ -174,6 +195,8 @@ export async function tailorResume(input: TailorInput): Promise<TailorResult | n
         selection,
         grounding: [...groundedAnswers.map((a) => a.answer), ...ownerStatements],
         ownerStatements,
+        confirmedSkills: confirmed,
+        posting: input.jobDescription,
       });
       return {
         resume,
@@ -182,6 +205,7 @@ export async function tailorResume(input: TailorInput): Promise<TailorResult | n
         ...(descriptorRestores.length ? { descriptorRestores } : {}),
         ...(ownerStatements.length ? { ownerStatements } : {}),
         ...(selection ? { selection } : {}),
+        ...(confirmed.length ? { confirmedSkills: confirmed } : {}),
       };
     }
   }
@@ -196,6 +220,10 @@ export async function tailorResume(input: TailorInput): Promise<TailorResult | n
  * - every selected bullet the guard removed, back in the candidate's own words;
  * - no new or dropped descriptor of what a product or employer is (./descriptorGuard.ts);
  * - the must-haves the selection put on the page;
+ * - each confirmed skill once: in skills, and in a bullet only of the job or project its
+ *   answer names (./confirmedSkills.ts), so it is never an extra bullet either;
+ * - Pinecone as "Vector databases (Pinecone)", and no concept phrase the posting never uses
+ *   (./skillPhrasing.ts);
  * - no bullet twice in one item, and no item over its per-role cap (both AFTER the restore
  *   passes, which are what put a second copy back);
  * - no padded skills.
@@ -212,6 +240,10 @@ export function finishWritten(args: {
   /** The candidate's affirmative answers and own statements, as text. */
   grounding?: string[];
   ownerStatements?: string[];
+  /** The candidate's confirmed skills (confirmedSkillsFor). */
+  confirmedSkills?: ConfinedSkill[];
+  /** The posting: a concept phrase it never uses is not copied from the prompt's examples. */
+  posting?: string;
 }): { resume: any; descriptorRestores: DescriptorRestore[] } {
   const { baseContent, writerContent, selection } = args;
   // Puts back what the guard (or the writer) removed from what the writer was given, never
@@ -222,13 +254,17 @@ export function finishWritten(args: {
   const { resume: preserved, restored: descriptorRestores } = preserveDescriptors(baseContent, restored, { grounding: args.grounding });
   // A must-have the selection put on the page stays there, in the candidate's own words if need be.
   const kept = selection ? keepSelectedMustHaves(preserved, selection, selection.onMaster).resume : preserved;
+  // A confirmed skill goes in skills, once; in a bullet only where its answer said it was used.
+  const confined = args.confirmedSkills?.length ? confineConfirmedSkills(kept, { skills: args.confirmedSkills, base: baseContent }).resume : kept;
   // The same bullet twice in one item: the writer's wording stays, the copy goes.
-  const deduped = dedupeNearIdenticalBullets(kept, baseContent).resume;
+  const deduped = dedupeNearIdenticalBullets(confined, baseContent).resume;
   // The per-role cap, after every pass that can add a bullet back.
   const capped = selection?.active
     ? capToSelection(deduped, selection, selection.job, { base: baseContent, ownerStatements: args.ownerStatements }).resume
     : deduped;
+  // "Vector databases (Pinecone)", and no concept phrase copied from the prompt's examples.
+  const phrased = withoutPromptExamples(vectorDatabasesPhrase(capped, baseContent), args.posting);
   // "React + TypeScript, React, TypeScript" reads as padding to a recruiter. Removal only.
-  return { resume: dedupeResumeSkills(capped), descriptorRestores };
+  return { resume: dedupeResumeSkills(phrased), descriptorRestores };
 }
 

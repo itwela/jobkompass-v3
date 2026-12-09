@@ -222,7 +222,7 @@ export const agentRoutes: AgentRoute[] = [
       { name: "answers", type: "json", required: true, description: '[{"id":"<question id>","answer":"..."}], [{"mustHave":"Kubernetes","answer":"Yes, at <job or project>, for ..."}] or [{"section":"experience|projects","index":0,"bullet":"...","answer":"..."}]' },
     ],
     description:
-      "Save the human's answers as facts on the base resume (bulletAnswers). Every later generate/tailor reuses them. Only save what the human actually said. A tailored resume's indexes are moved to its base's. Must-have questions (bullet \"#term\", from tailor): a yes is saved as a \"#\" confirmation under the job or project the human named (else the question's), so every later tailor puts the skill on the page; a no saves nothing. Returns {savedTo,saved,unresolved,bulletAnswers,confirmed:[{term,section,index,item}],declined:[term]}",
+      "Save the human's answers as facts on the base resume (bulletAnswers). Every later generate/tailor reuses them. Only save what the human actually said. A tailored resume's indexes are moved to its base's. Must-have questions (bullet \"#term\", from tailor): a yes is saved as a \"#\" confirmation under the job or project the human named, so later tailors can use it in that item's bullets; a yes that names no place is saved as a skill (index -1, item \"skills\") and goes in the skills section only, never in a bullet; a no saves nothing. Returns {savedTo,saved,unresolved,bulletAnswers,confirmed:[{term,section,index,item}],declined:[term]}",
   },
   {
     method: "POST", path: "/agent/resumes/tailor", fn: internal.agent.tailor.resumesTailor, kind: "action",
