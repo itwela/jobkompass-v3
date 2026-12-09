@@ -48,6 +48,8 @@ export const metadata: Metadata = {
   authors: [{ name: "JobKompass" }],
   creator: "JobKompass",
   publisher: "JobKompass",
+  // Proves ownership to Google Search Console. Removing it drops the verification.
+  verification: { google: "Wg21ZiHSnYqHVJHwgVSIajj1cDb--rthGMRexkG7g5g" },
   // "./" resolves against each route, so every page that sets nothing gets its own address.
   alternates: { canonical: "./" },
   openGraph: {
