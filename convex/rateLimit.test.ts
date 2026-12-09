@@ -26,8 +26,9 @@ describe("rate limit config", () => {
     expect(RATE_LIMITS.anonymousAi.rate).toBeLessThanOrEqual(8);
     expect(RATE_LIMITS.extension.rate).toBeLessThanOrEqual(15);
     expect(RATE_LIMITS.emailAgent.rate).toBeLessThanOrEqual(40);
+    expect(RATE_LIMITS.emailCode).toMatchObject({ kind: "fixed window", rate: 5, period: HOUR });
     expect(Object.keys(RATE_LIMITS).sort()).toEqual(
-      ["ai", "anonymousAi", "emailAgent", "extension", "freeResume"].sort(),
+      ["ai", "anonymousAi", "emailAgent", "emailCode", "extension", "freeResume"].sort(),
     );
   });
 

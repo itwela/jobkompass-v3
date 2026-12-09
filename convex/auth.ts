@@ -74,6 +74,8 @@ export const { auth, signIn, signOut, store, isAuthenticated } = convexAuth({
         const patch: Record<string, unknown> = {};
         if (!sameEmail.name && name) patch.name = name;
         if (!sameEmail.image && image) patch.image = image;
+        // Google has proven this person owns the address the account is under.
+        if (!sameEmail.emailVerificationTime) patch.emailVerificationTime = Date.now();
         if (Object.keys(patch).length) await db.patch(sameEmail._id, patch);
         return decision.userId as Id<"users">;
       }

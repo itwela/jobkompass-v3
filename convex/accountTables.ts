@@ -42,6 +42,7 @@ export const OWNED_TABLES: OwnedTable[] = [
   { table: "agentActivityLog", index: "by_user_time", field: "userId", page: 150, secret: ["bodyHash"] },
   { table: "emailAccounts", index: "by_user", field: "userId", page: 20, secret: ["accessToken", "refreshToken", "historyId"] },
   { table: "jobLeads", index: "by_user", field: "userId", page: 40 },
+  { table: "emailChanges", index: "by_user", field: "userId", page: 20, secret: ["codeHash"], noExport: true },
 ];
 
 /** Chat messages hang off a thread, not a user: exported and deleted thread by thread. */
@@ -59,17 +60,40 @@ export const AUTH_TABLES = [
 ] as const;
 
 /**
- * Tables that are not part of an account. Rows here are tied to an email address someone
- * typed (which nobody has proven they own) or to nothing personal at all, so the self-serve
- * tools leave them alone; a person asks by email to have them removed (privacy policy).
+ * Tables keyed by an email address someone typed, not by an account. Typing an address does
+ * not prove it is yours, so export and delete touch these rows only when the account's email
+ * is verified (Google sign-in, or a code we emailed: convex/emailChange.ts). Until then a
+ * person can verify in Settings, or ask by email.
  */
+export interface EmailTable {
+  table: string;
+  /** Index on the email field. */
+  index: string;
+  /** What the export file calls it. */
+  exportName: string;
+  /** "delete" removes the row; "clear" keeps the row (anonymous usage count) and removes the email. */
+  onDelete: "delete" | "clear";
+  /** Fields never written to an export file. */
+  secret?: string[];
+}
+
+export const EMAIL_TABLES: EmailTable[] = [
+  { table: "waitlist", index: "by_email", exportName: "waitlist", onDelete: "delete" },
+  { table: "emailList", index: "by_email", exportName: "emailList", onDelete: "delete" },
+  { table: "contacts", index: "by_email", exportName: "contactMessages", onDelete: "delete", secret: ["ipAddress", "userAgent"] },
+  { table: "freeResumeGenerations", index: "by_email", exportName: "freeGeneratorUse", onDelete: "clear" },
+];
+
+/** Tables with nothing tied to a person. */
 export const NOT_ACCOUNT_TABLES: Record<string, string> = {
-  waitlist: "keyed by a typed email address",
-  emailList: "keyed by a typed email address",
-  contacts: "contact form messages, keyed by a typed email address",
-  freeResumeGenerations: "free generator counts, keyed by a typed email address",
   freeResumeQueue: "hashed IP and a random ticket, deleted after a day",
 };
+
+/** The spellings an address may be stored under: as typed, and lower case. */
+export function emailSpellings(email: unknown): string[] {
+  if (typeof email !== "string" || !email.trim()) return [];
+  return [...new Set([email.trim(), email.trim().toLowerCase()])];
+}
 
 /** What the export file calls each table. */
 export const EXPORT_NAMES: Record<string, string> = {

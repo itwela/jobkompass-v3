@@ -7,7 +7,6 @@
  * follows the scroll); jkConsole.tsx renders it while this mode is open.
  */
 import { ACCOUNT_COPY, BILLING_COPY } from "@/lib/legal/copy"
-import { MAILTO } from "@/lib/legal/types"
 import { useEffect, useMemo, useState } from "react"
 import Image from "next/image"
 import Link from "next/link"
@@ -39,6 +38,7 @@ import { JkCliKeys } from "../jk-cli-keys/jkCliKeys"
 import JkArt from "../jkArt"
 import { JkDefaultTemplateProbe } from "../jkDefaultTemplate"
 import { JkAccountData } from "../jk-legal/jkAccountData"
+import { JkEmailField } from "../jk-legal/jkEmailChange"
 
 export const JK_SETTINGS_SECTIONS = [
   { id: "account", label: "Account" },
@@ -287,15 +287,11 @@ export default function JkCW_SettingsMode() {
   const field = (key: "name" | "username" | "email", label: string, cls?: string) => (
     <div className={cls}>
       <JkFieldLabel htmlFor={`jk-set-${key}`} className="max-lg:mb-2.5 max-lg:[&_label]:text-[11px] max-lg:[&_label]:tracking-[2.5px]">{label}</JkFieldLabel>
-      <input id={`jk-set-${key}`} type={key === "email" ? "email" : "text"} value={profile[key]}
-        readOnly={key === "email"} aria-describedby={key === "email" ? "jk-set-email-note" : undefined}
-        onChange={(e) => { if (key !== "email") setProfile({ ...profile, [key]: e.target.value }) }}
-        onKeyDown={(e) => { if (e.key === "Enter" && dirty) void saveProfile() }}
-        className={cn(jkFieldCls, "h-[45px] rounded-[12px] bg-card max-lg:h-11 max-lg:text-[16px]", key === "email" && "text-muted-foreground focus-visible:border-input focus-visible:shadow-none")} />
-      {key === "email" && (
-        <p id="jk-set-email-note" className="mt-2 text-[12px] leading-[17px] text-subtle-foreground max-lg:text-[13px]">
-          {ACCOUNT_COPY.emailLocked.replace(" Email us to change it.", "")} <a href={MAILTO} className="underline underline-offset-4 hover:text-foreground">Email us to change it.</a>
-        </p>
+      {key === "email" ? <JkEmailField fallback={profile.email} /> : (
+        <input id={`jk-set-${key}`} type="text" value={profile[key]}
+          onChange={(e) => setProfile({ ...profile, [key]: e.target.value })}
+          onKeyDown={(e) => { if (e.key === "Enter" && dirty) void saveProfile() }}
+          className={cn(jkFieldCls, "h-[45px] rounded-[12px] bg-card max-lg:h-11 max-lg:text-[16px]")} />
       )}
     </div>
   )
@@ -313,7 +309,7 @@ export default function JkCW_SettingsMode() {
           <div className="grid gap-5 lg:grid-cols-[260px_260px_1fr] lg:gap-4">
             {field("name", "Name")}
             {field("username", "Username", "max-lg:hidden")}
-            {field("email", "Email", "lg:max-w-[269px]")}
+            {field("email", "Email")}
           </div>
         </JkSettingsSection>
 

@@ -7,7 +7,9 @@
  * The words are in lib/legal/copy.ts (ACCOUNT_COPY).
  */
 import { useEffect, useState } from "react"
-import { useConvex } from "convex/react"
+import { useConvex, useQuery } from "convex/react"
+import { api } from "@/convex/_generated/api"
+import { JkEmailDialog } from "./jkEmailChange"
 import { useAuthActions } from "@convex-dev/auth/react"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -42,12 +44,13 @@ function useDataExport() {
   return { ratio, working: ratio !== null, run }
 }
 
-function Row({ title, body, children, danger }: { title: string; body: string; children: React.ReactNode; danger?: boolean }) {
+function Row({ title, body, note, children, danger }: { title: string; body: string; note?: React.ReactNode; children: React.ReactNode; danger?: boolean }) {
   return (
     <div className="flex flex-col gap-4 px-[18px] py-[18px] sm:flex-row sm:items-center sm:justify-between sm:gap-6">
       <div className="min-w-0">
         <h3 className={cn("text-[15px] font-medium leading-5", danger ? "text-destructive" : "text-foreground")}>{title}</h3>
         <p className="mt-1 max-w-[520px] text-[13.5px] leading-[20px] text-muted-foreground max-lg:text-[14.5px] max-lg:leading-[21px]">{body}</p>
+        {note && <p className="mt-1.5 max-w-[520px] text-[12.5px] leading-[18px] text-subtle-foreground max-lg:text-[13.5px] max-lg:leading-[20px]">{note}</p>}
       </div>
       <div className="shrink-0">{children}</div>
     </div>
@@ -61,12 +64,16 @@ export function JkAccountData({ renews, lifetime }: {
   lifetime: boolean
 }) {
   const exporter = useDataExport()
+  const email = useQuery(api.emailChange.status, {})
   const [open, setOpen] = useState(false)
+  const [verifying, setVerifying] = useState(false)
+  const unverified = email !== undefined && email !== null && !email.verified
   const exportLabel = exporter.working ? C.exportWorking : C.exportButton
   return (
     <>
       <div className="overflow-hidden rounded-[16px] border border-input bg-card">
-        <Row title={C.exportTitle} body={C.exportBody}>
+        <Row title={C.exportTitle} body={C.exportBody}
+          note={unverified ? <>{C.exportEmailRecordsNote} <button type="button" onClick={() => setVerifying(true)} className="font-medium text-foreground underline underline-offset-4 hover:text-primary">{C.keptVerifyLink}</button></> : undefined}>
           <Button variant="outline" className="relative h-10 w-full overflow-hidden px-6 text-[13.5px] sm:w-auto max-lg:h-12 max-lg:text-[16px]"
             disabled={exporter.working} aria-busy={exporter.working} onClick={exporter.run}>
             {exporter.working && (
@@ -84,7 +91,11 @@ export function JkAccountData({ renews, lifetime }: {
           </Row>
         </div>
       </div>
-      {open && <DeleteDialog renews={renews} lifetime={lifetime} exporter={exporter} onClose={() => setOpen(false)} />}
+      {open && !verifying && (
+        <DeleteDialog renews={renews} lifetime={lifetime} exporter={exporter} email={email?.email ?? ""} verified={!!email?.verified}
+          onVerify={() => setVerifying(true)} onClose={() => setOpen(false)} />
+      )}
+      {verifying && <JkEmailDialog mode="verify" onClose={() => setVerifying(false)} />}
     </>
   )
 }
@@ -98,8 +109,9 @@ function Point({ children, tone = "var(--border-strong)" }: { children: React.Re
   )
 }
 
-function DeleteDialog({ renews, lifetime, exporter, onClose }: {
-  renews: boolean; lifetime: boolean; exporter: ReturnType<typeof useDataExport>; onClose: () => void
+function DeleteDialog({ renews, lifetime, exporter, email, verified, onVerify, onClose }: {
+  renews: boolean; lifetime: boolean; exporter: ReturnType<typeof useDataExport>
+  email: string; verified: boolean; onVerify: () => void; onClose: () => void
 }) {
   const { signOut } = useAuthActions()
   const [typed, setTyped] = useState("")
@@ -137,7 +149,14 @@ function DeleteDialog({ renews, lifetime, exporter, onClose }: {
             <Point tone="var(--destructive)">{C.dialogRemoves}</Point>
             {renews && <Point tone="var(--plan)">{C.dialogPremium}</Point>}
             {lifetime && <Point tone="var(--plan)">{C.dialogLifetime}</Point>}
-            <Point>{C.dialogKept}</Point>
+            <Point>
+              {verified ? C.keptVerified.replace("{email}", email) : (
+                <>{C.keptUnverified}{" "}
+                  <button type="button" disabled={busy} onClick={onVerify} className="font-medium underline underline-offset-4 hover:text-primary disabled:opacity-60">{C.keptVerifyLink}</button>
+                </>
+              )}
+            </Point>
+            <Point>{C.deleteConfirmEmailLine}</Point>
           </ul>
           <p className="mt-5 text-[13.5px] leading-[20px] text-muted-foreground">
             {C.dialogExportHint}{" "}

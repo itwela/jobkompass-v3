@@ -20,6 +20,8 @@ export const RATE_LIMITS = {
   extension: { kind: "token bucket", rate: 15, period: HOUR, capacity: 3 },
   /** Inbox classification, tailoring, and reply drafts. Separate so a poll cannot lock out chat. */
   emailAgent: { kind: "token bucket", rate: 40, period: HOUR, capacity: 8 },
+  /** Email change and verification codes. Keyed by user id: caps how many emails one account can trigger. */
+  emailCode: { kind: "fixed window", rate: 5, period: HOUR },
 } satisfies Record<string, RateLimitConfig>;
 
 export type BucketName = keyof typeof RATE_LIMITS;

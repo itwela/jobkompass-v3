@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import schema from "./schema";
 import {
   AUTH_TABLES,
+  EMAIL_TABLES,
+  emailSpellings,
   EXPORT_NAMES,
   EXPORT_TABLES,
   NOT_ACCOUNT_TABLES,
@@ -17,14 +19,14 @@ const indexesOf = (table: string): { indexDescriptor: string; fields: string[] }
 
 describe("account tables", () => {
   it("places every table in the schema: owned, sign-in, or not part of an account", () => {
-    const placed = new Set<string>([...OWNED_TABLES.map((t) => t.table), "messages", ...AUTH_TABLES, ...Object.keys(NOT_ACCOUNT_TABLES)]);
+    const placed = new Set<string>([...OWNED_TABLES.map((t) => t.table), "messages", ...AUTH_TABLES, ...EMAIL_TABLES.map((t) => t.table), ...Object.keys(NOT_ACCOUNT_TABLES)]);
     const unplaced = Object.keys(tables).filter((t) => !placed.has(t));
     // A new table must be added to convex/accountTables.ts so export and delete cover it.
     expect(unplaced).toEqual([]);
   });
 
   it("lists only tables that exist", () => {
-    for (const name of [...OWNED_TABLES.map((t) => t.table), ...AUTH_TABLES, ...Object.keys(NOT_ACCOUNT_TABLES)]) {
+    for (const name of [...OWNED_TABLES.map((t) => t.table), ...AUTH_TABLES, ...EMAIL_TABLES.map((t) => t.table), ...Object.keys(NOT_ACCOUNT_TABLES)]) {
       expect(Object.keys(tables)).toContain(name);
     }
   });
@@ -35,6 +37,16 @@ describe("account tables", () => {
       expect(index, `${spec.table}.${spec.index}`).toBeTruthy();
       expect(index!.fields[0], `${spec.table}.${spec.index}`).toBe(spec.field);
     }
+  });
+
+  it("reaches every email-keyed table through an index on email", () => {
+    for (const spec of EMAIL_TABLES) {
+      const index = indexesOf(spec.table).find((i) => i.indexDescriptor === spec.index);
+      expect(index?.fields[0], spec.table).toBe("email");
+    }
+    expect(emailSpellings(" Ada@Example.com ")).toEqual(["Ada@Example.com", "ada@example.com"]);
+    expect(emailSpellings("ada@example.com")).toEqual(["ada@example.com"]);
+    expect(emailSpellings(undefined)).toEqual([]);
   });
 
   it("names every exported table", () => {

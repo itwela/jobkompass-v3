@@ -60,6 +60,11 @@ export async function buildExport(convex: ConvexReactClient, onProgress?: (p: Ex
     onProgress?.({ stage: "data", ratio: 0.5 * ((i + 1) / tableNames.length) });
   }
 
+  // Records stored under the email address, only when the address is verified.
+  const emailRecords = await convex.query(api.account.exportEmailRecords, {});
+  data.emailVerified = !!emailRecords?.verified;
+  if (emailRecords?.verified) for (const [name, rows] of Object.entries(emailRecords.records)) data.tables[name] = rows;
+
   // The PDFs. A file that will not download is named in the README instead of failing the export.
   const wanted: { row: Record<string, unknown>; folder: string }[] = [];
   for (const [table, folder] of Object.entries(FILE_FOLDERS)) {

@@ -22,6 +22,15 @@ const rateLimiter = new RateLimiter(
   RATE_LIMITS,
 );
 
+/** Forgets a deleted account's counters. Best effort: the rows hold only the id and a count. */
+export async function forgetLimits(ctx: MutationCtx, key: string): Promise<void> {
+  for (const bucket of ["ai", "extension", "emailAgent", "emailCode"] as BucketName[]) {
+    const limitKey = limitKeyForBucket(bucket, key);
+    if (!limitKey) continue;
+    try { await rateLimiter.reset(ctx, bucket, { key: limitKey }); } catch { /* component missing */ }
+  }
+}
+
 export async function consumeOrFailOpen(
   ctx: LimitCtx,
   bucket: BucketName,

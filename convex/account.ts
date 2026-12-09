@@ -16,8 +16,14 @@ import { ConvexError, v } from "convex/values";
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
-import { internalMutation, internalQuery, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { internalAction, internalMutation, internalQuery, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { EMAIL_CHANGE_MAIL } from "../lib/legal/copy";
+import { OPERATOR } from "../lib/legal/types";
+import { sendMail } from "./mail";
+import { forgetLimits } from "./rateLimit";
 import {
+  EMAIL_TABLES,
+  emailSpellings,
   EXPORT_TABLES,
   MESSAGES_PAGE,
   OWNED_TABLES,
@@ -38,6 +44,104 @@ async function caller(ctx: QueryCtx | MutationCtx) {
   if (!user) return null;
   return { userId, user, keys: ownerKeys(userId, (user as any).convex_user_id) };
 }
+
+/** The account's email, only when the person has proven it is theirs. */
+function verifiedEmail(user: unknown): string | null {
+  const u = user as { email?: string; emailVerificationTime?: number } | null;
+  return u?.email && typeof u.emailVerificationTime === "number" ? u.email : null;
+}
+
+/**
+ * Records stored under an email address and not under an account: a waitlist entry, contact
+ * form messages, free generator use. Read only for a verified address (convex/accountTables.ts).
+ */
+export const exportEmailRecords = query({
+  args: {},
+  handler: async (ctx) => {
+    const me = await caller(ctx);
+    if (!me) return null;
+    const email = verifiedEmail(me.user);
+    if (!email) return { verified: false, records: {} as Record<string, Record<string, unknown>[]> };
+    const records: Record<string, Record<string, unknown>[]> = {};
+    for (const spec of EMAIL_TABLES) {
+      const rows: Record<string, unknown>[] = [];
+      for (const spelling of emailSpellings(email)) {
+        const found = await (ctx.db.query(spec.table as any) as any).withIndex(spec.index, (q: any) => q.eq("email", spelling)).take(500);
+        for (const row of found) rows.push(exportRow(row, spec.secret));
+      }
+      records[spec.exportName] = rows;
+    }
+    return { verified: true, records };
+  },
+});
+
+/** Removes the email-keyed records of a verified address. Usage counts stay, without the email. */
+async function deleteEmailRecords(ctx: MutationCtx, email: string): Promise<number> {
+  let removed = 0;
+  for (const spec of EMAIL_TABLES) {
+    for (const spelling of emailSpellings(email)) {
+      const rows = await (ctx.db.query(spec.table as any) as any).withIndex(spec.index, (q: any) => q.eq("email", spelling)).take(500);
+      for (const row of rows) {
+        if (spec.onDelete === "clear") await ctx.db.patch(row._id, { email: undefined } as any);
+        else await ctx.db.delete(row._id);
+        removed++;
+      }
+    }
+  }
+  return removed;
+}
+
+/** Google refresh tokens from the retired inbox feature, so the grant can be withdrawn at Google. */
+async function googleTokens(ctx: MutationCtx, keys: string[]): Promise<string[]> {
+  const tokens: string[] = [];
+  for (const key of keys) {
+    const rows = await ctx.db.query("emailAccounts").withIndex("by_user", (q) => q.eq("userId", key)).take(20);
+    for (const row of rows) if (row.refreshToken) tokens.push(row.refreshToken);
+  }
+  return tokens;
+}
+
+/**
+ * Everything that has to happen in the same transaction as a delete, shared by the
+ * self-serve and the operator delete. Returns what the follow-up action needs.
+ */
+async function deleteAccountNow(ctx: MutationCtx, userId: Id<"users">, user: unknown) {
+  const keys = ownerKeys(userId, (user as any).convex_user_id);
+  const email = ((user as any).email ?? null) as string | null;
+  const verified = verifiedEmail(user);
+  const tokens = await googleTokens(ctx, keys);
+  const emailRecords = verified ? await deleteEmailRecords(ctx, verified) : 0;
+  const signIn = await deleteSignIn(ctx, userId);
+  for (const key of keys) await forgetLimits(ctx, key);
+  await ctx.scheduler.runAfter(0, internal.account.purge, { keys });
+  // Anything written with a token issued just before the delete is swept once it has expired.
+  await ctx.scheduler.runAfter(LATE_SWEEP_MS, internal.account.purge, { keys });
+  await ctx.scheduler.runAfter(0, internal.account.afterDelete, { email: email ?? undefined, googleTokens: tokens });
+  return { ...signIn, emailRecords, emailVerified: !!verified };
+}
+
+/** After a delete: tell the person it happened, and withdraw any Google grant. Best effort. */
+export const afterDelete = internalAction({
+  args: { email: v.optional(v.string()), googleTokens: v.array(v.string()) },
+  handler: async (_ctx, args) => {
+    for (const token of args.googleTokens) {
+      try {
+        await fetch("https://oauth2.googleapis.com/revoke", {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          body: `token=${encodeURIComponent(token)}`,
+        });
+      } catch { /* already revoked or unreachable */ }
+    }
+    if (args.email && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(args.email)) {
+      await sendMail({
+        to: args.email,
+        subject: EMAIL_CHANGE_MAIL.deletedSubject,
+        text: EMAIL_CHANGE_MAIL.deletedText.replaceAll("{support}", OPERATOR.email),
+      });
+    }
+  },
+});
 
 /** The account itself, as the export file shows it. */
 export const exportProfile = query({
@@ -131,6 +235,13 @@ function assertServerSecret(secret: string) {
 /** Sign-in records and the account row. One transaction: after it, no session of theirs works. */
 async function deleteSignIn(ctx: MutationCtx, userId: Id<"users">) {
   const sessions = await ctx.db.query("authSessions").withIndex("userId", (q) => q.eq("userId", userId)).collect();
+  // Half-finished Google sign-ins. The table has no index on the session and only holds
+  // rows for sign-ins in flight, so it is read whole (capped).
+  const sessionIds = new Set(sessions.map((s) => s._id as string));
+  const verifiers = sessionIds.size ? await ctx.db.query("authVerifiers").take(1000) : [];
+  for (const verifier of verifiers) {
+    if (verifier.sessionId && sessionIds.has(verifier.sessionId as string)) await ctx.db.delete(verifier._id);
+  }
   for (const session of sessions) {
     const tokens = await ctx.db.query("authRefreshTokens").withIndex("sessionId", (q) => q.eq("sessionId", session._id)).collect();
     for (const token of tokens) await ctx.db.delete(token._id);
@@ -213,10 +324,7 @@ export const deleteMyAccount = mutation({
     if (!isDeleteConfirmed(args.confirm)) throw new ConvexError("Type the word to confirm.");
     const me = await caller(ctx);
     if (!me) throw new ConvexError("Sign in to delete your account.");
-    await deleteSignIn(ctx, me.userId);
-    await ctx.scheduler.runAfter(0, internal.account.purge, { keys: me.keys });
-    // Anything written with a token issued just before the delete is swept once it has expired.
-    await ctx.scheduler.runAfter(LATE_SWEEP_MS, internal.account.purge, { keys: me.keys });
+    await deleteAccountNow(ctx, me.userId, me.user);
     return { deleted: true };
   },
 });
@@ -245,7 +353,7 @@ export const operatorLookup = query({
       const rows = await ctx.db.query("subscriptions").withIndex("by_user", (q) => q.eq("userId", key)).collect();
       for (const row of rows) if (row.stripeCustomerId) customers.add(row.stripeCustomerId);
     }
-    return { userId: user._id as string, email: (user.email ?? null) as string | null, stripeCustomerIds: [...customers] };
+    return { userId: user._id as string, email: (user.email ?? null) as string | null, emailVerified: !!verifiedEmail(user), stripeCustomerIds: [...customers] };
   },
 });
 
@@ -255,10 +363,8 @@ export const operatorDelete = mutation({
     assertServerSecret(args.serverSecret);
     const user = await ctx.db.get(args.userId);
     if (!user) throw new ConvexError("No such user");
-    const keys = ownerKeys(args.userId, (user as any).convex_user_id);
-    const signIn = await deleteSignIn(ctx, args.userId);
-    await ctx.scheduler.runAfter(0, internal.account.purge, { keys });
-    return { deleted: true, ...signIn };
+    const result = await deleteAccountNow(ctx, args.userId, user);
+    return { deleted: true, ...result };
   },
 });
 
@@ -313,6 +419,22 @@ export const legacyAudit = internalQuery({
     for (const table of ["jobs", "resources", "threads"] as const) {
       const rows = await (ctx.db.query(table) as any).withIndex("by_user", (q: any) => q.eq("userId", undefined)).take(2000);
       counts[table] = rows.length;
+    }
+    return counts;
+  },
+});
+
+/** How many records are stored under an email address, per table. Counts only: used to check a delete. */
+export const countEmailRecords = internalQuery({
+  args: { email: v.string() },
+  handler: async (ctx, args) => {
+    const counts: Record<string, number> = {};
+    for (const spec of EMAIL_TABLES) {
+      let n = 0;
+      for (const spelling of emailSpellings(args.email)) {
+        n += (await (ctx.db.query(spec.table as any) as any).withIndex(spec.index, (q: any) => q.eq("email", spelling)).take(1000)).length;
+      }
+      counts[spec.table] = n;
     }
     return counts;
   },

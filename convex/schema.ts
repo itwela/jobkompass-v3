@@ -537,6 +537,17 @@ const schema = defineSchema({
     .index("by_user", ["userId"])
     .index("by_job", ["jobId"]),
 
+  // A code waiting to be entered: "change my email" or "verify my email" (convex/emailChange.ts).
+  // Holds only a hash of the code. Removed when used, cancelled, or replaced by a new request.
+  emailChanges: defineTable({
+    userId: v.id("users"),
+    newEmail: v.string(),
+    codeHash: v.string(),
+    expiresAt: v.number(),
+    attempts: v.number(),
+    sentAt: v.number(),
+  }).index("by_user", ["userId"]),
+
   // "What JobKompass sees" on Performance: the last observations written for a user,
   // kept with a fingerprint of the numbers they were written from so they are reused
   // until those numbers change.

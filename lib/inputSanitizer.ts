@@ -81,8 +81,9 @@ export function sanitizeEmail(email: string): string {
     return '';
   }
 
-  // Remove any potentially dangerous characters while keeping valid email chars
-  return sanitized.replace(/[^a-z0-9@._-]/g, '');
+  // Remove any potentially dangerous characters while keeping valid email chars.
+  // "+" stays: dropping it stored ada+jobs@x.com as adajobs@x.com, which is someone else's address.
+  return sanitized.replace(/[^a-z0-9@._+-]/g, '');
 }
 
 /**
