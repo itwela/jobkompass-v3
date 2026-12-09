@@ -1,0 +1,117 @@
+/**
+ * Which tables hold a person's data, for "Download your data" and "Delete account"
+ * (convex/account.ts). Every table in convex/schema.ts must appear in exactly one of the
+ * lists below; convex/accountTables.test.ts fails when a new table is added and not placed,
+ * so a new feature can never be left out of export and deletion by accident.
+ */
+
+export interface OwnedTable {
+  /** Table name in convex/schema.ts. */
+  table: string;
+  /** An index whose first field is the owner id. */
+  index: string;
+  /** The owner field that index starts with. */
+  field: string;
+  /** Rows per export page: small for tables with long text. */
+  page: number;
+  /** Fields never written to an export file (secrets and their hashes). */
+  secret?: string[];
+  /** Stored files (PDFs) referenced by a row: deleted with it, and added to the export. */
+  file?: string;
+  /** Left out of the export file (still deleted). */
+  noExport?: boolean;
+}
+
+/** Rows keyed by the owner's user id. */
+export const OWNED_TABLES: OwnedTable[] = [
+  { table: "resumes", index: "by_user", field: "userId", page: 15, file: "fileId" },
+  { table: "resumeIRs", index: "by_user", field: "userId", page: 15 },
+  { table: "coverLetters", index: "by_user", field: "userId", page: 25, file: "fileId" },
+  { table: "documentFolders", index: "by_user", field: "userId", page: 100 },
+  { table: "emailTemplates", index: "by_user_and_type", field: "userId", page: 50 },
+  { table: "resources", index: "by_user", field: "userId", page: 100 },
+  { table: "jobs", index: "by_user", field: "userId", page: 40 },
+  { table: "interviewPreps", index: "by_user", field: "userId", page: 10 },
+  { table: "performanceInsights", index: "by_user", field: "userId", page: 20 },
+  { table: "threads", index: "by_user", field: "userId", page: 100 },
+  { table: "subscriptions", index: "by_user", field: "userId", page: 20 },
+  { table: "referrals", index: "by_referrer", field: "referrerUserId", page: 100 },
+  { table: "referrals", index: "by_referred", field: "referredUserId", page: 100, noExport: true },
+  { table: "extensionApiKeys", index: "by_user", field: "userId", page: 50, secret: ["key"] },
+  { table: "agentApiKeys", index: "by_user", field: "userId", page: 50, secret: ["keyHash"] },
+  { table: "agentActivityLog", index: "by_user_time", field: "userId", page: 150, secret: ["bodyHash"] },
+  { table: "emailAccounts", index: "by_user", field: "userId", page: 20, secret: ["accessToken", "refreshToken", "historyId"] },
+  { table: "jobLeads", index: "by_user", field: "userId", page: 40 },
+];
+
+/** Chat messages hang off a thread, not a user: exported and deleted thread by thread. */
+export const MESSAGES_PAGE = 40;
+
+/** Sign-in records (Convex Auth) and the account row itself: deleted, never exported raw. */
+export const AUTH_TABLES = [
+  "users",
+  "authSessions",
+  "authAccounts",
+  "authRefreshTokens",
+  "authVerificationCodes",
+  "authVerifiers",
+  "authRateLimits",
+] as const;
+
+/**
+ * Tables that are not part of an account. Rows here are tied to an email address someone
+ * typed (which nobody has proven they own) or to nothing personal at all, so the self-serve
+ * tools leave them alone; a person asks by email to have them removed (privacy policy).
+ */
+export const NOT_ACCOUNT_TABLES: Record<string, string> = {
+  waitlist: "keyed by a typed email address",
+  emailList: "keyed by a typed email address",
+  contacts: "contact form messages, keyed by a typed email address",
+  freeResumeGenerations: "free generator counts, keyed by a typed email address",
+  freeResumeQueue: "hashed IP and a random ticket, deleted after a day",
+};
+
+/** What the export file calls each table. */
+export const EXPORT_NAMES: Record<string, string> = {
+  resumes: "resumes",
+  resumeIRs: "resumeDrafts",
+  coverLetters: "coverLetters",
+  documentFolders: "folders",
+  emailTemplates: "emailTemplates",
+  resources: "resources",
+  jobs: "jobs",
+  interviewPreps: "interviewPreps",
+  performanceInsights: "performanceInsights",
+  threads: "chats",
+  subscriptions: "plan",
+  referrals: "referrals",
+  extensionApiKeys: "extensionKeys",
+  agentApiKeys: "cliKeys",
+  agentActivityLog: "agentActivity",
+  emailAccounts: "connectedInboxes",
+  jobLeads: "jobLeads",
+};
+
+export const EXPORT_TABLES = OWNED_TABLES.filter((t) => !t.noExport);
+
+/** The word a person types to confirm deleting their account. */
+export const DELETE_CONFIRM_WORD = "delete";
+
+export function isDeleteConfirmed(typed: string): boolean {
+  return typed.trim().toLowerCase() === DELETE_CONFIRM_WORD;
+}
+
+/** The ids a person's rows may be stored under: their user id and the copy kept on the user row. */
+export function ownerKeys(userId: string, convexUserId: unknown): string[] {
+  const keys = [userId];
+  if (typeof convexUserId === "string" && convexUserId && convexUserId !== userId) keys.push(convexUserId);
+  return keys;
+}
+
+/** A row as it goes into the export file: secrets removed. */
+export function exportRow(row: Record<string, unknown>, secret: string[] = []): Record<string, unknown> {
+  if (!secret.length) return row;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(row)) if (!secret.includes(k)) out[k] = v;
+  return out;
+}

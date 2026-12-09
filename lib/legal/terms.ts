@@ -177,7 +177,7 @@ export const TERMS: LegalDoc = {
       id: "ending",
       title: "Ending or suspending accounts",
       blocks: [
-        { p: "You can stop using JobKompass at any time and ask us to delete your account. We may suspend or close an account that breaks these terms, puts the service or other people at risk, or is used for fraud. Where we reasonably can, we will warn you first and give you a chance to export your documents. If we close a paid account without a breach on your side, we will refund the unused part of the current period." },
+        { p: "You can stop using JobKompass at any time and delete your account in Settings, or ask us to delete it. Deleting your account is permanent: it cancels a paid subscription without a refund for unused time, and Lifetime access ends with the account and cannot be restored. We may suspend or close an account that breaks these terms, puts the service or other people at risk, or is used for fraud. Where we reasonably can, we will warn you first and give you a chance to export your documents. If we close a paid account without a breach on your side, we will refund the unused part of the current period." },
       ],
     },
     {

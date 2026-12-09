@@ -1,4 +1,5 @@
 import { JkConsentBanner, JkVercelAnalytics } from "@/app/jk-components/jk-legal/jkConsent";
+import { JkAccountDeletedNotice } from "@/app/jk-components/jk-legal/jkAccountData";
 import type { Metadata } from "next";
 import { JetBrains_Mono } from "next/font/google";
 import localFont from "next/font/local";
@@ -142,6 +143,7 @@ export default function RootLayout({
                           <JsonLd data={siteJsonLd} />
                           {children}
                           <JkConsentBanner />
+                          <JkAccountDeletedNotice />
                         </body>
                       </html>
                         </JkToastProvider>

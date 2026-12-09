@@ -5,6 +5,7 @@ import { api } from "@/convex/_generated/api";
 import { planIdForPrice } from "@/lib/billing/catalog";
 import { rowStatusFor } from "@/convex/subscriptionWrites";
 import { lifetimeStillPaid, subscriptionsToStop } from "@/lib/billing/lifetime";
+import { ACCOUNT_DELETED_FLAG } from "@/lib/account/stripeStop";
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || "sk_test_default", {
   apiVersion: "2025-12-15.clover",
@@ -217,6 +218,28 @@ export async function POST(request: NextRequest) {
         }
         const priceId = subscription.items.data[0]?.price.id || "";
         const planId = planIdForPrice(priceId);
+
+        // Cancelled because its owner deleted their account (app/api/account/delete): the
+        // row is gone on purpose. Writing this event with its userId would put a row back.
+        if (subscription.metadata?.[ACCOUNT_DELETED_FLAG]) {
+          const period = periodOf(subscription);
+          try {
+            // Only updates a row that still exists (the delete failed after the cancel).
+            await convex.mutation(api.subscriptions.updateSubscriptionFromWebhook, {
+              serverSecret,
+              stripeSubscriptionId: subscription.id,
+              status: rowStatusFor(event.type, subscription.status),
+              planId,
+              currentPeriodStart: period.start,
+              currentPeriodEnd: period.end,
+              trialEnd: subscription.trial_end ? subscription.trial_end * 1000 : undefined,
+              cancelAtPeriodEnd: subscription.cancel_at_period_end || !!subscription.cancel_at,
+            });
+          } catch {
+            console.log(`[Webhook] ${subscription.id} belonged to a deleted account: nothing to update`);
+          }
+          break;
+        }
 
         // Try to get userId from subscription metadata first (most reliable)
         let userId: string | undefined = subscription.metadata?.userId;

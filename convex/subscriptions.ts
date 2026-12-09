@@ -71,6 +71,21 @@ async function resolveSubscriptionUserId(ctx: MutationCtx, rawUserId: string): P
   return convexUserId;
 }
 
+/**
+ * Whether an account still exists for the id a Stripe event carries. Events keep arriving
+ * after an account is deleted (a refund, a late retry); without this check they would write
+ * a new row, with the customer's name on it, for a person who asked to be deleted.
+ */
+async function accountExists(ctx: MutationCtx, convexUserId: string): Promise<boolean> {
+  const asUserId = ctx.db.normalizeId("users", convexUserId);
+  if (asUserId && (await ctx.db.get(asUserId))) return true;
+  const byConvexId = await ctx.db
+    .query("users")
+    .withIndex("by_convex_user_id", (q) => q.eq("convex_user_id", convexUserId))
+    .first();
+  return !!byConvexId;
+}
+
 /** The person's row: by the resolved id first, then by the id the webhook was given. */
 async function findUserRow(ctx: MutationCtx, convexUserId: string, rawUserId: string) {
   const row = await ctx.db
@@ -178,6 +193,10 @@ export const updateSubscriptionWithUserId = mutation({
       await ctx.db.patch(userRow._id, fields);
       return;
     }
+    if (!(await accountExists(ctx, convexUserId))) {
+      console.log(`[Subscription] Ignored ${args.status} event: no account for this id (deleted)`);
+      return;
+    }
     await ctx.db.insert("subscriptions", { ...fields, createdAt: fields.updatedAt });
   },
 });
@@ -203,6 +222,10 @@ export const grantLifetime = mutation({
     if (userRow) {
       const patch = lifetimePatch(userRow, { paymentId: args.paymentId, stripeCustomerId: args.stripeCustomerId, now });
       if (patch) await ctx.db.patch(userRow._id, { ...patch, userId: convexUserId, name: args.name ?? userRow.name });
+      return;
+    }
+    if (!(await accountExists(ctx, convexUserId))) {
+      console.log(`[Subscription] Ignored Lifetime grant: no account for this id (deleted)`);
       return;
     }
     await ctx.db.insert("subscriptions", {

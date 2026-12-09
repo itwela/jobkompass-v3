@@ -13,7 +13,7 @@ export const PRIVACY: LegalDoc = {
     "We collect what you give us: your account details, resumes, cover letters, job postings, notes and chat messages.",
     "To write documents for you, that content is sent to AI model providers. We do not sell your data and we show no ads.",
     "Analytics is off until you accept it, and stays off if your browser sends a privacy signal.",
-    `You can ask for a copy of your data or have your account deleted at any time: ${OPERATOR.email}.`,
+    `You can download a copy of your data or delete your account yourself at any time in Settings, or email ${OPERATOR.email}.`,
   ],
   sections: [
     {
@@ -141,8 +141,8 @@ export const PRIVACY: LegalDoc = {
       blocks: [
         {
           list: [
-            "Your account, documents, jobs, notes and chats stay until you delete them or ask us to delete your account.",
-            "When you ask us to delete your account, we delete your account data within 30 days, except records we must keep for tax, payment disputes or legal claims.",
+            "Your account, documents, jobs, notes and chats stay until you delete them or delete your account.",
+            "When you delete your account in Settings, your sign-in is removed at once and the rest of your account data is removed straight after, normally within minutes. If you ask us by email instead, we delete it within 30 days. Either way we keep only the records we must keep for tax, payment disputes or legal claims.",
             "Billing records are kept for as long as tax and accounting rules require.",
             "Free resume generator queue entries are removed after one day. Password reset codes expire after 20 minutes.",
             "Messages sent through the contact form are kept until your request is handled and for our records afterwards, or until you ask us to delete them.",
@@ -172,7 +172,9 @@ export const PRIVACY: LegalDoc = {
             "stop analytics, which you can also do yourself on the [privacy choices](/privacy-choices) page.",
           ],
         },
-        { p: `Email [${OPERATOR.email}](mailto:${OPERATOR.email}) from the address on your account. We may ask a question or two to confirm it is you. We answer within 45 days, at no charge. Someone you authorize in writing can make the request for you.` },
+        { p: "You can do two of these yourself while signed in, under Settings, Your data. Download your data gives you a .zip with your account data as a JSON file and the PDF of every resume and cover letter. Delete account removes your account and its data for good, and cancels a paid subscription so you are not charged again." },
+        { p: "Records that are tied only to an email address and not to an account, such as contact form messages or a waitlist entry, are not covered by those two tools, because typing an address does not prove it is yours. Email us to have those removed." },
+        { p: `For anything else, or if you cannot sign in, email [${OPERATOR.email}](mailto:${OPERATOR.email}) from the address on your account. We may ask a question or two to confirm it is you. We answer within 45 days, at no charge. Someone you authorize in writing can make the request for you.` },
         { p: "We will not treat you differently for using these rights. If we turn a request down, you can reply to ask us to look again, and you can complain to your state attorney general or data protection authority." },
       ],
     },

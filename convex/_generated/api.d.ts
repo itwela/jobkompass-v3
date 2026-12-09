@@ -8,6 +8,8 @@
  * @module
  */
 
+import type * as account from "../account.js";
+import type * as accountTables from "../accountTables.js";
 import type * as agent_activity from "../agent/activity.js";
 import type * as agent_activityLog from "../agent/activityLog.js";
 import type * as agent_auth from "../agent/auth.js";
@@ -72,6 +74,8 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  account: typeof account;
+  accountTables: typeof accountTables;
   "agent/activity": typeof agent_activity;
   "agent/activityLog": typeof agent_activityLog;
   "agent/auth": typeof agent_auth;

@@ -1,12 +1,12 @@
 'use client'
 
 /**
- * D13 / M11 Settings. Five sections on one scrolling page: Account, Plan and usage, Resume
- * preferences (default template + writing preferences), Chrome extension, CLI keys.
+ * D13 / M11 Settings. Six sections on one scrolling page: Account, Plan and usage, Resume
+ * preferences (default template + writing preferences), Chrome extension, CLI keys, Your data.
  * On desktop the app rail is swapped for JkSettingsRail (Back to My Jobs + section nav that
  * follows the scroll); jkConsole.tsx renders it while this mode is open.
  */
-import { BILLING_COPY } from "@/lib/legal/copy"
+import { ACCOUNT_COPY, BILLING_COPY } from "@/lib/legal/copy"
 import { useEffect, useMemo, useState } from "react"
 import Image from "next/image"
 import Link from "next/link"
@@ -37,6 +37,7 @@ import { JkConfirmText } from "../jkConfirm"
 import { JkCliKeys } from "../jk-cli-keys/jkCliKeys"
 import JkArt from "../jkArt"
 import { JkDefaultTemplateProbe } from "../jkDefaultTemplate"
+import { JkAccountData } from "../jk-legal/jkAccountData"
 
 export const JK_SETTINGS_SECTIONS = [
   { id: "account", label: "Account" },
@@ -44,6 +45,7 @@ export const JK_SETTINGS_SECTIONS = [
   { id: "resume", label: "Resume preferences" },
   { id: "extension", label: "Chrome extension" },
   { id: "cli", label: "CLI keys" },
+  { id: "data", label: ACCOUNT_COPY.sectionTitle },
 ] as const
 
 const SCROLL_ID = "jk-settings-scroll"
@@ -420,9 +422,14 @@ export default function JkCW_SettingsMode() {
           <Button variant="outline" className="mt-7 h-12 w-full text-[16px] lg:hidden" onClick={() => rank < RANK_PREMIUM ? setUpgrade({ feature: "jk CLI" }) : setCliOpen(true)}>New key</Button>
         </JkSettingsSection>
 
+        {/* Your data: download a copy, delete the account */}
+        <JkSettingsSection id="data" index={5} title={ACCOUNT_COPY.sectionTitle} sub={ACCOUNT_COPY.sectionSub}>
+          <JkAccountData renews={renews} lifetime={base === LIFETIME_PLAN_ID || hasLifetime(subscription)} />
+        </JkSettingsSection>
+
         {/* Phones: Agent activity is its own page, reached from here (the desktop rail lists it under CLI keys) */}
         <button type="button" onClick={() => nav.go("/agent-activity")}
-          className="jk-enter flex w-full items-center justify-between gap-4 border-t border-border py-7 text-left lg:hidden" style={{ "--i": 7 } as React.CSSProperties}>
+          className="jk-enter flex w-full items-center justify-between gap-4 border-t border-border py-7 text-left lg:hidden" style={{ "--i": 8 } as React.CSSProperties}>
           <span className="min-w-0">
             <span className="block text-[22px] font-medium leading-[26px] tracking-[-0.3px] text-foreground">Agent activity</span>
             <span className="mt-1.5 block text-[15px] leading-5 text-muted-foreground">What agents did on your account</span>
