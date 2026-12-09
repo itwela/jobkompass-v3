@@ -129,12 +129,18 @@ describe("fact guard: JD concept wording backed by resume evidence", () => {
 describe("tailor prompt: exact posting wording for concepts and role phrases", () => {
   const prompt = buildTailorSystemPrompt();
 
-  it("extends the exact-wording rule to concepts in bullets, summary and skills", () => {
+  it("extends the exact-wording rule to concepts in skills and summary, and in a bullet only for what its fact shows", () => {
     expect(prompt).toContain("CONCEPTS AND ROLE PHRASES TOO");
-    expect(prompt).toContain("in the bullets, in the summary and in the skills section");
-    expect(prompt).toContain('"enterprise knowledge assistant"');
-    expect(prompt).toContain('"AI chatbot/copilot"');
+    expect(prompt).toContain("in the skills section and in the summary, and in a bullet only for the technique or tool that bullet's own fact shows");
     expect(prompt).toContain('"Generative AI RAG/search"');
+  });
+
+  it("never tells the writer to add a phrase for what a product is (Futran: 'serving as an enterprise knowledge assistant')", () => {
+    expect(prompt).not.toContain("serving as an enterprise knowledge assistant");
+    expect(prompt).not.toMatch(/add the phrase next to it/);
+    expect(prompt).toContain("WHAT A THING IS STAYS AS THE RESUME SAYS IT");
+    expect(prompt).toContain('no "serving as a…", "acting as a…", "as an enterprise…"');
+    expect(prompt).toContain('("enterprise knowledge assistant", "chatbot/copilot") never goes in a bullet or the summary');
   });
 
   it("the summary rule asks for the posting's wording of concepts the resume shows", () => {

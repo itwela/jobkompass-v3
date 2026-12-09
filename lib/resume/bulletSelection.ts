@@ -22,6 +22,7 @@
  */
 import { findEvidence, resumeStrings } from "../chat/mustHaveMatch";
 import { bulletSimilarity, type BulletAnswer, type QuestionSection } from "./bulletQuestions";
+import { nearIdentical } from "./bulletDedupe";
 import { isMustHaveAnchor } from "./mustHaveConfirm";
 import { affirmativeAnswerText } from "./ownerFacts";
 
@@ -95,6 +96,8 @@ export interface BulletSelection {
   /** Must-haves the base resume (with answers) shows, and the ones it does not show anywhere. */
   onMaster: string[];
   notOnMaster: string[];
+  /** What the selection ranked against, so later passes (capToSelection) rank the same way. */
+  job: SelectionJob;
 }
 
 // ---- words -------------------------------------------------------------------------
@@ -295,6 +298,7 @@ export function selectBullets(base: AnyResume, job: SelectionJob, options: Selec
     swaps: [],
     onMaster,
     notOnMaster,
+    job,
   };
   // A stub posting ("x", a title pasted twice) says too little to leave anything out on.
   if (postingLength < MIN_POSTING_CHARS) return inactive;
@@ -306,7 +310,13 @@ export function selectBullets(base: AnyResume, job: SelectionJob, options: Selec
   const keyOf = (c: { section: Section; baseIndex: number }) => `${c.section}:${c.baseIndex}`;
   for (const c of cands) {
     if (anyRelevant && !c.relevant && !c.current) continue;
-    const top = ranked(c).slice(0, perRole).map((b) => b.i);
+    // The same bullet twice on the base (punctuation aside) is one pick, never two.
+    const top: number[] = [];
+    for (const b of ranked(c)) {
+      if (top.length >= perRole) break;
+      if (top.some((i) => nearIdentical(c.bullets.find((x) => x.i === i)!.text, b.text))) continue;
+      top.push(b.i);
+    }
     if (!top.length && !c.current && !clean(c.item?.description)) continue;
     picks.set(keyOf(c), top);
   }
@@ -320,6 +330,7 @@ export function selectBullets(base: AnyResume, job: SelectionJob, options: Selec
     for (const c of cands) {
       for (const b of c.bullets) {
         if (!b.score.mustHaves.includes(term) || picks.get(keyOf(c))?.includes(b.i)) continue;
+        if (picks.get(keyOf(c))?.some((i) => nearIdentical(c.bullets.find((x) => x.i === i)!.text, b.text))) continue;
         const kept = picks.has(keyOf(c));
         const better =
           !best ||
@@ -387,7 +398,7 @@ export function selectBullets(base: AnyResume, job: SelectionJob, options: Selec
       items.push({ section, baseIndex, name: nameOf(item), bullets: p, current: section === "experience" && isCurrentRole(item) });
     });
   }
-  return { active: true, pages, perRole, content, items, dropped, trimmedBullets, swaps, onMaster, notOnMaster };
+  return { active: true, pages, perRole, content, items, dropped, trimmedBullets, swaps, onMaster, notOnMaster, job };
 }
 
 // ---- the final page ----------------------------------------------------------------
@@ -433,6 +444,65 @@ export function keepSelectedMustHaves(final: AnyResume, selection: BulletSelecti
 
 const itemIdentity = (item: any) => `${clean(item?.company ?? item?.name)}|${clean(item?.title)}`.toLowerCase().replace(/[^a-z0-9|]/g, "");
 
+/**
+ * The per-role cap, enforced on the FINAL resume after every pass that can put a bullet
+ * back (the fact guard's rebuild, restoreDroppedBullets, keepSelectedMustHaves). Each item
+ * keeps at most as many bullets as the selection gave the writer for it: the per-role
+ * limit, or one more where the selection's must-have exception applied. One extra is
+ * allowed for a new bullet (not a rewrite of any base bullet of the item) when the owner
+ * stated facts, the writer's one documented addition. Over the cap, the weakest bullets go
+ * (fewest must-haves, fewest posting words, later first), never the only one on the page
+ * that shows a must-have the selection put there.
+ */
+export function capToSelection(
+  final: AnyResume,
+  selection: BulletSelection,
+  job: SelectionJob,
+  opts: { base?: AnyResume; ownerStatements?: string[] } = {},
+): { resume: AnyResume; removed: Array<{ section: Section; name: string; bullet: string }> } {
+  if (!selection.active) return { resume: final, removed: [] };
+  const out = structuredClone(final);
+  const removed: Array<{ section: Section; name: string; bullet: string }> = [];
+  const words = postingWords(job);
+  for (const section of SECTIONS) {
+    const given = itemsOf(selection.content, section);
+    for (const item of itemsOf(out, section)) {
+      if (!Array.isArray(item?.details)) continue;
+      const picked = given.find((g) => itemIdentity(g) === itemIdentity(item));
+      if (!picked) continue;
+      const baseItem = itemsOf(opts.base, section).find((b) => itemIdentity(b) === itemIdentity(item));
+      const baseLines = bulletsOf(baseItem ?? picked);
+      const bullets = bulletsOf(item);
+      const novel = (b: string) => baseLines.every((x) => bulletSimilarity(x, b) < 0.5);
+      let cap = Math.max(bulletsOf(picked).length, 1);
+      const ownerExtra = (opts.ownerStatements?.length ?? 0) > 0 ? bullets.findIndex(novel) : -1;
+      if (ownerExtra >= 0) cap += 1;
+      if (bullets.length <= cap) continue;
+      const order = bullets
+        .map((text, i) => ({ text, i, rank: rankOf(scoreLine(text, job, words)) }))
+        .sort((a, b) => a.rank - b.rank || b.i - a.i);
+      const drop = new Set<number>();
+      for (const u of order) {
+        if (bullets.length - drop.size <= cap) break;
+        if (u.i === ownerExtra) continue;
+        const without = { ...out, [section]: itemsOf(out, section).map((it) => (it === item ? { ...it, details: bullets.filter((_, j) => j !== u.i && !drop.has(j)) } : it)) };
+        const losesTerm = selection.onMaster.some((t) => findEvidence(resumeStrings(out), t) !== null && findEvidence(resumeStrings(without), t) === null);
+        if (losesTerm) continue;
+        drop.add(u.i);
+      }
+      // Every extra carries a must-have nothing else shows: the weakest go anyway, cap first.
+      for (const u of order) {
+        if (bullets.length - drop.size <= cap) break;
+        if (u.i !== ownerExtra) drop.add(u.i);
+      }
+      for (const i of [...drop].sort((a, b) => a - b)) removed.push({ section, name: nameOf(item), bullet: bullets[i] });
+      let position = -1;
+      item.details = item.details.filter((d: unknown) => typeof d !== "string" || !drop.has(++position));
+    }
+  }
+  return { resume: out, removed };
+}
+
 export interface FitResult {
   content: AnyResume;
   pdf: Uint8Array;
@@ -442,8 +512,26 @@ export interface FitResult {
   trimmed: Array<{ section: Section; name: string; bullet: string }>;
   /** Jobs and projects the page guard removed because none of their bullets were left. */
   removedItems: Array<{ section: Section; name: string }>;
+  /** Bullets (and with them, items) put back after the trim because the last page still had room. */
+  refilled: Array<{ section: Section; name: string; bullet: string }>;
+  /** How much of the last page the final PDF uses, 0 to 1, when it could be measured. */
+  lastPageFill?: number;
   fits: boolean;
 }
+
+/**
+ * At most this many extra renders to fill the last page back up after a trim. Without a
+ * fill measurement the guard cannot tell a full page from a part-empty one, so it only
+ * tries the two strongest candidates.
+ */
+export const MAX_REFILL_RENDERS = 8;
+const BLIND_REFILL_RENDERS = 2;
+/**
+ * A last page at least this full has no room for another bullet. Fill is measured to the
+ * lowest line of text from the top of the sheet, so a page full to its bottom margin
+ * (0.5-0.55in on the resume templates) reads about 0.94; 0.93 leaves less than a line.
+ */
+const FULL_PAGE = 0.93;
 
 /**
  * The rendered-page guard. Renders the final resume; while the PDF runs past the page
@@ -451,7 +539,15 @@ export interface FitResult {
  * match first, projects before jobs on a tie) and renders again. Protected: the current
  * role's best bullet, and any bullet that is the only one on the page showing a met
  * must-have. Finds the fewest removals with a binary search over that order, so a long
- * resume takes a handful of renders, not dozens. Only removes.
+ * resume takes a handful of renders, not dozens.
+ *
+ * The fewest removals can still leave the last page part empty: the removal that made it
+ * fit may have taken a whole job or project, after smaller bullets had gone first. So the
+ * guard then refills: it puts removed bullets back one at a time, strongest first (must-have
+ * carriers, then posting words, jobs before projects), keeping each one that still fits and
+ * skipping any at least as long as one that did not, until the last page is full or the
+ * refill budget is spent. `fill` (optional) measures how much of the last page is used; with
+ * it the refill stops as soon as the page is full.
  */
 export async function fitToPages(
   content: AnyResume,
@@ -460,6 +556,7 @@ export async function fitToPages(
     pages: number;
     render: (content: AnyResume) => Promise<Uint8Array>;
     count: (pdf: Uint8Array) => Promise<number | undefined>;
+    fill?: (pdf: Uint8Array) => Promise<number | undefined>;
   },
 ): Promise<FitResult> {
   let renders = 0;
@@ -468,13 +565,25 @@ export async function fitToPages(
     const pdf = await args.render(c);
     return { pdf, pages: await args.count(pdf) };
   };
+  const measure = async (pdf: Uint8Array) => (args.fill ? await args.fill(pdf).catch(() => undefined) : undefined);
   const first = await render(content);
   if (first.pages === undefined || first.pages <= args.pages) {
-    return { content, pdf: first.pdf, pages: first.pages, renders, trimmed: [], removedItems: [], fits: first.pages === undefined ? false : true };
+    return {
+      content,
+      pdf: first.pdf,
+      pages: first.pages,
+      renders,
+      trimmed: [],
+      removedItems: [],
+      refilled: [],
+      lastPageFill: first.pages === undefined ? undefined : await measure(first.pdf),
+      fits: first.pages === undefined ? false : true,
+    };
   }
 
   const words = postingWords(args.job);
-  const units: Array<{ section: Section; item: number; bullet: number; text: string; score: LineScore; current: boolean; position: number }> = [];
+  type Unit = { section: Section; item: number; bullet: number; text: string; score: LineScore; current: boolean; position: number };
+  const units: Unit[] = [];
   for (const section of SECTIONS) {
     itemsOf(content, section).forEach((item, i) => {
       bulletsOf(item).forEach((text, b) => {
@@ -482,6 +591,7 @@ export async function fitToPages(
       });
     });
   }
+  const unitKey = (u: Unit) => `${u.section}:${u.item}:${u.bullet}`;
   const metTerms = args.job.mustHaves.filter((t) => findEvidence(resumeStrings(content), t) !== null);
   // Weakest first: fewest must-haves, fewest posting words, projects before jobs, later before earlier.
   const order = [...units].sort(
@@ -491,17 +601,13 @@ export async function fitToPages(
       b.item - a.item ||
       b.bullet - a.bullet,
   );
-  const removable: typeof order = [];
-  const without = (n: number) => {
-    const drop = new Set(removable.slice(0, n).map((u) => `${u.section}:${u.item}:${u.bullet}`));
-    return trimContent(content, drop);
-  };
+  const removable: Unit[] = [];
+  const without = (n: number) => trimContent(content, new Set(removable.slice(0, n).map(unitKey)));
   // Build the removal order, skipping bullets whose loss would take a met must-have off the page
   // or empty the current role.
   for (const u of order) {
     const trial = [...removable, u];
-    const drop = new Set(trial.map((x) => `${x.section}:${x.item}:${x.bullet}`));
-    const next = trimContent(content, drop);
+    const next = trimContent(content, new Set(trial.map(unitKey)));
     if (metTerms.some((t) => findEvidence(resumeStrings(next.content), t) === null)) continue;
     if (u.current && !bulletsOf(itemsOf(next.content, u.section).find((it) => itemIdentity(it) === itemIdentity(itemsOf(content, u.section)[u.item]))).length) continue;
     removable.push(u);
@@ -524,10 +630,68 @@ export async function fitToPages(
     const n = removable.length;
     const shortest = without(n);
     const r = n ? await render(shortest.content) : first;
-    return { content: n ? shortest.content : content, pdf: r.pdf, pages: r.pages, renders, trimmed: describeTrim(removable.slice(0, n), content), removedItems: shortest.removedItems, fits: false };
+    return {
+      content: n ? shortest.content : content,
+      pdf: r.pdf,
+      pages: r.pages,
+      renders,
+      trimmed: describeTrim(removable.slice(0, n), content),
+      removedItems: shortest.removedItems,
+      refilled: [],
+      fits: false,
+    };
   }
-  const kept = without(best.n);
-  return { content: kept.content, pdf: best.pdf, pages: best.pages, renders, trimmed: describeTrim(removable.slice(0, best.n), content), removedItems: kept.removedItems, fits: true };
+
+  // Refill: put removed bullets back, strongest first, while the last page has room.
+  const dropped = new Set(removable.slice(0, best.n).map(unitKey));
+  let pdf = best.pdf;
+  let pages = best.pages;
+  let fill = await measure(pdf);
+  const refilled: Unit[] = [];
+  // True when putting this bullet back also brings its job or project heading back.
+  const itemGone = (u: Unit) => bulletsOf(itemsOf(content, u.section)[u.item]).every((_, b) => dropped.has(`${u.section}:${u.item}:${b}`));
+  const candidates = removable
+    .slice(0, best.n)
+    .sort(
+      (a, b) =>
+        rankOf(b.score) - rankOf(a.score) ||
+        (a.section === b.section ? 0 : a.section === "experience" ? -1 : 1) ||
+        a.item - b.item ||
+        a.bullet - b.bullet,
+    );
+  // The shortest bullet that did not fit, per kind (a bullet in a kept item, or one that brings its item back).
+  const failed: Record<"bullet" | "item", number> = { bullet: Infinity, item: Infinity };
+  let budget = fill === undefined ? BLIND_REFILL_RENDERS : MAX_REFILL_RENDERS;
+  for (const u of candidates) {
+    if (budget <= 0 || (fill !== undefined && fill >= FULL_PAGE)) break;
+    const kind = itemGone(u) ? "item" : "bullet";
+    if (u.text.length >= failed[kind]) continue;
+    dropped.delete(unitKey(u));
+    budget--;
+    const r = await render(trimContent(content, dropped).content);
+    if (r.pages !== undefined && r.pages <= args.pages) {
+      pdf = r.pdf;
+      pages = r.pages;
+      fill = await measure(pdf);
+      refilled.push(u);
+    } else {
+      dropped.add(unitKey(u));
+      failed[kind] = Math.min(failed[kind], u.text.length);
+    }
+  }
+  const kept = trimContent(content, dropped);
+  const stillOut = removable.filter((u) => dropped.has(unitKey(u)));
+  return {
+    content: kept.content,
+    pdf,
+    pages,
+    renders,
+    trimmed: describeTrim(stillOut, content),
+    removedItems: kept.removedItems,
+    refilled: describeTrim(refilled, content),
+    lastPageFill: fill,
+    fits: true,
+  };
 }
 
 function describeTrim(units: Array<{ section: Section; item: number; text: string }>, content: AnyResume) {
