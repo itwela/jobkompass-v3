@@ -1,6 +1,11 @@
 import JkLandingPage from "./jk-components/jkLandingPage";
 import JsonLd from "@/lib/seo/jsonLd";
 import { faqData } from "./jk-components/jk-landing/jkLandingData";
+import type { Metadata } from "next";
+import { BASE_OPEN_GRAPH, SITE_URL } from "@/lib/seo/site";
+
+// Title and description come from the root layout; only the address is the homepage's own.
+export const metadata: Metadata = { openGraph: { ...BASE_OPEN_GRAPH, url: SITE_URL } };
 
 export default function Home() {
   return (

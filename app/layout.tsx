@@ -6,7 +6,7 @@ import localFont from "next/font/local";
 import { JobKompassThemeProvider } from "@/providers/jkThemeProvider";
 import "./globals.css";
 import JsonLd from "@/lib/seo/jsonLd";
-import { BLOG, PRODUCT_FACTS, SITE_URL } from "@/lib/seo/site";
+import { BASE_OPEN_GRAPH, BLOG, PRODUCT_FACTS, SITE_URL } from "@/lib/seo/site";
 import { CHROME_EXTENSION_URL, SOCIAL_LINKS } from "@/app/lib/constants";
 import { LIFETIME_PRICE, PREMIUM_MONTHLY, PREMIUM_QUARTERLY } from "@/app/jk-components/jkPlanData";
 
@@ -53,15 +53,9 @@ export const metadata: Metadata = {
   verification: { google: "Wg21ZiHSnYqHVJHwgVSIajj1cDb--rthGMRexkG7g5g", other: { "msvalidate.01": "5356E0E498FE4C61570A28352D5CD74C" } },
   // "./" resolves against each route, so every page that sets nothing gets its own address.
   alternates: { canonical: "./" },
-  openGraph: {
-    type: "website",
-    locale: "en_US",
-    url: SITE_URL,
-    siteName: "JobKompass",
-    title: BLOG.site.homeTitle,
-    description: BLOG.site.homeDescription,
-    images: [{ url: "/images/jobkompass_logo.png", width: 1200, height: 630, alt: "JobKompass" }],
-  },
+  // No url: pages inherit this, and a shared og:url made every page claim to be the homepage.
+  // Each public page sets its own openGraph.url (the homepage's is in app/page.tsx).
+  openGraph: BASE_OPEN_GRAPH,
   twitter: {
     card: "summary_large_image",
     title: BLOG.site.homeTitle,
