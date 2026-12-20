@@ -1,5 +1,5 @@
 import { v } from "convex/values";
-import { mutation, query, action, internalMutation, internalQuery } from "./_generated/server";
+import { internalMutation, internalQuery, internalAction } from "./_generated/server";
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
@@ -46,7 +46,7 @@ export const findByOriginalMessageId = internalQuery({
   },
 });
 
-export const list = query({
+export const list = internalQuery({
   args: { status: v.optional(v.string()) },
   handler: async (ctx, args) => {
     const convexUserId = await resolveConvexUserId(ctx);
@@ -60,7 +60,7 @@ export const list = query({
 });
 
 // Mark a lead as seen (clears its "New" badge). Idempotent; only stamps the first time.
-export const markSeen = mutation({
+export const markSeen = internalMutation({
   args: { leadId: v.id("jobLeads") },
   handler: async (ctx, args) => {
     const convexUserId = await resolveConvexUserId(ctx);
@@ -137,7 +137,7 @@ export const attachResumeOnly = internalMutation({
 
 // User-facing: generate a tailored resume PDF for a digest listing so it can be
 // applied to (extracted leads have no sender, so there's no reply to draft).
-export const requestTailoredResume = mutation({
+export const requestTailoredResume = internalMutation({
   args: { leadId: v.id("jobLeads") },
   handler: async (ctx, args) => {
     const convexUserId = await resolveConvexUserId(ctx);
@@ -179,7 +179,7 @@ export const setResumeStatus = internalMutation({
 // User-facing "Make Draft" for digest listings: full pipeline — tailored resume PDF +
 // application message — landing the lead in Pending Approval. There it gets Copy
 // Draft / Open Listing instead of Approve & Send (no sender to reply to).
-export const requestDraft = mutation({
+export const requestDraft = internalMutation({
   args: { leadId: v.id("jobLeads") },
   handler: async (ctx, args) => {
     const convexUserId = await resolveConvexUserId(ctx);
@@ -194,7 +194,7 @@ export const requestDraft = mutation({
 
 // User-facing delete for a single lead (junk classification, stale listing, etc).
 // Removes the Life Dashboard mirror row too.
-export const deleteLead = mutation({
+export const deleteLead = internalMutation({
   args: { leadId: v.id("jobLeads") },
   handler: async (ctx, args) => {
     const convexUserId = await resolveConvexUserId(ctx);
@@ -317,7 +317,7 @@ export const getById = internalQuery({
   handler: async (ctx, args) => await ctx.db.get(args.leadId),
 });
 
-export const approve = mutation({
+export const approve = internalMutation({
   args: { leadId: v.id("jobLeads") },
   handler: async (ctx, args) => {
     const convexUserId = await resolveConvexUserId(ctx);
@@ -342,7 +342,7 @@ export const approve = mutation({
   },
 });
 
-export const reject = mutation({
+export const reject = internalMutation({
   args: { leadId: v.id("jobLeads") },
   handler: async (ctx, args) => {
     const convexUserId = await resolveConvexUserId(ctx);
@@ -353,7 +353,7 @@ export const reject = mutation({
   },
 });
 
-export const editDraft = mutation({
+export const editDraft = internalMutation({
   args: { leadId: v.id("jobLeads"), draftMessage: v.string() },
   handler: async (ctx, args) => {
     const convexUserId = await resolveConvexUserId(ctx);
@@ -429,7 +429,7 @@ export const reconcileStuckSends = internalMutation({
   },
 });
 
-export const promoteToJob = mutation({
+export const promoteToJob = internalMutation({
   args: { leadId: v.id("jobLeads") },
   handler: async (ctx, args): Promise<Id<"jobs">> => {
     const convexUserId = await resolveConvexUserId(ctx);
@@ -470,7 +470,7 @@ export const resolveMeInternal = internalQuery({
   },
 });
 
-export const searchSenderForManualLead = action({
+export const searchSenderForManualLead = internalAction({
   args: { senderEmail: v.string() },
   handler: async (ctx, { senderEmail }): Promise<SenderHit[]> => {
     const userId: string = await ctx.runQuery(internal.jobLeads.resolveMeInternal, {});
@@ -481,7 +481,7 @@ export const searchSenderForManualLead = action({
   },
 });
 
-export const addManualLeadFromMessage = action({
+export const addManualLeadFromMessage = internalAction({
   args: { accountId: v.id("emailAccounts"), messageId: v.string() },
   handler: async (
     ctx,

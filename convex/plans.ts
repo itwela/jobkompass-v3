@@ -54,6 +54,8 @@ export interface PlanSubscriptionLike {
   status?: string | null;
   /** Set when the person bought Lifetime. Survives a Premium subscription written over the same row. */
   lifetimePurchasedAt?: number | null;
+  /** End of the paid (or trial) period, in ms. Kept current by the Stripe webhook. */
+  currentPeriodEnd?: number | null;
 }
 
 /** "Pro-Annual" -> "pro-annual"; anything unknown -> "free". */
@@ -62,20 +64,42 @@ export function normalizePlanId(planId?: string | null): PlanId {
   return Object.prototype.hasOwnProperty.call(PLAN_SPECS, id) ? (id as PlanId) : "free";
 }
 
-/**
- * `past_due` counts as active: a failed card retry should not kill someone's
- * access for the days Stripe spends retrying.
- */
-const ACTIVE_STATUSES = new Set(["active", "trialing", "past_due"]);
+const ACTIVE_STATUSES = new Set(["active", "trialing"]);
 
-/** True when the row's subscription (not Lifetime) is live. */
-export function hasLiveSubscription(sub: PlanSubscriptionLike | null | undefined): boolean {
+/**
+ * How long past the end of its period a subscription row is still honored.
+ *
+ * - `past_due` counts as live for this long after `currentPeriodEnd`: a failed card retry
+ *   should not kill someone's access for the days Stripe spends retrying, but it must not
+ *   stay paid forever either.
+ * - Any subscription row whose period ended longer ago than this is not live, whatever its
+ *   status says: Stripe moves the period forward on every renewal, so a row this stale
+ *   means a missed or never-sent webhook, not a paying customer.
+ */
+export const SUBSCRIPTION_GRACE_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** The row's period end, when it has a usable one. Old rows without it are not time-bound. */
+function periodEndOf(sub: PlanSubscriptionLike | null | undefined): number | null {
+  const end = sub?.currentPeriodEnd;
+  return typeof end === "number" && Number.isFinite(end) && end > 0 ? end : null;
+}
+
+/**
+ * True when the row's subscription (not Lifetime) is live at `now`. Lifetime is never
+ * time-bound: see hasLifetime.
+ */
+export function hasLiveSubscription(sub: PlanSubscriptionLike | null | undefined, now: number = Date.now()): boolean {
   const id = normalizePlanId(sub?.planId);
   if (id === "free" || id === LIFETIME_PLAN_ID) return false;
   const status = (sub?.status ?? "").toLowerCase();
+  const end = periodEndOf(sub);
+  const graceOver = end !== null && now > end + SUBSCRIPTION_GRACE_MS;
+  if (graceOver) return false;
   // An empty status on a paid plan is honored: older subscription rows were
   // written without one.
-  return status === "" || ACTIVE_STATUSES.has(status);
+  if (status === "" || ACTIVE_STATUSES.has(status)) return true;
+  // past_due: only within the grace. A row with no period end gets none.
+  return status === "past_due" && end !== null;
 }
 
 export function hasLifetime(sub: PlanSubscriptionLike | null | undefined): boolean {

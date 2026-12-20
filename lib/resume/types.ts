@@ -80,9 +80,18 @@ export interface ResumeContent {
   } | null;
 }
 
+/**
+ * Control characters (other than tab and newline) are never legitimate resume text, and
+ * some have TeX meanings (U+000B can act as a superscript char, enabling ^^-escapes that
+ * spell out commands; U+000C is \outer). Removed before any escaping.
+ */
+export function stripControlChars(text: string): string {
+  return text.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '');
+}
+
 export function escapeLatex(text: string | null | undefined): string {
   if (!text) return '';
-  return text
+  return stripControlChars(text)
     .replace(/\\/g, '\\textbackslash{}')
     .replace(/&/g, '\\&')
     .replace(/%/g, '\\%')

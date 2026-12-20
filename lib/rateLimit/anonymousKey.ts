@@ -19,7 +19,12 @@ function hashIp(raw: string): string {
   }
   if (!warnedMissingSalt) {
     warnedMissingSalt = true;
-    console.warn(`${IP_SALT_ENV} is not set; rate-limit IP keys use an unsalted hash.`);
+    if (process.env.NODE_ENV === "production") {
+      // Unsalted, every IPv4 hash can be reversed by hashing all 2^32 addresses.
+      console.error(`SECURITY: ${IP_SALT_ENV} is not set in production; rate-limit IP keys use an unsalted, reversible hash. Set it on the server.`);
+    } else {
+      console.warn(`${IP_SALT_ENV} is not set; rate-limit IP keys use an unsalted hash.`);
+    }
   }
   return createHash("sha256").update(raw).digest("hex").slice(0, 32);
 }

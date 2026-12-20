@@ -6,7 +6,8 @@ import { getAuthUserId } from "@convex-dev/auth/server";
 import { ConvexError, v } from "convex/values";
 import { Id } from "./_generated/dataModel";
 import { ResendOTPPasswordReset } from "./authPasswordReset";
-import { decideLink, EMAIL_TAKEN_MESSAGE } from "./authLinking";
+import { decideLink, takeoverCleanup, EMAIL_TAKEN_MESSAGE } from "./authLinking";
+import { deleteAuthAccount, signOutSessions } from "./authSessions";
 import { planRankForUser } from "./usage";
 import { canUseResumeTemplate, isValidResumeTemplateId, resolveResumeTemplateId } from "../lib/templates";
 import type { PlanRank } from "./plans";
@@ -22,22 +23,81 @@ function allowedRedirect(redirectTo: string): string {
   throw new Error(`Invalid redirectTo ${redirectTo}`);
 }
 
+/**
+ * Google is linking into `user`, an account whose email nobody may have proven. Removes
+ * what a stranger who signed up with that address could still use (see takeoverCleanup in
+ * convex/authLinking.ts): unproven password sign-ins, every session, every extension and CLI
+ * key. Runs inside the sign-in mutation, before Convex Auth adds the Google account and
+ * opens the new session, so the person signing in now is not affected.
+ */
+async function stripUnprovenAccess(db: MutationCtx["db"], user: any, email: string): Promise<void> {
+  const userId = user._id as Id<"users">;
+  const accounts = await db
+    .query("authAccounts")
+    .withIndex("userIdAndProvider", (q) => q.eq("userId", userId))
+    .collect();
+  const plan = takeoverCleanup({
+    userEmailVerified: typeof user.emailVerificationTime === "number",
+    email,
+    accounts: accounts.map((a) => ({ id: a._id, provider: a.provider, emailVerified: a.emailVerified ?? null })),
+  });
+  for (const id of plan.removeAccountIds) await deleteAuthAccount(db, id as Id<"authAccounts">);
+  if (plan.signOutEverywhere) await signOutSessions(db, userId);
+  if (plan.revokeKeys) {
+    const now = Date.now();
+    const keyOwners = [...new Set([String(user.convex_user_id || userId), String(userId)])];
+    for (const owner of keyOwners) {
+      const extensionKeys = await db.query("extensionApiKeys").withIndex("by_user", (q) => q.eq("userId", owner)).collect();
+      for (const key of extensionKeys) if (key.isActive) await db.patch(key._id, { isActive: false });
+      const agentKeys = await db.query("agentApiKeys").withIndex("by_user", (q) => q.eq("userId", owner)).collect();
+      for (const key of agentKeys) if (key.revokedAt === undefined) await db.patch(key._id, { revokedAt: now });
+    }
+  }
+  if (plan.removeAccountIds.length || plan.signOutEverywhere) {
+    console.log(`[Auth] Google linked into unverified account ${userId}: removed ${plan.removeAccountIds.length} password sign-in(s), signed out all sessions, revoked keys`);
+  }
+}
+
+/**
+ * The Password provider, with one change: asking for a reset code for an address that has
+ * no account looks exactly like asking for one that has (Convex Auth would otherwise throw
+ * "InvalidAccountId" there, which tells anyone which addresses have accounts). No email
+ * is sent in that case.
+ */
+function passwordProvider() {
+  const provider = Password({
+    profile(params) {
+      const email = params.email as string;
+      const name = (params.name as string) || email.split('@')[0];
+      const username = (params.username as string) || email.split('@')[0].toLowerCase().replace(/[^a-z0-9]/g, '_');
+
+      return {
+        email,
+        name,
+        username,
+      };
+    },
+    reset: ResendOTPPasswordReset,
+  });
+  // ConvexCredentials keeps the real authorize in `options` (merged over the provider later).
+  const options = (provider as unknown as { options?: { authorize?: (params: any, ctx: any) => Promise<any> } }).options;
+  const inner = options?.authorize;
+  if (options && typeof inner === "function") {
+    options.authorize = async (params, ctx) => {
+      try {
+        return await inner(params, ctx);
+      } catch (error) {
+        if (params?.flow === "reset" && error instanceof Error && error.message === "InvalidAccountId") return null;
+        throw error;
+      }
+    };
+  }
+  return provider;
+}
+
 export const { auth, signIn, signOut, store, isAuthenticated } = convexAuth({
   providers: [
-    Password({
-      profile(params) {
-        const email = params.email as string;
-        const name = (params.name as string) || email.split('@')[0];
-        const username = (params.username as string) || email.split('@')[0].toLowerCase().replace(/[^a-z0-9]/g, '_');
-
-        return {
-          email,
-          name,
-          username,
-        };
-      },
-      reset: ResendOTPPasswordReset,
-    }),
+    passwordProvider(),
     // Needs AUTH_GOOGLE_ID / AUTH_GOOGLE_SECRET on the deployment, and
     // <CONVEX_SITE_URL>/api/auth/callback/google as an authorised redirect URI.
     Google({
@@ -71,6 +131,7 @@ export const { auth, signIn, signOut, store, isAuthenticated } = convexAuth({
       const name = typeof profile.name === "string" ? profile.name : undefined;
       const image = typeof profile.image === "string" ? profile.image : undefined;
       if (decision.kind === "link") {
+        await stripUnprovenAccess(db, sameEmail, rawEmail);
         const patch: Record<string, unknown> = {};
         if (!sameEmail.name && name) patch.name = name;
         if (!sameEmail.image && image) patch.image = image;

@@ -12,7 +12,7 @@ import { waitPhrase } from "../freeResumeQueue/format";
 
 const admitRef = makeFunctionReference<
   "mutation",
-  { anonymousKey: string; ticket?: string },
+  { anonymousKey: string; ticket?: string; serverSecret: string },
   FreeResumeAdmission
 >("freeResumeQueue:admit");
 
@@ -106,6 +106,7 @@ export async function admitFreeResume(
     const client = new ConvexHttpClient(convexUrl);
     admission = await client.mutation(admitRef, {
       anonymousKey: anonymousKeyFromHeaders(request.headers),
+      serverSecret: process.env.RESUME_EXPORT_SECRET ?? "",
       ...(isQueueTicket(options.ticket) ? { ticket: options.ticket } : {}),
     });
   } catch (error) {

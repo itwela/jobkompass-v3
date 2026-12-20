@@ -68,7 +68,9 @@ describe("pickTailorTemplateWithNotice", () => {
   it("leaves allowed, defaulted and unknown picks alone", () => {
     expect(pickTailorTemplateWithNotice({ explicit: "mar", rank: 3 })).toEqual({ template: "mar" });
     expect(pickTailorTemplateWithNotice({ baseTemplate: "mar", rank: 0 })).toEqual({ template: "jake" });
-    expect(pickTailorTemplateWithNotice({ explicit: "nope", rank: 0 })).toEqual({ template: "nope" });
+    // Unknown ids never pass through: the template becomes part of a secret-bearing URL.
+    expect(pickTailorTemplateWithNotice({ explicit: "nope", rank: 0 })).toEqual({ template: "jake" });
+    expect(pickTailorTemplateWithNotice({ explicit: "../../account/delete", rank: 3 })).toEqual({ template: "jake" });
   });
 });
 

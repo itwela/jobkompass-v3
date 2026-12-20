@@ -62,7 +62,7 @@ const documentsTables = {
     // The user's own resume (Documents upload or paste, onboarding import), not written by
     // the AI. Never counts as an AI document, even once it has a PDF.
     uploaded: v.optional(v.boolean()),
-  }).index("by_user", ["userId"]).index("by_shareId", ["shareId"]),
+  }).index("by_user", ["userId"]).index("by_shareId", ["shareId"]).index("by_fileId", ["fileId"]),
   resumeIRs: defineTable({
     userId: v.string(),
     name: v.string(),
@@ -99,7 +99,30 @@ const documentsTables = {
     content: v.optional(v.any()),
     // Track when user has seen/viewed this document
     seenAt: v.optional(v.number()),
-  }).index("by_user", ["userId"]),
+  }).index("by_user", ["userId"]).index("by_fileId", ["fileId"]),
+
+  // Append-only ledger of AI documents used (convex/documentUsage.ts). One row per counted
+  // generation: a new resume or cover letter, or a paid answers update (re-run). Written by
+  // the server when the document is saved and never removed when the document is deleted,
+  // so deleting or duplicating cannot hand quota back. A row with `pendingUntil` is a
+  // reservation taken before the AI work starts; it is confirmed on save (the field is
+  // cleared) or removed if the work fails, and stops counting once it expires.
+  documentUsage: defineTable({
+    userId: v.string(),
+    kind: v.union(
+      v.literal("resume"),
+      v.literal("coverLetter"),
+      v.literal("rerun"),
+      // Documents counted from live rows before the ledger existed, written once so a later
+      // delete cannot lower the count (see convex/documentUsage.ts carryOver).
+      v.literal("carryover"),
+    ),
+    at: v.number(),
+    documentId: v.optional(v.string()),
+    pendingUntil: v.optional(v.number()),
+    // A claim on one resume's free answers update. Never counts against the limit.
+    free: v.optional(v.boolean()),
+  }).index("by_user_at", ["userId", "at"]),
 
   documentFolders: defineTable({
     userId: v.string(),

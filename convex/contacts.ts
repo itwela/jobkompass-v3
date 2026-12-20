@@ -12,6 +12,10 @@ export const add = mutation({
     userAgent: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
+    if (args.email.length > 254 || args.name.length > 200 || args.subject.length > 300 || args.message.length > 10_000
+      || (args.ipAddress?.length ?? 0) > 100 || (args.userAgent?.length ?? 0) > 500) {
+      return { success: false, message: "Too long" };
+    }
     const sanitizedEmail = sanitizeEmail(args.email);
     const sanitizedName = sanitizeInput(args.name);
     const sanitizedSubject = sanitizeInput(args.subject);

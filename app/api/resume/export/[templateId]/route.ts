@@ -1,4 +1,5 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
+import { enforceAiRateLimit } from '@/lib/rateLimit/guard';
 import crypto from 'crypto';
 import { convexAuthNextjsToken } from '@convex-dev/auth/nextjs/server';
 import { ConvexHttpClient } from 'convex/browser';
@@ -7,6 +8,8 @@ import { generateResumeLatex, isValidResumeTemplateId } from '@/lib/resume/gener
 import { canUseResumeTemplate, resumeTemplateMinRank } from '@/lib/templates';
 import { requiredPlanLabel, type PlanRank } from '@/convex/plans';
 import type { ResumeContent } from '@/lib/resume/types';
+import { isTrustedExportCaller } from '@/lib/security/exportAuth';
+import { latexServiceHeaders } from '@/lib/security/latexService';
 
 export const maxDuration = 300;
 
@@ -41,7 +44,7 @@ export async function POST(
         { status: 503 }
       );
     }
-    const isTrustedCaller = req.headers.get('x-jk-export-secret') === expectedSecret;
+    const isTrustedCaller = isTrustedExportCaller(req);
 
     if (!templateId || !isValidResumeTemplateId(templateId)) {
       return NextResponse.json(
@@ -75,6 +78,9 @@ export async function POST(
       convexClient.setAuth(convexToken);
       // Resolved from the session, never from the body.
       callerRank = coerceRank(await convexClient.query(api.usage.currentPlanRank, {}));
+      // Each call is a LaTeX compile: browser callers share the signed-in AI budget.
+      const limited = await enforceAiRateLimit(req as NextRequest, 'ai');
+      if (limited) return limited;
     }
 
     // The single tier gate. Callers state who is asking; this decides.
@@ -104,7 +110,7 @@ export async function POST(
 
     const compileResponse = await fetch(`${LATEX_SERVICE_URL}/compile`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: latexServiceHeaders(),
       body: JSON.stringify({
         latex: latexContent,
         filename: `resume-${uniqueId}`,
@@ -116,7 +122,7 @@ export async function POST(
       const log = errorData.log ?? '';
       console.error('LaTeX service error', { status: compileResponse.status, error: errorData.error, log });
       return NextResponse.json(
-        { error: 'LaTeX compilation failed', log: log || errorData.error || compileResponse.statusText },
+        { error: 'LaTeX compilation failed', ...(process.env.NODE_ENV === 'development' ? { log: log || errorData.error || compileResponse.statusText } : {}) },
         { status: 500 }
       );
     }
@@ -148,7 +154,7 @@ export async function POST(
   } catch (error) {
     console.error('Resume export error:', error);
     return NextResponse.json(
-      { error: 'Failed to export resume', details: error instanceof Error ? error.message : String(error) },
+      { error: 'Failed to export resume', ...(process.env.NODE_ENV === 'development' ? { details: error instanceof Error ? error.message : String(error) } : {}) },
       { status: 500 }
     );
   }

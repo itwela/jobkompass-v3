@@ -11,6 +11,7 @@ import { enforceAiRateLimit } from '@/lib/rateLimit/guard';
 import { resumeContextFromMessage, scrubAssistantMessage } from '@/lib/resume/noInventedFacts';
 import { z } from 'zod';
 import { RESUME_WRITING_STANDARD_BRIEF } from '@/lib/resume/writingStandard';
+import { requireSignedIn, rejectLargeBody } from "@/lib/security/session";
 
 const requestSchema = z.object({
 	message: z.string().min(1),
@@ -60,6 +61,11 @@ If you have no structured updates, simply omit the updates block.
 configureAgentsForOpenRouter();
 
 export async function POST(request: NextRequest) {
+	// Signed-in only: every call spends OpenRouter money.
+	const unauthorized = await requireSignedIn();
+	if (unauthorized) return unauthorized;
+	const tooLarge = rejectLargeBody(request, 500000);
+	if (tooLarge) return tooLarge;
 	const limited = await enforceAiRateLimit(request, "ai");
 	if (limited) return limited;
 

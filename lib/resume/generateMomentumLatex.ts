@@ -57,11 +57,11 @@ export function generateMomentumLatex(content: ResumeContent): string {
   }
   const skillsContent = skillsParts.length > 0 ? skillsParts.join(' \\quad $|$ \\quad ') : '';
 
-  tex = tex.replace('XXXMOMENTUMHEADERXXX', header);
-  tex = tex.replace('XXXMOMENTUMEXPERIENCEXXX', expContent);
-  tex = tex.replace('XXXMOMENTUMEDUCATIONXXX', eduContent);
-  tex = tex.replace('XXXMOMENTUMPROJECTSXXX', projContent);
-  tex = tex.replace('XXXMOMENTUMSKILLSXXX', skillsContent);
+  tex = tex.replace('XXXMOMENTUMHEADERXXX', () => header);
+  tex = tex.replace('XXXMOMENTUMEXPERIENCEXXX', () => expContent);
+  tex = tex.replace('XXXMOMENTUMEDUCATIONXXX', () => eduContent);
+  tex = tex.replace('XXXMOMENTUMPROJECTSXXX', () => projContent);
+  tex = tex.replace('XXXMOMENTUMSKILLSXXX', () => skillsContent);
 
   return tex;
 }

@@ -3,7 +3,7 @@
 import { useSubscription } from '@/providers/jkSubscriptionProvider'
 import { useFeatureAccess } from '@/hooks/useFeatureAccess'
 import { useJobKompassResume } from '@/providers/jkResumeProvider'
-import { hasFreeAnswersUpdate } from '@/convex/documentCount'
+import { qualifiesForFreeAnswersUpdate } from "@/convex/documentCount"
 import { canSpendFreeDoc, freeDocsState, type FreeDocsState } from '@/lib/freeDocs'
 
 export interface FreeDocs {
@@ -49,5 +49,5 @@ export function useFreeDocs(): FreeDocs {
 export function useFreeResumeUpdate(resumeId: string | undefined): boolean {
   const { resumes } = useJobKompassResume()
   const doc = resumeId ? (resumes ?? []).find((r: { _id: unknown }) => String(r._id) === String(resumeId)) : undefined
-  return hasFreeAnswersUpdate(doc)
+  return qualifiesForFreeAnswersUpdate(doc)
 }

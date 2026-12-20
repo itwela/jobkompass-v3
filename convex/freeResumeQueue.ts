@@ -1,4 +1,5 @@
 import { v } from "convex/values";
+import { assertServerSecret } from "./serverSecret";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import {
@@ -268,8 +269,12 @@ export async function sweepQueue(
  * which is never queued.
  */
 export const admit = mutation({
-  args: { anonymousKey: v.string(), ticket: v.optional(v.string()) },
-  handler: (ctx, args): Promise<FreeResumeAdmission> => admitRequest(ctx, args),
+  // Server-only: a browser calling this directly could fill or drain other visitors' slots.
+  args: { anonymousKey: v.string(), ticket: v.optional(v.string()), serverSecret: v.string() },
+  handler: (ctx, { serverSecret, ...args }): Promise<FreeResumeAdmission> => {
+    assertServerSecret(serverSecret);
+    return admitRequest(ctx, args);
+  },
 });
 
 /** Status for one ticket, for the browser's countdown. Unknown tickets return null. */

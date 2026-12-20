@@ -10,7 +10,7 @@ import {
 import { traceSteps } from "@/lib/chat/toolTrace";
 import { createCoverLetterJakeTemplateTool, createResumeJakeTemplateTool } from "@/app/ai/tools/file";
 
-// What convex/usage.ts canGenerateDocument returns for a Free person at 2 of 2.
+// What convex/usage.ts reserveDocument (and canGenerateDocument) returns for a Free person at 2 of 2.
 const freeAtLimit = { allowed: false, reason: "Document limit reached", used: 2, limit: 2, planId: "free" };
 
 const letterInput = {
@@ -19,18 +19,21 @@ const letterInput = {
   letterContent: { openingParagraph: "Hello.", bodyParagraphs: ["I build things."], closingParagraph: "Thanks." },
 };
 
-/** A Convex client whose every query answers with `answer` (or throws it). Mutations must not run. */
+/**
+ * A Convex client whose quota reservation (usage.reserveDocument, a mutation: the check and
+ * the hold are one transaction) answers with `answer` (or throws it). Nothing else may run.
+ */
 function fakeConvex(answer: unknown, opts: { throws?: boolean } = {}) {
   const calls: string[] = [];
   const client = {
     query: async () => {
       calls.push("query");
-      if (opts.throws) throw answer;
-      return answer;
+      throw new Error("no reads expected before the reservation");
     },
     mutation: async () => {
       calls.push("mutation");
-      throw new Error("no writes in this test");
+      if (opts.throws) throw answer;
+      return answer;
     },
   };
   return { client: client as never, calls };
@@ -114,7 +117,7 @@ describe("chat document tools at the limit", () => {
     const t = createCoverLetterJakeTemplateTool(client) as any;
     const out = await t.invoke(new RunContext(), JSON.stringify(letterInput));
     expect(out).toMatchObject({ success: false, limitReached: true, used: 2, limit: 2, planId: "free" });
-    expect(calls).toEqual(["query"]);
+    expect(calls).toEqual(["mutation"]);
     expect(stopOnDocumentLimit({}, [{ type: "function_output", tool: { name: t.name }, output: out }])).toMatchObject({ isFinalOutput: true });
   });
 
@@ -135,7 +138,7 @@ describe("chat document tools at the limit", () => {
       const input = { personalInfo: { firstName: "Jordan", lastName: "Lee", email: "jordan@example.com" }, templateId: "jake" };
       const out = await t.invoke(new RunContext(), JSON.stringify(input));
       expect(out).toMatchObject({ success: false, limitReached: true, used: 2, limit: 2, planId: "free" });
-      expect(calls).toEqual(["query"]);
+      expect(calls).toEqual(["mutation"]);
     } finally {
       if (prev === undefined) delete process.env.LATEX_SERVICE_URL;
       else process.env.LATEX_SERVICE_URL = prev;

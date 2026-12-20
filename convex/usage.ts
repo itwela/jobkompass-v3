@@ -2,8 +2,15 @@ import { query, mutation, type QueryCtx } from "./_generated/server";
 import type { Id } from "./_generated/dataModel";
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { v } from "convex/values";
-import { effectivePlanId, jobLimitFor, planLimits, planRank, PLAN_SPECS } from "./plans";
-import { documentsUsedSince } from "./documentCount";
+import { jobLimitFor, planRank, PLAN_SPECS } from "./plans";
+import {
+  checkDocumentQuota,
+  documentUsageFor,
+  ownerKeysFor,
+  releaseReservation,
+  reserveDocumentSlot,
+  reserveRerun as reserveRerunSlot,
+} from "./documentUsage";
 
 /**
  * The signed-in caller's plan rank, for app-side callers that need to pass a
@@ -50,27 +57,12 @@ export const getUserUsage = query({
     }
 
     const convexUserId = (user as any).convex_user_id || userId;
-
-    // Get current month start timestamp
     const now = Date.now();
-    const currentMonth = new Date(now);
-    currentMonth.setDate(1);
-    currentMonth.setHours(0, 0, 0, 0);
-    const monthStart = currentMonth.getTime();
 
-    // Count AI-generated documents this month (resumes and cover letters with fileId)
-    const allResumes = await ctx.db
-      .query("resumes")
-      .withIndex("by_user", (q) => q.eq("userId", convexUserId))
-      .collect();
-
-    const allCoverLetters = await ctx.db
-      .query("coverLetters")
-      .withIndex("by_user", (q) => q.eq("userId", convexUserId))
-      .collect();
-
-    // Generated documents this month, plus in-place AI rewrites.
-    const documentsGeneratedThisMonth = documentsUsedSince(allResumes, allCoverLetters, monthStart);
+    // AI documents this month: the usage ledger (deletes never lower it), or the rows that
+    // still exist, whichever is larger, plus generations in flight (convex/documentUsage.ts).
+    const keys = await ownerKeysFor(ctx, userId);
+    const { used: documentsGeneratedThisMonth, monthStart } = await documentUsageFor(ctx, keys, now);
 
     // Count total jobs - use userId (convex_user_id) only
     const allJobs = await ctx.db
@@ -88,7 +80,9 @@ export const getUserUsage = query({
   },
 });
 
-// Check if user can generate a document (server-side)
+// Check if user can generate a document (server-side). Read-only: the UI and early
+// fast-fail use it. Generation itself must go through reserveDocument (below) and the
+// save mutation, which hold and confirm the slot atomically.
 export const canGenerateDocument = query({
   args: {},
   handler: async (ctx) => {
@@ -96,63 +90,70 @@ export const canGenerateDocument = query({
     if (!userId) {
       return { allowed: false, reason: "Not authenticated" };
     }
-
-    // Get user and subscription
     const user = await ctx.db.get(userId);
     if (!user) {
       return { allowed: false, reason: "User not found" };
     }
-
-    const convexUserId = (user as any).convex_user_id || userId;
-
-    // Get subscription - try both convexUserId and userId
-    let subscription = await ctx.db
-      .query("subscriptions")
-      .withIndex("by_user", (q) => q.eq("userId", convexUserId))
-      .first();
-    if (!subscription && convexUserId !== userId) {
-      subscription = await ctx.db
-        .query("subscriptions")
-        .withIndex("by_user", (q) => q.eq("userId", userId))
-        .first();
-    }
-
-    const planKey = effectivePlanId(subscription);
     // The plan's monthly AI documents (convex/plans.ts): Free 2, Lifetime 60, Premium 180.
-    const limit = planLimits(subscription).documentsPerMonth;
+    const check = await checkDocumentQuota(ctx, userId);
+    return check.allowed
+      ? { allowed: true, used: check.used, limit: check.limit }
+      : { allowed: false, reason: check.reason, used: check.used, limit: check.limit, planId: check.planId };
+  },
+});
 
-    // Calculate usage inline (can't call other queries from within a query)
-    // Get current month start timestamp
-    const now = Date.now();
-    const currentMonth = new Date(now);
-    currentMonth.setDate(1);
-    currentMonth.setHours(0, 0, 0, 0);
-    const monthStart = currentMonth.getTime();
+/** What reserveDocument / reserveRerun return: canGenerateDocument's shape plus the hold. */
+export type ReservationResult = {
+  allowed: boolean;
+  reason?: string;
+  used?: number;
+  limit?: number;
+  planId?: string;
+  /** Pass to the save mutation (it confirms the hold), or to releaseDocument if the work fails. */
+  reservationId?: Id<"documentUsage">;
+  /** reserveRerun only: this rewrite is the resume's free answers update. */
+  free?: boolean;
+};
 
-    // Count AI-generated documents this month
-    const allResumes = await ctx.db
-      .query("resumes")
-      .withIndex("by_user", (q) => q.eq("userId", convexUserId))
-      .collect();
+/**
+ * Holds one AI document slot before the expensive work starts (the check and the hold are
+ * one transaction, so parallel requests cannot all pass). Same shape as canGenerateDocument
+ * plus `reservationId`: pass it to the save mutation, or to releaseDocument if the work fails.
+ */
+export const reserveDocument = mutation({
+  args: { kind: v.union(v.literal("resume"), v.literal("coverLetter")) },
+  handler: async (ctx, { kind }): Promise<ReservationResult> => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) return { allowed: false, reason: "Not authenticated" };
+    return await reserveDocumentSlot(ctx, userId, kind);
+  },
+});
 
-    const allCoverLetters = await ctx.db
-      .query("coverLetters")
-      .withIndex("by_user", (q) => q.eq("userId", convexUserId))
-      .collect();
-
-    const used = documentsUsedSince(allResumes, allCoverLetters, monthStart);
-
-    if (used >= limit) {
-      return {
-        allowed: false,
-        reason: "Document limit reached",
-        used,
-        limit,
-        planId: planKey,
-      };
+/**
+ * Holds an answers update (in-place AI rewrite) of one of the caller's resumes. `free` is
+ * true when this one is the resume's free update (only a tailored resume the AI wrote).
+ */
+export const reserveRerun = mutation({
+  args: { resumeId: v.id("resumes") },
+  handler: async (ctx, { resumeId }): Promise<ReservationResult> => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) return { allowed: false, reason: "Not authenticated" };
+    const identity = await ctx.auth.getUserIdentity();
+    const resume = await ctx.db.get(resumeId);
+    if (!resume || (resume.userId !== userId && resume.userId !== identity?.tokenIdentifier)) {
+      throw new Error("Resume not found or access denied");
     }
+    return await reserveRerunSlot(ctx, userId, resume);
+  },
+});
 
-    return { allowed: true, used, limit };
+/** Gives back a slot whose work failed. Only a pending reservation of the caller's can be released. */
+export const releaseDocument = mutation({
+  args: { reservationId: v.id("documentUsage") },
+  handler: async (ctx, { reservationId }) => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) return { released: false };
+    return { released: await releaseReservation(ctx, userId, reservationId) };
   },
 });
 

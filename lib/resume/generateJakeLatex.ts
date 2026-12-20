@@ -135,14 +135,14 @@ export function generateJakeLatex(content: ResumeContentForJake): string {
     // Replace the header block in template
     latexTemplate = latexTemplate.replace(
         /\\begin{center}[\s\S]*?\\end{center}/,
-        headerContent
+        () => headerContent
     );
 
     // Generate professional summary content - omit section entirely if empty
     const summaryText = (content.personalInfo.summary || '').trim();
     latexTemplate = latexTemplate.replace(
         /\\section{Professional Summary}[\s\S]*?\\end{itemize}/,
-        summaryText
+        () => summaryText
             ? `\\section{Professional Summary}\n  \\begin{itemize}[leftmargin=0.15in, label={}]\n    \\small{\\item{\n        ${escapeLatexBody(summaryText)}\n    }}\n  \\end{itemize}`
             : ''
     );
@@ -164,7 +164,7 @@ export function generateJakeLatex(content: ResumeContentForJake): string {
     // Replace education section
     latexTemplate = latexTemplate.replace(
         /\\section{Education}[\s\S]*?\\resumeSubHeadingListEnd/,
-        `\\section{Education}\n  \\resumeSubHeadingListStart\n${educationContent || '    % No education entries'}\n  \\resumeSubHeadingListEnd`
+        () => `\\section{Education}\n  \\resumeSubHeadingListStart\n${educationContent || '    % No education entries'}\n  \\resumeSubHeadingListEnd`
     );
 
     // Generate experience content - filter empty bullets
@@ -182,7 +182,7 @@ export function generateJakeLatex(content: ResumeContentForJake): string {
     // Replace experience section
     latexTemplate = latexTemplate.replace(
         /\\section{Experience}[\s\S]*?\\resumeSubHeadingListEnd/,
-        `\\section{Experience}\n  \\resumeSubHeadingListStart\n${experienceContent || '    % No experience entries'}\n  \\resumeSubHeadingListEnd`
+        () => `\\section{Experience}\n  \\resumeSubHeadingListStart\n${experienceContent || '    % No experience entries'}\n  \\resumeSubHeadingListEnd`
     );
 
     // Generate projects content - only include non-empty bullets, skip projects with no content
@@ -212,7 +212,7 @@ export function generateJakeLatex(content: ResumeContentForJake): string {
     // Replace projects section - omit entirely if no projects
     latexTemplate = latexTemplate.replace(
         /\\section{Projects}[\s\S]*?\\resumeSubHeadingListEnd/,
-        projectsContent
+        () => projectsContent
             ? `\\section{Projects}\n    \\resumeSubHeadingListStart\n${projectsContent}\n    \\resumeSubHeadingListEnd`
             : ''
     );
@@ -231,7 +231,7 @@ export function generateJakeLatex(content: ResumeContentForJake): string {
     const skillsSectionContent = skillsContent || '        % No skills listed';
     latexTemplate = latexTemplate.replace(
         /\\section{Technical Skills}[\s\S]*?\\end{itemize}/,
-        `\\section{Technical Skills}\n \\begin{itemize}[leftmargin=0.15in, label={}]\n    \\small{\\item{\n${skillsSectionContent}\n    }}\n \\end{itemize}`
+        () => `\\section{Technical Skills}\n \\begin{itemize}[leftmargin=0.15in, label={}]\n    \\small{\\item{\n${skillsSectionContent}\n    }}\n \\end{itemize}`
     );
 
     // Generate certifications content - omit section entirely if none
@@ -250,7 +250,7 @@ export function generateJakeLatex(content: ResumeContentForJake): string {
 
     latexTemplate = latexTemplate.replace(
         /\\section{Certifications}[\s\S]*?\\resumeItemListEnd/,
-        certificationsContent
+        () => certificationsContent
             ? `\\section{Certifications}\n  \\resumeItemListStart\n${certificationsContent}\n  \\resumeItemListEnd`
             : ''
     );

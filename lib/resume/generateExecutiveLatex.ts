@@ -56,11 +56,11 @@ export function generateExecutiveLatex(content: ResumeContent): string {
   }
   const skillsContent = skillsParts.length > 0 ? skillsParts.join(' \\\\[6pt]\n') : '';
 
-  tex = tex.replace('XXXEXECHEADERXXX', header);
-  tex = tex.replace('XXXEXECEXPERIENCEXXX', expContent);
-  tex = tex.replace('XXXEXECEDUCATIONXXX', eduContent);
-  tex = tex.replace('XXXEXECPROJECTSXXX', projContent);
-  tex = tex.replace('XXXEXECSKILLSXXX', skillsContent);
+  tex = tex.replace('XXXEXECHEADERXXX', () => header);
+  tex = tex.replace('XXXEXECEXPERIENCEXXX', () => expContent);
+  tex = tex.replace('XXXEXECEDUCATIONXXX', () => eduContent);
+  tex = tex.replace('XXXEXECPROJECTSXXX', () => projContent);
+  tex = tex.replace('XXXEXECSKILLSXXX', () => skillsContent);
 
   return tex;
 }

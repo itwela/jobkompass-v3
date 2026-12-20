@@ -1,4 +1,5 @@
 import { AgentError } from "./auth";
+import { isValidResumeTemplateId } from "../../lib/templates";
 
 /**
  * Renders a resume PDF through the app's export route (the single template tier gate)
@@ -6,9 +7,15 @@ import { AgentError } from "./auth";
  * 502 when rendering fails.
  */
 export async function exportResumePdf(content: unknown, template: string, rank: number): Promise<ArrayBuffer> {
+  // The template becomes part of a URL this request sends the export secret to, so only
+  // known ids are allowed (a value like "../../x" would point the secret at another route).
+  if (!isValidResumeTemplateId(template)) {
+    throw new AgentError(400, "invalid_template", `Unknown template '${String(template).slice(0, 40)}'.`, "Use jake, joseph or mar.");
+  }
   const appBaseUrl = process.env.APP_BASE_URL || "https://www.myjobkompass.com";
-  const exportResponse = await fetch(`${appBaseUrl}/api/resume/export/${template}`, {
+  const exportResponse = await fetch(`${appBaseUrl}/api/resume/export/${encodeURIComponent(template)}`, {
     method: "POST",
+    redirect: "error",
     headers: {
       "Content-Type": "application/json",
       "x-jk-export-secret": process.env.RESUME_EXPORT_SECRET ?? "",

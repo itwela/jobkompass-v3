@@ -1,10 +1,10 @@
 import { v } from "convex/values";
-import { mutation, query, internalMutation, internalQuery, internalAction, action } from "./_generated/server";
+import { internalMutation, internalQuery, internalAction } from "./_generated/server";
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { api, internal } from "./_generated/api";
 import { Id } from "./_generated/dataModel";
 
-export const list = query({
+export const list = internalQuery({
   args: {},
   handler: async (ctx) => {
     const userId = await getAuthUserId(ctx);
@@ -32,7 +32,7 @@ export const list = query({
 // checkpoint and catches up on everything that landed during the pause. (Gmail expires a
 // historyId after ~1 week; past that, listNewMessageIds re-seeds from the last 14 days.)
 // Deliberately refuses to touch a "revoked" account — that needs a real reconnect.
-export const setPaused = mutation({
+export const setPaused = internalMutation({
   args: { accountId: v.id("emailAccounts"), paused: v.boolean() },
   handler: async (ctx, args) => {
     const userId = await getAuthUserId(ctx);
@@ -56,7 +56,7 @@ export const setPaused = mutation({
   },
 });
 
-export const disconnect = mutation({
+export const disconnect = internalMutation({
   args: { accountId: v.id("emailAccounts") },
   handler: async (ctx, args) => {
     const userId = await getAuthUserId(ctx);
@@ -132,7 +132,7 @@ export const saveTokens = internalMutation({
 // arbitrary userId and overwrite another user's stored Gmail tokens via saveTokens'
 // existing-row lookup. This also matches convex/jobs.ts's add mutation, which never
 // accepts a client-supplied userId either.
-export const connectAccount = action({
+export const connectAccount = internalAction({
   args: {
     email: v.string(),
     accessToken: v.string(),

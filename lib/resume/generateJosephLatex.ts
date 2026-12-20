@@ -166,6 +166,6 @@ export function generateJosephLatex(content: ResumeContent): string {
     sections.push(`\\josephsection{Education and Professional Development}\n${parts.join('\n')}`);
   }
 
-  tex = tex.replace('XXXJOSEPHBODYXXX', sections.join('\n\n'));
+  tex = tex.replace('XXXJOSEPHBODYXXX', () => sections.join('\n\n'));
   return tex;
 }

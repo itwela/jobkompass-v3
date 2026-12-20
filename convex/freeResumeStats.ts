@@ -1,4 +1,5 @@
 import { v } from "convex/values";
+import { assertServerSecret } from "./serverSecret";
 import { mutation, query, internalQuery } from "./_generated/server";
 import { planRank, RANK_FREE } from "./plans";
 
@@ -26,8 +27,10 @@ export const getCountByEmail = internalQuery({
  * isPlusOrPro: true if user has active Plus or Pro subscription (unlimited, don't count).
  */
 export const checkFreeResumeLimit = query({
-  args: { email: v.string() },
+  // Server-only: it reveals whether an email belongs to a paying customer.
+  args: { email: v.string(), serverSecret: v.string() },
   handler: async (ctx, args) => {
+    assertServerSecret(args.serverSecret);
     const normalized = args.email.trim().toLowerCase();
     const count = (await ctx.db
       .query("freeResumeGenerations")
@@ -98,13 +101,16 @@ export const checkFreeResumeLimit = query({
  */
 export const recordGeneration = mutation({
   args: {
+    // Server-only: a browser could otherwise spend another person's free generations.
+    serverSecret: v.string(),
     email: v.optional(v.string()),
     inputType: v.union(v.literal("text"), v.literal("pdf")),
     textCharacterCount: v.number(),
     pdfSizeBytes: v.optional(v.number()),
     templateId: v.string(),
   },
-  handler: async (ctx, args) => {
+  handler: async (ctx, { serverSecret, ...args }) => {
+    assertServerSecret(serverSecret);
     await ctx.db.insert("freeResumeGenerations", {
       email: args.email ? args.email.trim().toLowerCase() : undefined,
       createdAt: Date.now(),

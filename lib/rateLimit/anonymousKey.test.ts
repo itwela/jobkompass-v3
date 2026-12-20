@@ -124,4 +124,19 @@ describe("without RATE_LIMIT_IP_SALT", () => {
     expect(logged).not.toContain(IP);
     expect(logged).not.toContain("198.51.100");
   });
+
+  it("logs an error (not a crash) when the salt is missing in production", async () => {
+    const savedEnv = process.env.NODE_ENV;
+    (process.env as Record<string, string | undefined>).NODE_ENV = "production";
+    try {
+      const error = vi.spyOn(console, "error").mockImplementation(() => {});
+      const keyFor = await load();
+      expect(keyFor(headers({ "x-forwarded-for": IP }))).toBe(unsalted(IP));
+      expect(error.mock.calls.flat().join(" ")).toContain("RATE_LIMIT_IP_SALT is not set in production");
+      keyFor(headers({ "x-forwarded-for": IP }));
+      expect(error).toHaveBeenCalledTimes(1);
+    } finally {
+      (process.env as Record<string, string | undefined>).NODE_ENV = savedEnv;
+    }
+  });
 });

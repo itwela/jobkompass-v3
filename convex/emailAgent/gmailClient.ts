@@ -183,14 +183,19 @@ export async function sendReply(
     attachment?: { filename: string; content: Buffer; mimeType: string };
   }
 ): Promise<{ sentMessageId: string }> {
-  const boundary = `boundary_${Date.now()}`;
-  const subjectLine = params.subject.startsWith("Re:") ? params.subject : `Re: ${params.subject}`;
+  // Header values come from email text and model output: a CR/LF in one would add headers
+  // (for example a Bcc), so they are flattened to one line.
+  const oneLine = (s: string) => s.replace(/[\r\n]+/g, " ").trim();
+  const boundary = `boundary_${crypto.randomUUID()}`;
+  const subject = oneLine(params.subject);
+  const subjectLine = subject.startsWith("Re:") ? subject : `Re: ${subject}`;
+  const inReplyTo = oneLine(params.inReplyTo);
 
   let raw = "";
-  raw += `To: ${params.to}\r\n`;
-  raw += `Subject: ${subjectLine}\r\n`;
-  raw += `In-Reply-To: ${params.inReplyTo}\r\n`;
-  raw += `References: ${params.inReplyTo}\r\n`;
+  raw += `To: ${oneLine(params.to)}\r\n`;
+  raw += `Subject: =?UTF-8?B?${Buffer.from(subjectLine, "utf8").toString("base64")}?=\r\n`;
+  raw += `In-Reply-To: ${inReplyTo}\r\n`;
+  raw += `References: ${inReplyTo}\r\n`;
   raw += `MIME-Version: 1.0\r\n`;
   raw += `Content-Type: multipart/mixed; boundary="${boundary}"\r\n\r\n`;
   raw += `--${boundary}\r\n`;

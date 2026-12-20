@@ -1,6 +1,6 @@
 "use node";
 
-import { internalAction, action, type ActionCtx } from "../_generated/server";
+import { internalAction, type ActionCtx } from "../_generated/server";
 import { api, internal } from "../_generated/api";
 import {
   getGmailClient,
@@ -203,7 +203,7 @@ export const pollAllAccounts = internalAction({
 // runs, but ONLY over this user's own active accounts — never the whole app. Returns
 // a summary so the UI can tell the user what happened (and surface per-account errors
 // instead of silently swallowing them the way the background cron does).
-export const pollMyAccounts = action({
+export const pollMyAccounts = internalAction({
   args: {},
   handler: async (
     ctx

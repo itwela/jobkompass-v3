@@ -163,9 +163,20 @@ export const revokeMine = mutation({
   },
 });
 
+/** Live keys one account may hold. A leaked key could otherwise mint keys without end. */
+export const MAX_ACTIVE_KEYS = 25;
+export const KEY_LIMIT = "Key limit reached";
+
 export const insert = internalMutation({
   args: { userId: v.string(), name: v.string(), keyHash: v.string(), ...identityArgs },
   handler: async (ctx, args) => {
+    const rows = await ctx.db
+      .query("agentApiKeys")
+      .withIndex("by_user", (q) => q.eq("userId", args.userId))
+      .collect();
+    if (rows.filter((row) => row.revokedAt === undefined).length >= MAX_ACTIVE_KEYS) {
+      throw new Error(`${KEY_LIMIT}: revoke an unused key first (max ${MAX_ACTIVE_KEYS}).`);
+    }
     return await ctx.db.insert("agentApiKeys", { ...args, createdAt: Date.now() });
   },
 });

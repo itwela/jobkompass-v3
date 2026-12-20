@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -31,9 +31,15 @@ export function loadConfig(): CliConfig {
 }
 
 export function saveConfig(cfg: { apiKey?: string; baseUrl?: string }): void {
-  mkdirSync(configDir(), { recursive: true });
+  mkdirSync(configDir(), { recursive: true, mode: 0o700 });
   const existing = existsSync(configPath()) ? JSON.parse(readFileSync(configPath(), "utf8")) : {};
   writeFileSync(configPath(), JSON.stringify({ ...existing, ...cfg }, null, 2) + "\n", { mode: 0o600 });
+  // `mode` only applies when the file is created; an older config may be world-readable.
+  try {
+    chmodSync(configPath(), 0o600);
+  } catch {
+    // Not fatal (e.g. Windows); the key is still saved.
+  }
 }
 
 export function deleteConfig(): void {

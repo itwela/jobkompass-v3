@@ -11,7 +11,7 @@ import { anonymousKeyFromHeaders } from "./anonymousKey";
 
 const consumeRef = makeFunctionReference<
   "mutation",
-  { bucket: ClientBucket; anonymousKey: string },
+  { bucket: ClientBucket; anonymousKey: string; serverSecret: string },
   ConsumeResult
 >("rateLimits:consume");
 
@@ -19,6 +19,10 @@ const consumeRef = makeFunctionReference<
  * Returns a 429 response when the caller is over the limit.
  * Returns null when the request may proceed, including when the Convex
  * function or component is not deployed yet.
+ *
+ * `rateLimits:consume` only answers our own server: it is sent RESUME_EXPORT_SECRET. If that
+ * is not set here the limiter cannot be reached, so the request is allowed (the same
+ * fail-open as a missing Convex URL) and an error is logged.
  */
 export async function enforceAiRateLimit(
   request: NextRequest,
@@ -27,6 +31,11 @@ export async function enforceAiRateLimit(
   const convexUrl = process.env.NEXT_PUBLIC_CONVEX_URL || process.env.CONVEX_URL;
   if (!convexUrl) {
     console.warn("Rate limiter unavailable; allowing request (no Convex URL).");
+    return null;
+  }
+  const serverSecret = process.env.RESUME_EXPORT_SECRET || "";
+  if (!serverSecret) {
+    console.error("Rate limiter unavailable; allowing request (RESUME_EXPORT_SECRET is not set).");
     return null;
   }
 
@@ -39,6 +48,7 @@ export async function enforceAiRateLimit(
     const result = await client.mutation(consumeRef, {
       bucket,
       anonymousKey: anonymousKeyFromHeaders(request.headers),
+      serverSecret,
     });
     if (result?.ok !== false) return null;
 

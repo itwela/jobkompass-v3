@@ -10,7 +10,7 @@ import { ACCOUNT_COPY, BILLING_COPY } from "@/lib/legal/copy"
 import { useEffect, useMemo, useState } from "react"
 import Image from "next/image"
 import Link from "next/link"
-import { useMutation, useQuery } from "convex/react"
+import { useAction, useMutation, useQuery } from "convex/react"
 import { useAuthActions } from "@convex-dev/auth/react"
 import { ChevronLeft, Copy, X } from "lucide-react"
 import { api } from "@/convex/_generated/api"
@@ -172,8 +172,6 @@ const TEMPLATE_BLURB: Record<string, string> = {
 }
 
 const fmtDate = (ms: number) => new Date(ms).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
-/** jkx_live_4f9a…c21e with a dotted middle, as the frame shows it. */
-const maskKey = (key: string) => key.length <= 16 ? key : `${key.slice(0, 13)}${"·".repeat(16)}${key.slice(-4)}`
 
 async function copy(text: string, what: string) {
   try { await navigator.clipboard.writeText(text); toast.success("Copied", { description: `${what} copied`, duration: 2000 }) }
@@ -196,7 +194,10 @@ export default function JkCW_SettingsMode() {
   const setDefaultTemplate = useMutation(api.auth.setDefaultTemplate)
 
   const extensionApiKey = useQuery(api.extensionApiKeys.get, isAuthenticated ? {} : "skip")
-  const generateApiKey = useMutation(api.extensionApiKeys.generate)
+  // The key is only stored hashed: `generate` returns it once and it is shown here until
+  // the person dismisses it; after that Settings shows only its last four characters.
+  const generateApiKey = useAction(api.extensionApiKeys.generate)
+  const [freshExtensionKey, setFreshExtensionKey] = useState<string | null>(null)
   const revokeApiKey = useMutation(api.extensionApiKeys.revoke)
 
   const [upgrade, setUpgrade] = useState<{ feature: string } | null>(null)
@@ -276,7 +277,7 @@ export default function JkCW_SettingsMode() {
   const newExtensionKey = async () => {
     if (rank < RANK_LIFETIME) { setUpgrade({ feature: "Chrome extension" }); return }
     setBusy("ext")
-    try { await generateApiKey() } catch (e) { toast.error("Key not created", { description: e instanceof Error ? e.message : "Try again", duration: 3000 }) }
+    try { setFreshExtensionKey(await generateApiKey()) } catch (e) { toast.error("Key not created", { description: e instanceof Error ? e.message : "Try again", duration: 3000 }) }
     setBusy(null)
   }
 
@@ -399,11 +400,20 @@ export default function JkCW_SettingsMode() {
 
         {/* Chrome extension */}
         <JkSettingsSection id="extension" index={3} title="Chrome extension" sub="Save a posting from any site in one click" className="max-lg:hidden">
-          {extensionApiKey?.key ? (
+          {freshExtensionKey ? (
+            <div className="flex flex-col gap-2">
+              <div className="flex h-14 items-center gap-3 rounded-[16px] border border-input bg-card pl-[18px] pr-3">
+                <code className="min-w-0 flex-1 truncate font-mono text-[13px] text-foreground">{freshExtensionKey}</code>
+                <button type="button" aria-label="Copy extension key" onClick={() => copy(freshExtensionKey, "Extension key")} className="flex size-9 items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground"><Copy className="size-4" /></button>
+                <button type="button" onClick={() => setFreshExtensionKey(null)} className="px-2 text-[12.5px] text-subtle-foreground hover:text-foreground">Done</button>
+              </div>
+              <p className="text-[12.5px] text-muted-foreground">Copy it into the extension now. For your security it won&apos;t be shown again.</p>
+            </div>
+          ) : extensionApiKey ? (
             <div className="flex h-14 items-center gap-3 rounded-[16px] border border-input bg-card pl-[18px] pr-3">
-              <code className="min-w-0 flex-1 truncate font-mono text-[13px] text-foreground">{maskKey(extensionApiKey.key)}</code>
-              <button type="button" aria-label="Copy extension key" onClick={() => copy(extensionApiKey.key, "Extension key")} className="flex size-9 items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground"><Copy className="size-4" /></button>
-              <JkConfirmText disabled={busy === "extr"} onConfirm={async () => { setBusy("extr"); try { await revokeApiKey() } finally { setBusy(null) } }} className="px-2 text-[12.5px] text-subtle-foreground hover:text-destructive">Revoke</JkConfirmText>
+              <code className="min-w-0 flex-1 truncate font-mono text-[13px] text-foreground" aria-label="Active extension key, masked">{extensionApiKey.masked}</code>
+              <JkConfirmText disabled={busy === "ext"} onConfirm={newExtensionKey} className="px-2 text-[12.5px] text-subtle-foreground hover:text-foreground">New key</JkConfirmText>
+              <JkConfirmText disabled={busy === "extr"} onConfirm={async () => { setBusy("extr"); try { await revokeApiKey(); setFreshExtensionKey(null) } finally { setBusy(null) } }} className="px-2 text-[12.5px] text-subtle-foreground hover:text-destructive">Revoke</JkConfirmText>
             </div>
           ) : (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-[16px] border border-dashed border-input px-[18px] py-4">

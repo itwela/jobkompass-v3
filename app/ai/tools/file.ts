@@ -19,14 +19,17 @@ import { effectivePlanId, jobLimitFor, planLimits, requiredPlanLabel, type PlanR
 import { applyFactGuard, type FactGuard } from "@/lib/resume/noInventedFacts";
 import { describeResumeChanges } from "@/lib/onboarding/resumeChanges";
 import { mustHavesForJob, scoreMustHaves, countPdfPages, lastPageFill, type MustHaves } from "@/lib/chat/mustHaves";
-import type { ResumeContent } from "@/lib/resume/types";
+import { escapeLatex, type ResumeContent } from "@/lib/resume/types";
+import { latexServiceHeaders } from "@/lib/security/latexService";
+import { isDocumentLimitError } from "@/convex/documentCount";
+import type { Id } from "@/convex/_generated/dataModel";
 import { finishWritten, tailorResume } from "@/lib/resume/tailorResume";
 import { dedupeSkillsSection } from "@/lib/resume/skills";
 import { scoreResume } from "@/lib/resume/scorecard";
 import { matchBullet, type BulletQuestion } from "@/lib/resume/bulletQuestions";
 import { fitToPages, type SelectionJob } from "@/lib/resume/bulletSelection";
 import { mergeQuestions, mustHaveQuestions } from "@/lib/resume/mustHaveConfirm";
-import { documentGateResult } from "@/lib/chat/documentLimit";
+import { documentGateResult, type DocumentGateCheck } from "@/lib/chat/documentLimit";
 
 /**
  * What this chat turn knows beyond the model's arguments: the job and base resume the
@@ -40,11 +43,20 @@ export type ChatTurnContext = {
 };
 
 
-// Helper function to escape LaTeX special characters
-function escapeLatex(str: string | null | undefined) {
-    if (!str) return '';
-    // Escape all special LaTeX characters including braces (needed for literal braces in text)
-    return str.replace(/([\\{}&$%#_^~])/g, '\\$1');
+// LaTeX escaping is the shared one (lib/resume/types.ts escapeLatex): it also strips
+// control characters, which TeX can read as commands.
+
+/** What a document save refused at the monthly limit carries (convex/documentUsage.ts). */
+function limitCheckFromError(error: unknown): DocumentGateCheck | null {
+  if (!isDocumentLimitError(error)) return null;
+  const data = (error as { data?: { used?: number; limit?: number; planId?: string } }).data ?? {};
+  return { allowed: false, reason: 'Document limit reached', used: data.used, limit: data.limit, planId: data.planId };
+}
+
+/** Gives back a held document slot. Best effort: an expired hold stops counting anyway. */
+async function releaseSlot(convexClient: ConvexHttpClient, reservationId: Id<"documentUsage"> | undefined) {
+  if (!reservationId) return;
+  await convexClient.mutation(api.usage.releaseDocument, { reservationId }).catch(() => undefined);
 }
 
 // Helper function to format URLs
@@ -142,6 +154,9 @@ const jakeCoverLetterTemplatePath = path.join(process.cwd(), 'templates/coverlet
     const input = applyFactGuard(factGuard, rawInput);
     const toolExecutionId = `tool_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
     const startTime = Date.now();
+    // The document slot held for this generation. Confirmed by the save; given back otherwise.
+    let reservationId: Id<"documentUsage"> | undefined;
+    let slotConfirmed = false;
     
     try {
       // An explicit URL wins, so local dev can point at the deployed compile service
@@ -157,9 +172,11 @@ const jakeCoverLetterTemplatePath = path.join(process.cwd(), 'templates/coverlet
         };
       }
 
-      // Check if user can generate documents
+      // Hold one document slot before any AI or LaTeX work: the check and the hold are one
+      // transaction, so parallel requests cannot all pass. The save confirms it.
       console.log(`[${toolExecutionId}] [RESUME_TOOL] Checking document generation limits...`);
-      const canGenerate = await convexClient.query(api.usage.canGenerateDocument, {});
+      const canGenerate = await convexClient.mutation(api.usage.reserveDocument, { kind: 'resume' });
+      reservationId = canGenerate?.reservationId;
       console.log(`[${toolExecutionId}] [RESUME_TOOL] Generation limit check`, {
         allowed: canGenerate?.allowed,
         limit: canGenerate?.limit,
@@ -292,7 +309,7 @@ const jakeCoverLetterTemplatePath = path.join(process.cwd(), 'templates/coverlet
         console.log(`[${toolExecutionId}] [RESUME_TOOL] Calling LaTeX compilation service...`);
         const compileResponse = await fetch(`${LATEX_SERVICE_URL}/compile`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: latexServiceHeaders(),
           body: JSON.stringify({
             latex: generateResumeLatex(content as any, templateId),
             filename: `resume-${uniqueId}`,
@@ -301,15 +318,17 @@ const jakeCoverLetterTemplatePath = path.join(process.cwd(), 'templates/coverlet
 
         if (!compileResponse.ok) {
           const errorData = await compileResponse.json().catch(() => ({}));
-          const log = errorData.log ?? '';
+          const log = typeof errorData.log === 'string' ? errorData.log : '';
+          // The compiler log stays in the server log: it can echo the template and input.
           console.error(`[${toolExecutionId}] [RESUME_TOOL] LaTeX service error`, {
             status: compileResponse.status,
+            error: typeof errorData.error === 'string' ? errorData.error.slice(0, 300) : undefined,
+            log: log.slice(-2000),
           });
           compileFailure = {
             success: false,
-            error: `LaTeX compilation failed: ${errorData.error || compileResponse.statusText}`,
+            error: 'LaTeX compilation failed',
             message: 'LaTeX compilation failed. The PDF could not be generated.',
-            logContent: log.substring(0, 2000),
           };
           throw new Error('compile failed');
         }
@@ -458,14 +477,18 @@ const jakeCoverLetterTemplatePath = path.join(process.cwd(), 'templates/coverlet
             content: resumeContent,
             template: templateId,
           };
+          // The save confirms the held slot in the usage ledger (convex/documentUsage.ts).
+          const counted = { ...saveArgs, ...(reservationId ? { reservationId } : {}) };
           try {
-            savedResumeId = await convexClient.mutation(api.documents.saveGeneratedResumeWithFile, { ...saveArgs, tailoring });
+            savedResumeId = await convexClient.mutation(api.documents.saveGeneratedResumeWithFile, { ...counted, tailoring });
           } catch (e) {
+            if (isDocumentLimitError(e)) throw e;
             // A deployment without the optional `tailoring` field rejects the argument;
             // the resume still saves, and the tool result carries the summary.
             console.warn(`[${toolExecutionId}] [RESUME_TOOL] saving without tailoring field`, e instanceof Error ? e.message.slice(0, 160) : e);
-            savedResumeId = await convexClient.mutation(api.documents.saveGeneratedResumeWithFile, saveArgs);
+            savedResumeId = await convexClient.mutation(api.documents.saveGeneratedResumeWithFile, counted);
           }
+          slotConfirmed = true;
           savedResumeName = resumeName;
 
           // Link the resume to its job in My Jobs (the "Resume used" field).
@@ -482,10 +505,23 @@ const jakeCoverLetterTemplatePath = path.join(process.cwd(), 'templates/coverlet
           });
         }
       } catch (saveError) {
-        // Don't fail the whole operation if save fails, just log it
+        // Over the monthly limit at save time (the hold expired or was never taken): the
+        // same limit result as the check, and the PDF is not handed out.
+        const limited = limitCheckFromError(saveError);
+        if (limited) return documentGateResult(limited, 'resume');
         console.error(`[${toolExecutionId}] [RESUME_TOOL] Failed to auto-save resume`, {
           error: saveError instanceof Error ? saveError.name : "Error",
         });
+      }
+
+      // An unsaved resume is not handed out: its file can only be downloaded through a
+      // saved row (convex/documents.ts getFileUrl), and only a save counts it.
+      if (!savedResumeId) {
+        return {
+          success: false,
+          error: 'Resume could not be saved',
+          message: 'The resume could not be saved. Try again.',
+        };
       }
 
       /// SECTION RETURN RESULT
@@ -550,6 +586,8 @@ const jakeCoverLetterTemplatePath = path.join(process.cwd(), 'templates/coverlet
         error: error instanceof Error ? error.message : 'Unknown error occurred',
         message: 'Failed to generate resume'
       };
+    } finally {
+      if (!slotConfirmed) await releaseSlot(convexClient, reservationId);
     }
   },
 });
@@ -580,9 +618,13 @@ const createCoverLetterJakeTemplateTool = (convexClient: ConvexHttpClient, factG
   }),
   execute: async (rawInput) => {
     const input = applyFactGuard(factGuard, rawInput);
+    // The document slot held for this letter. Confirmed by the save; given back otherwise.
+    let reservationId: Id<"documentUsage"> | undefined;
+    let slotConfirmed = false;
     try {
-      // Check if user can generate documents
-      const canGenerate = await convexClient.query(api.usage.canGenerateDocument, {});
+      // Hold one document slot before the LaTeX work (check and hold in one transaction).
+      const canGenerate = await convexClient.mutation(api.usage.reserveDocument, { kind: 'coverLetter' });
+      reservationId = canGenerate?.reservationId;
       const blocked = documentGateResult(canGenerate, 'cover letter');
       if (blocked) return blocked;
 
@@ -612,10 +654,10 @@ const createCoverLetterJakeTemplateTool = (convexClient: ConvexHttpClient, factG
       const contactLine = contactParts.join(' $|$ ');
 
       // Replace header
-      latexTemplate = latexTemplate.replace(
-        /\\begin{center}[\s\S]*?\\end{center}/,
-        `\\begin{center}\n    \\textbf{\\Huge \\scshape ${fullName}} \\\\ \\vspace{1pt}\n    \\small ${contactLine}\n\\end{center}`
-      );
+      // Function replacers throughout: a string replacement would expand "$&", "$'" and
+      // "$`" in the user's text into pieces of the template.
+      const header = `\\begin{center}\n    \\textbf{\\Huge \\scshape ${fullName}} \\\\ \\vspace{1pt}\n    \\small ${contactLine}\n\\end{center}`;
+      latexTemplate = latexTemplate.replace(/\\begin{center}[\s\S]*?\\end{center}/, () => header);
 
       // Replace date
       const today = new Date().toLocaleDateString('en-US', { 
@@ -623,32 +665,32 @@ const createCoverLetterJakeTemplateTool = (convexClient: ConvexHttpClient, factG
         month: 'long', 
         day: 'numeric' 
       });
-      latexTemplate = latexTemplate.replace('{{DATE}}', escapeLatex(today));
+      latexTemplate = latexTemplate.replace('{{DATE}}', () => escapeLatex(today));
 
       // Replace recipient info
       const hiringManagerName = input.jobInfo.hiringManagerName || 'Hiring Manager';
-      latexTemplate = latexTemplate.replace('{{HIRING_MANAGER_NAME}}', escapeLatex(hiringManagerName));
-      latexTemplate = latexTemplate.replace('{{COMPANY_NAME}}', escapeLatex(input.jobInfo.company));
-      latexTemplate = latexTemplate.replace('{{COMPANY_ADDRESS}}', input.jobInfo.companyAddress ? escapeLatex(input.jobInfo.companyAddress) : '');
+      latexTemplate = latexTemplate.replace('{{HIRING_MANAGER_NAME}}', () => escapeLatex(hiringManagerName));
+      latexTemplate = latexTemplate.replace('{{COMPANY_NAME}}', () => escapeLatex(input.jobInfo.company));
+      latexTemplate = latexTemplate.replace('{{COMPANY_ADDRESS}}', () => (input.jobInfo.companyAddress ? escapeLatex(input.jobInfo.companyAddress) : ''));
 
       // Replace salutation
       const salutation = input.jobInfo.hiringManagerName 
         ? `${escapeLatex(input.jobInfo.hiringManagerName)}`
         : 'Hiring Manager';
-      latexTemplate = latexTemplate.replace('{{SALUTATION}}', salutation);
+      latexTemplate = latexTemplate.replace('{{SALUTATION}}', () => salutation);
 
       // Replace paragraphs
-      latexTemplate = latexTemplate.replace('{{OPENING_PARAGRAPH}}', escapeLatex(input.letterContent.openingParagraph));
+      latexTemplate = latexTemplate.replace('{{OPENING_PARAGRAPH}}', () => escapeLatex(input.letterContent.openingParagraph));
       
       const bodyContent = input.letterContent.bodyParagraphs
         .map(para => escapeLatex(para))
         .join('\n\n');
-      latexTemplate = latexTemplate.replace('{{BODY_PARAGRAPHS}}', bodyContent);
+      latexTemplate = latexTemplate.replace('{{BODY_PARAGRAPHS}}', () => bodyContent);
       
-      latexTemplate = latexTemplate.replace('{{CLOSING_PARAGRAPH}}', escapeLatex(input.letterContent.closingParagraph));
+      latexTemplate = latexTemplate.replace('{{CLOSING_PARAGRAPH}}', () => escapeLatex(input.letterContent.closingParagraph));
 
       // Replace signature name
-      latexTemplate = latexTemplate.replace('{{YOUR NAME}}', fullName);
+      latexTemplate = latexTemplate.replace('{{YOUR NAME}}', () => fullName);
 
       /// SECTION PDF GENERATION (LaTeX service)
       
@@ -666,7 +708,7 @@ const createCoverLetterJakeTemplateTool = (convexClient: ConvexHttpClient, factG
       const uniqueId = Date.now().toString(36) + Math.random().toString(36).slice(2);
       const compileResponse = await fetch(`${LATEX_SERVICE_URL}/compile`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: latexServiceHeaders(),
         body: JSON.stringify({
           latex: latexTemplate,
           filename: `coverletter-${uniqueId}`,
@@ -675,9 +717,15 @@ const createCoverLetterJakeTemplateTool = (convexClient: ConvexHttpClient, factG
 
       if (!compileResponse.ok) {
         const errorData = await compileResponse.json().catch(() => ({}));
+        // The compiler output stays in the server log: it can echo the template and input.
+        console.error('[COVER_LETTER_TOOL] LaTeX service error', {
+          status: compileResponse.status,
+          error: typeof errorData.error === 'string' ? errorData.error.slice(0, 300) : undefined,
+          log: typeof errorData.log === 'string' ? errorData.log.slice(-2000) : undefined,
+        });
         return {
           success: false,
-          error: `LaTeX compilation failed: ${errorData.error || compileResponse.statusText}`,
+          error: 'LaTeX compilation failed',
           message: 'LaTeX compilation failed. The PDF could not be generated.',
         };
       }
@@ -715,6 +763,7 @@ const createCoverLetterJakeTemplateTool = (convexClient: ConvexHttpClient, factG
           const companySuffix = input.jobInfo?.company ? ` - ${input.jobInfo.company}` : '';
           const coverLetterName = `${input.personalInfo.firstName} ${input.personalInfo.lastName} Cover Letter${companySuffix} (${formattedTime})`;
           
+          // The save confirms the held slot in the usage ledger (convex/documentUsage.ts).
           await convexClient.mutation(api.documents.saveGeneratedCoverLetterWithFile, {
             name: coverLetterName,
             fileId: storageId,
@@ -722,7 +771,9 @@ const createCoverLetterJakeTemplateTool = (convexClient: ConvexHttpClient, factG
             fileSize: pdfBuffer.length,
             content: input,
             template: 'jake',
+            ...(reservationId ? { reservationId } : {}),
           });
+          slotConfirmed = true;
           coverName = coverLetterName;
           // Link the letter to its job in My Jobs (the "Cover letter" field).
           const jobId = turn.job?._id || turn.jobIds?.[0];
@@ -731,7 +782,18 @@ const createCoverLetterJakeTemplateTool = (convexClient: ConvexHttpClient, factG
           }
         }
       } catch (saveError) {
-        console.error('Failed to auto-save cover letter:', saveError);
+        const limited = limitCheckFromError(saveError);
+        if (limited) return documentGateResult(limited, 'cover letter');
+        console.error('Failed to auto-save cover letter:', saveError instanceof Error ? saveError.message.slice(0, 200) : saveError);
+      }
+
+      // A letter that was not saved is not counted, so its PDF is not handed out either.
+      if (!slotConfirmed) {
+        return {
+          success: false,
+          error: 'Cover letter could not be saved',
+          message: 'The cover letter could not be saved. Try again.',
+        };
       }
 
       /// SECTION RETURN RESULT
@@ -772,6 +834,8 @@ const createCoverLetterJakeTemplateTool = (convexClient: ConvexHttpClient, factG
         error: error instanceof Error ? error.message : 'Unknown error occurred',
         message: 'Failed to generate cover letter'
       };
+    } finally {
+      if (!slotConfirmed) await releaseSlot(convexClient, reservationId);
     }
   },
 });
@@ -826,20 +890,8 @@ const createAddToResourcesTool = (convexClient: ConvexHttpClient) =>
       } = input;
 
       try {
-        // Get user's convex_user_id for the agent tool
-        const user = await convexClient.query(api.auth.currentUser);
-        if (!user) {
-          return {
-            success: false,
-            message: "Please sign in to save resources to your library.",
-            error: "Not authenticated",
-          };
-        }
-
-        const convexUserId = user.convex_user_id || user._id;
-
-        const resourceId = await convexClient.mutation(api.resources.addForAgent, {
-          userId: convexUserId,
+        // Saved as the signed-in caller: resources.add reads the user from the session.
+        const resourceId = await convexClient.mutation(api.resources.add, {
           type: type ?? "resource",
           title,
           url,
@@ -1062,19 +1114,9 @@ const createAddToJobsTool = (convexClient: ConvexHttpClient) =>
           };
         }
 
-        const user = await convexClient.query(api.auth.currentUser);
-        if (!user) {
-          return {
-            success: false,
-            message: "Please sign in to save jobs to your tracker.",
-            error: "Not authenticated",
-          };
-        }
-
-        const convexUserId = user.convex_user_id || user._id;
-
-        const jobId = await convexClient.mutation(api.jobs.addForAgent, {
-          userId: convexUserId,
+        // Saved as the signed-in caller: jobs.add reads the user from the session and
+        // enforces the plan's job limit itself.
+        const jobId = await convexClient.mutation(api.jobs.add, {
           company,
           title,
           link: link ?? "",

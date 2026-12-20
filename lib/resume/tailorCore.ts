@@ -196,10 +196,11 @@ export function pickTailorTemplate(input: {
   baseTemplate?: string | null;
   rank: unknown;
 }): string {
-  if (input.explicit) return input.explicit;
-  if (input.accountDefault) return input.accountDefault;
+  // Only known ids: the template ends up in a URL that carries the export secret.
+  if (input.explicit && isValidResumeTemplateId(input.explicit)) return input.explicit;
+  if (input.accountDefault && isValidResumeTemplateId(input.accountDefault)) return input.accountDefault;
   const rank = (typeof input.rank === "number" ? input.rank : 0) as PlanRank;
-  if (input.baseTemplate && canUseResumeTemplate(input.baseTemplate, rank)) return input.baseTemplate;
+  if (input.baseTemplate && isValidResumeTemplateId(input.baseTemplate) && canUseResumeTemplate(input.baseTemplate, rank)) return input.baseTemplate;
   return "jake";
 }
 

@@ -6,6 +6,8 @@ import { registerAgentRoutes } from "./agent/dispatch";
 import { RANK_LIFETIME } from "./plans";
 import { consumeOrFailOpen } from "./rateLimit";
 import { retryAfterSeconds } from "./rateLimitConfig";
+import { hasLegacyKeyShape, isPresentableKey, storedFormOf } from "./extensionKeyFormat";
+import type { Id } from "./_generated/dataModel";
 
 const http = httpRouter();
 
@@ -54,8 +56,16 @@ http.route({
         );
       }
 
-      // Authenticate via API key
-      const keyRecord = await ctx.runQuery(internal.extensionApiKeys.lookupByKey, { key: apiKey });
+      // Authenticate via API key. Keys are stored hashed; a key made before that is
+      // matched once in plaintext and its row rewritten to the hash.
+      let keyRecord: { _id: Id<"extensionApiKeys">; userId: string } | null = null;
+      if (isPresentableKey(apiKey)) {
+        const stored = await storedFormOf(apiKey);
+        keyRecord = await ctx.runQuery(internal.extensionApiKeys.lookupByKey, { key: stored });
+        if (!keyRecord && hasLegacyKeyShape(apiKey)) {
+          keyRecord = await ctx.runMutation(internal.extensionApiKeys.lookupLegacyAndMigrate, { presented: apiKey, stored });
+        }
+      }
       if (!keyRecord) {
         return new Response(
           JSON.stringify({ success: false, error: "Invalid API key" }),

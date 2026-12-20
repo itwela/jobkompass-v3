@@ -10,7 +10,8 @@ import { createResumeJakeTemplateTool, createCoverLetterJakeTemplateTool } from 
 import { extractResumeContent } from '@/lib/resume/extractFromPdf';
 import { EMPTY_CANDIDATE, NO_INVENTED_FACTS_RULE, scrubInventedExperience, type FactGuard } from '@/lib/resume/noInventedFacts';
 import { enforceAiRateLimit } from '@/lib/rateLimit/guard';
-import { isPremiumRank, tailorAndSave, tailorInstructions, TailorFailedError } from '@/lib/resume/tailorServer';
+import { isPremiumRank, tailorAndSave, tailorInstructions, TailorFailedError, withReservation } from '@/lib/resume/tailorServer';
+import { isDocumentLimitError } from '@/convex/documentCount';
 import { canUseResumeTemplate } from '@/lib/templates';
 import type { PlanRank } from '@/convex/plans';
 import type { Id } from '@/convex/_generated/dataModel';
@@ -216,8 +217,24 @@ export async function POST(request: NextRequest) {
       const job = jobDetails as any;
       const rank = await convexClient.query(api.usage.currentPlanRank, {}).catch(() => 0);
       const usableTemplate = canUseResumeTemplate(templateId, rank as PlanRank) ? templateId : 'jake';
+      // The check above is a fast fail; this holds the slot (check and hold in one
+      // transaction) before the writer runs, and the save confirms it.
+      const reservation = await convexClient.mutation(api.usage.reserveDocument, { kind: 'resume' });
+      if (!reservation.allowed) {
+        const limit = reservation.limit;
+        return NextResponse.json(
+          {
+            success: false,
+            error: 'Document limit reached',
+            message: `You've reached your limit of ${limit ?? 'your'} documents this month. Please upgrade to continue generating documents.`,
+            limitReached: true,
+          },
+          { status: 403 }
+        );
+      }
       try {
-        const result = await tailorAndSave({
+        const result = await withReservation(convexClient, reservation, (reservationId) => tailorAndSave({
+          reservationId,
           convex: convexClient,
           baseResume: referenceRow
             ? { _id: referenceRow._id, name: referenceRow.name, content: referenceResume.content, bulletAnswers: referenceRow.bulletAnswers }
@@ -235,7 +252,7 @@ export async function POST(request: NextRequest) {
           templateId: usableTemplate,
           premium: isPremiumRank(rank),
           instructions: tailorInstructions(resumePreferences, promptText),
-        });
+        }));
         return NextResponse.json({
           success: true,
           message: 'Resume generated and saved successfully',
@@ -248,6 +265,12 @@ export async function POST(request: NextRequest) {
         });
       } catch (e) {
         console.error(`[${requestId}] [TEMPLATE_GENERATE] Tailoring failed:`, e instanceof Error ? e.message.slice(0, 300) : e);
+        if (isDocumentLimitError(e)) {
+          return NextResponse.json(
+            { success: false, error: 'Document limit reached', message: "You've reached your document limit this month. Please upgrade to continue generating documents.", limitReached: true },
+            { status: 403 }
+          );
+        }
         return NextResponse.json(
           { success: false, error: 'The resume could not be written this time. Try again.' },
           { status: e instanceof TailorFailedError ? 502 : 500 }

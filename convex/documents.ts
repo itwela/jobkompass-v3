@@ -1,12 +1,63 @@
-import { v } from "convex/values";
-import { hasFreeAnswersUpdate, MAX_RERUN_STAMPS } from "./documentCount";
+import { v, type Infer } from "convex/values";
 import { mutation, query, internalMutation, internalQuery } from "./_generated/server";
-import { Auth } from "convex/server";
+import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { shouldSeedBaseResume } from "./baseResume";
 import { tailoringValidator } from "./tailoring";
-import type { Doc } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import { bulletSimilarity } from "../lib/resume/bulletQuestions";
+import { chargeDocument, chargeRerun, linkUsage, ownerKeysFor } from "./documentUsage";
+import { assertAttachableFile, deleteFileIfUnreferenced, ownsFile } from "./documentFiles";
+import { consumeOrFailOpen } from "./rateLimit";
+
+/**
+ * The signed-in caller and every id their rows may be stored under: the auth id, the
+ * `convex_user_id` copy, and the legacy tokenIdentifier some old resumes still carry.
+ */
+async function callerKeys(ctx: QueryCtx | MutationCtx): Promise<{ userId: Id<"users">; keys: string[] }> {
+  const userId = await getAuthUserId(ctx);
+  if (!userId) throw new Error("Not authenticated");
+  const identity = await ctx.auth.getUserIdentity();
+  const keys = await ownerKeysFor(ctx, userId);
+  if (identity?.tokenIdentifier && !keys.includes(identity.tokenIdentifier)) keys.push(identity.tokenIdentifier);
+  return { userId, keys };
+}
+
+type Tailoring = Infer<typeof tailoringValidator>;
+
+/**
+ * The tailoring record of a resume being saved, with any base resume or job that is not
+ * the caller's own dropped, and the `tailoredFrom` link the server derives from it. Only
+ * a counted generation (a save with a PDF) may carry either: they are what makes a resume
+ * eligible for its free answers update (convex/documentCount.ts).
+ */
+async function ownedTailoring(
+  ctx: MutationCtx,
+  tailoring: Tailoring | undefined,
+  keys: string[],
+): Promise<{ tailoring?: Tailoring; tailoredFrom?: { baseResumeId: Id<"resumes">; jobId?: Id<"jobs"> } }> {
+  if (!tailoring) return {};
+  const out: Tailoring = { ...tailoring };
+  if (out.baseResumeId) {
+    const base = await ctx.db.get(out.baseResumeId);
+    if (!base || !keys.includes(base.userId)) {
+      delete out.baseResumeId;
+      delete out.baseResumeName;
+    }
+  }
+  if (out.jobId) {
+    const job = await ctx.db.get(out.jobId);
+    if (!job || !job.userId || !keys.includes(job.userId)) {
+      delete out.jobId;
+      delete out.jobTitle;
+      delete out.jobCompany;
+    }
+  }
+  return {
+    tailoring: out,
+    ...(out.baseResumeId ? { tailoredFrom: { baseResumeId: out.baseResumeId, ...(out.jobId ? { jobId: out.jobId } : {}) } } : {}),
+  };
+}
 
 // Resume functions
 export const saveResume = mutation({
@@ -100,11 +151,12 @@ export const deleteResume = mutation({
       throw new Error("Resume not found or access denied");
     }
     
-    // Delete the file from storage if it exists
+    // Delete the file from storage if no other row still uses it
     if (resume.fileId) {
-      await ctx.storage.delete(resume.fileId);
+      await deleteFileIfUnreferenced(ctx, resume.fileId, resume._id);
     }
-    
+
+    // The usage ledger is not touched: a deleted document still counts this month.
     return await ctx.db.delete(args.resumeId);
   },
 });
@@ -236,9 +288,13 @@ export const getResume = query({
 // Generate upload URL for resume file
 export const generateUploadUrl = mutation({
   handler: async (ctx) => {
-    const identity = await ctx.auth.getUserIdentity();
-    if (!identity) throw new Error("Not authenticated");
-    
+    const userId = await getAuthUserId(ctx);
+    if (!userId) throw new Error("Not authenticated");
+
+    // Each URL lets the holder store a file: capped per user (convex/rateLimitConfig.ts "upload").
+    const limit = await consumeOrFailOpen(ctx, "upload", userId);
+    if (!limit.ok) throw new Error("Too many uploads. Try again in a few minutes.");
+
     return await ctx.storage.generateUploadUrl();
   },
 });
@@ -256,11 +312,11 @@ export const uploadResumeFile = mutation({
     template: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const userId = await getAuthUserId(ctx);
-    if (!userId) throw new Error("Not authenticated");
-    
+    const { userId, keys } = await callerKeys(ctx);
+    await assertAttachableFile(ctx, args.fileId, keys);
+
     const now = Date.now();
-    
+
     return await ctx.db.insert("resumes", {
       userId: userId,
       name: args.name,
@@ -293,14 +349,26 @@ export const saveGeneratedResumeWithFile = mutation({
     label: v.optional(v.string()),
     tags: v.optional(v.array(v.string())),
     tailoring: v.optional(tailoringValidator),
+    /** From usage.reserveDocument, taken before the AI work started. */
+    reservationId: v.optional(v.id("documentUsage")),
   },
   handler: async (ctx, args) => {
-    const userId = await getAuthUserId(ctx);
-    if (!userId) throw new Error("Not authenticated");
-    
+    const { userId, keys } = await callerKeys(ctx);
+
     const now = Date.now();
-    
-    return await ctx.db.insert("resumes", {
+
+    // A resume with a PDF is an AI document: it is written to the usage ledger in this
+    // transaction (refused at the monthly limit unless a reservation holds the slot).
+    // Without a PDF it is not counted, so it may not carry tailoring either.
+    let usageId: Id<"documentUsage"> | null = null;
+    let tailored: Awaited<ReturnType<typeof ownedTailoring>> = {};
+    if (args.fileId) {
+      await assertAttachableFile(ctx, args.fileId, keys);
+      usageId = await chargeDocument(ctx, { userId, kind: "resume", reservationId: args.reservationId, enforce: true });
+      tailored = await ownedTailoring(ctx, args.tailoring, keys);
+    }
+
+    const resumeId = await ctx.db.insert("resumes", {
       userId: userId,
       name: args.name,
       fileId: args.fileId,
@@ -311,13 +379,17 @@ export const saveGeneratedResumeWithFile = mutation({
       template: args.template || 'jake',
       label: args.label,
       tags: args.tags,
-      ...(args.tailoring ? { tailoring: args.tailoring } : {}),
+      ...(tailored.tailoring ? { tailoring: tailored.tailoring } : {}),
+      // Where it came from, recorded by the server (never by a client setter).
+      ...(tailored.tailoredFrom ? { tailoredFrom: tailored.tailoredFrom } : {}),
       createdAt: now,
       updatedAt: now,
       // Generated resumes are OUTPUTS, not the master base — seed if empty,
       // never steal (see convex/baseResume.ts)
       isActive: await shouldSeedBaseResume(ctx, userId),
     });
+    if (usageId) await linkUsage(ctx, usageId, resumeId);
+    return resumeId;
   },
 });
 
@@ -336,8 +408,8 @@ export const saveUploadedResume = mutation({
     tags: v.optional(v.array(v.string())),
   },
   handler: async (ctx, args) => {
-    const userId = await getAuthUserId(ctx);
-    if (!userId) throw new Error("Not authenticated");
+    const { userId, keys } = await callerKeys(ctx);
+    if (args.fileId) await assertAttachableFile(ctx, args.fileId, keys);
 
     const now = Date.now();
     return await ctx.db.insert("resumes", {
@@ -403,7 +475,14 @@ export const saveGeneratedResumeInternal = internalMutation({
     const { userId, ...resumeData } = args;
     const now = Date.now();
 
-    return await ctx.db.insert("resumes", {
+    // A generated PDF is an AI document: written to the usage ledger so deleting it later
+    // does not give the month's quota back. Recorded, not refused: the email agent runs in
+    // the background under its own rate limit, and the PDF is already stored.
+    const usageId = resumeData.fileId
+      ? await chargeDocument(ctx, { userId, kind: "resume", enforce: false })
+      : null;
+
+    const resumeId = await ctx.db.insert("resumes", {
       userId,
       name: resumeData.name,
       fileId: resumeData.fileId,
@@ -421,6 +500,8 @@ export const saveGeneratedResumeInternal = internalMutation({
       // (it should tailor from the user's one real master, not a prior tailored resume).
       isActive: false,
     });
+    if (usageId) await linkUsage(ctx, usageId, resumeId);
+    return resumeId;
   },
 });
 
@@ -550,27 +631,28 @@ export const replaceResumeFile = mutation({
     fileName: v.string(),
     fileSize: v.number(),
     content: v.any(), // Updated structured content
+    /**
+     * Set when this replacement is an AI rewrite in place (the answers update). The rewrite
+     * is recorded in the same transaction as the swap: the resume's free update, or a
+     * counted document refused at the monthly limit unless `reservationId`
+     * (usage.reserveRerun) holds the slot.
+     */
+    rerun: v.optional(v.object({ reservationId: v.optional(v.id("documentUsage")) })),
   },
   handler: async (ctx, args) => {
-    const userId = await getAuthUserId(ctx);
-    if (!userId) throw new Error("Not authenticated");
-    
-    const identity = await ctx.auth.getUserIdentity();
-    if (!identity) throw new Error("Not authenticated");
-    
+    const { userId, keys } = await callerKeys(ctx);
+
     // Get the resume to ensure it belongs to the user
     const resume = await ctx.db.get(args.resumeId);
-    if (!resume || (resume.userId !== userId && resume.userId !== identity.tokenIdentifier)) {
+    if (!resume || !keys.includes(resume.userId)) {
       throw new Error("Resume not found or access denied");
     }
-    
-    // Delete the old file from storage if it exists
-    if (resume.fileId) {
-      await ctx.storage.delete(resume.fileId);
-    }
-    
+    if (args.newFileId !== resume.fileId) await assertAttachableFile(ctx, args.newFileId, keys);
+
+    if (args.rerun) await chargeRerun(ctx, userId, resume, args.rerun.reservationId);
+
     // Update the resume record with new file and content
-    return await ctx.db.patch(args.resumeId, {
+    await ctx.db.patch(args.resumeId, {
       fileId: args.newFileId,
       fileName: args.fileName,
       fileType: 'application/pdf',
@@ -578,6 +660,12 @@ export const replaceResumeFile = mutation({
       content: args.content,
       updatedAt: Date.now(),
     });
+
+    // Delete the old file from storage unless it is the new one or another row uses it
+    if (resume.fileId && resume.fileId !== args.newFileId) {
+      await deleteFileIfUnreferenced(ctx, resume.fileId, resume._id);
+    }
+    return null;
   },
 });
 
@@ -616,20 +704,22 @@ export const updateResumeFileMetadata = mutation({
   },
 });
 
+/**
+ * A download URL for a stored file, only when one of the caller's own resumes or cover
+ * letters references it. A storage id alone is not proof of access: null otherwise.
+ */
+async function ownedFileUrl(ctx: QueryCtx, fileId: Id<"_storage">): Promise<string | null> {
+  const { keys } = await callerKeys(ctx);
+  if (!(await ownsFile(ctx, fileId, keys))) return null;
+  return await ctx.storage.getUrl(fileId);
+}
+
 // Get file download URL by resume ID (legacy; prefer fileId-based downloads)
 export const getFileUrlByResumeId = query({
   args: {
     fileId: v.id("_storage"),
   },
-  handler: async (ctx, args) => {
-    const userId = await getAuthUserId(ctx);
-    if (!userId) throw new Error("Not authenticated");
-
-    const identity = await ctx.auth.getUserIdentity();
-    if (!identity) throw new Error("Not authenticated");
-
-    return await ctx.storage.getUrl(args.fileId);
-  },
+  handler: async (ctx, args) => ownedFileUrl(ctx, args.fileId),
 });
 
 // Get file download URL by file ID (preferred)
@@ -637,15 +727,7 @@ export const getFileUrl = query({
   args: {
     fileId: v.id("_storage"),
   },
-  handler: async (ctx, args) => {
-    const userId = await getAuthUserId(ctx);
-    if (!userId) throw new Error("Not authenticated");
-
-    const identity = await ctx.auth.getUserIdentity();
-    if (!identity) throw new Error("Not authenticated");
-
-    return await ctx.storage.getUrl(args.fileId);
-  },
+  handler: async (ctx, args) => ownedFileUrl(ctx, args.fileId),
 });
 
 // Get file download URL by file ID (for direct file access)
@@ -653,19 +735,7 @@ export const getFileUrlById = query({
   args: {
     fileId: v.id("_storage"),
   },
-  handler: async (ctx, args) => {
-    const userId = await getAuthUserId(ctx);
-    if (!userId) throw new Error("Not authenticated");
-  
-    // Verify the file belongs to a resume owned by the user
-    const resume = await ctx.db
-      .query("resumes")
-      .withIndex("by_user", (q) => q.eq("userId", userId))
-      .filter((q) => q.eq(q.field("fileId"), args.fileId))
-      .first();
-
-    return await ctx.storage.getUrl(args.fileId);
-  },
+  handler: async (ctx, args) => ownedFileUrl(ctx, args.fileId),
 });
 
 // Internal counterpart to getFileUrlById for server-side callers (e.g. the email
@@ -847,11 +917,12 @@ export const deleteCoverLetter = mutation({
       throw new Error("Cover letter not found or access denied");
     }
     
-    // Delete the file from storage if it exists
+    // Delete the file from storage if no other row still uses it
     if (coverLetter.fileId) {
-      await ctx.storage.delete(coverLetter.fileId);
+      await deleteFileIfUnreferenced(ctx, coverLetter.fileId, coverLetter._id);
     }
-    
+
+    // The usage ledger is not touched: a deleted document still counts this month.
     return await ctx.db.delete(args.coverLetterId);
   },
 });
@@ -882,15 +953,20 @@ export const saveGeneratedCoverLetterWithFile = mutation({
     template: v.optional(v.string()),
     label: v.optional(v.string()),
     tags: v.optional(v.array(v.string())),
+    /** From usage.reserveDocument, taken before the AI work started. */
+    reservationId: v.optional(v.id("documentUsage")),
   },
   handler: async (ctx, args) => {
-    const userId = await getAuthUserId(ctx);
-    if (!userId) throw new Error("Not authenticated");
-    
+    const { userId, keys } = await callerKeys(ctx);
+    await assertAttachableFile(ctx, args.fileId, keys);
+
     const now = Date.now();
-    
+    // An AI document: written to the usage ledger with the save, refused at the limit
+    // unless the reservation holds the slot.
+    const usageId = await chargeDocument(ctx, { userId, kind: "coverLetter", reservationId: args.reservationId, enforce: true });
+
     // Save cover letter document with all metadata
-    return await ctx.db.insert("coverLetters", {
+    const coverLetterId = await ctx.db.insert("coverLetters", {
       userId: userId,
       name: args.name,
       fileId: args.fileId,
@@ -905,6 +981,8 @@ export const saveGeneratedCoverLetterWithFile = mutation({
       updatedAt: now,
       isActive: true,
     });
+    await linkUsage(ctx, usageId, coverLetterId);
+    return coverLetterId;
   },
 });
 
@@ -1038,14 +1116,11 @@ export const replaceCoverLetterFile = mutation({
     if (!coverLetter || coverLetter.userId !== userId) {
       throw new Error("Cover letter not found or access denied");
     }
-    
-    // Delete the old file from storage if it exists
-    if (coverLetter.fileId) {
-      await ctx.storage.delete(coverLetter.fileId);
-    }
-    
+    const { keys } = await callerKeys(ctx);
+    if (args.newFileId !== coverLetter.fileId) await assertAttachableFile(ctx, args.newFileId, keys);
+
     // Update the cover letter record with new file and content
-    return await ctx.db.patch(args.coverLetterId, {
+    await ctx.db.patch(args.coverLetterId, {
       fileId: args.newFileId,
       fileName: args.fileName,
       fileType: 'application/pdf',
@@ -1053,6 +1128,12 @@ export const replaceCoverLetterFile = mutation({
       content: args.content,
       updatedAt: Date.now(),
     });
+
+    // Delete the old file from storage unless it is the new one or another row uses it
+    if (coverLetter.fileId && coverLetter.fileId !== args.newFileId) {
+      await deleteFileIfUnreferenced(ctx, coverLetter.fileId, coverLetter._id);
+    }
+    return null;
   },
 });
 
@@ -1192,117 +1273,6 @@ export const listEmailTemplates = query({
   },
 });
 
-// Test functions for development
-export const createTestResumes = mutation({
-  args: {
-    count: v.number(),
-  },
-  handler: async (ctx, args) => {
-    const userId = await getAuthUserId(ctx);
-    if (!userId) throw new Error("Not authenticated");
-    
-    const now = Date.now();
-    const testResumes = [];
-    
-    for (let i = 1; i <= args.count; i++) {
-      const testResume = {
-        userId: userId,
-        name: `Test Resume ${i}`,
-        createdAt: now,
-        updatedAt: now,
-        isActive: true,
-        content: {
-          personalInfo: {
-            name: `Test User ${i}`,
-            email: `test${i}@example.com`,
-            location: `Test City ${i}, TS`,
-            linkedin: `https://linkedin.com/in/testuser${i}`,
-            github: `https://github.com/testuser${i}`,
-            portfolio: `https://testuser${i}.dev`,
-            summary: `Experienced software developer with ${i} years of experience in web development and cloud technologies.`,
-          },
-          experience: [
-            {
-              company: `Test Company ${i}`,
-              position: `Senior Developer`,
-              startDate: `202${i}-01-01`,
-              endDate: `202${i+1}-12-31`,
-              description: `Led development of web applications using React, Node.js, and cloud technologies.`,
-              achievements: [`Improved performance by ${i * 10}%`, `Reduced bugs by ${i * 5}%`],
-              technologies: ['React', 'Node.js', 'TypeScript', 'AWS'],
-              location: `Test City ${i}`,
-            },
-            {
-              company: `Previous Company ${i}`,
-              position: `Developer`,
-              startDate: `202${i-1}-01-01`,
-              endDate: `202${i}-12-31`,
-              description: `Developed and maintained web applications using modern technologies.`,
-              achievements: [`Delivered ${i} major features`, `Mentored ${i} junior developers`],
-              technologies: ['JavaScript', 'Python', 'Docker', 'Git'],
-              location: `Previous City ${i}`,
-            }
-          ],
-          education: [
-            {
-              school: `Test University ${i}`,
-              degree: `Bachelor of Science in Computer Science`,
-              graduationDate: `202${i-2}-05-15`,
-              gpa: `3.${8 + i}`,
-              relevantCoursework: ['Data Structures', 'Algorithms', 'Web Development', 'Database Systems'],
-              location: `University City ${i}`,
-            }
-          ],
-          skills: ['JavaScript', 'TypeScript', 'React', 'Node.js', 'Python', 'AWS', 'Docker', 'Git'],
-          certifications: [
-            {
-              name: `AWS Certified Developer - Associate`,
-              issuer: 'Amazon Web Services',
-              dateObtained: `202${i}-06-15`,
-              credentialId: `AWS-DEV-${i}000`,
-            }
-          ],
-          projects: [
-            {
-              name: `Test Project ${i}`,
-              description: `A full-stack web application built with modern technologies.`,
-              technologies: ['React', 'Node.js', 'MongoDB', 'Docker'],
-              githubUrl: `https://github.com/testuser${i}/test-project-${i}`,
-              liveUrl: `https://test-project-${i}.vercel.app`,
-              startDate: `202${i}-03-01`,
-              endDate: `202${i}-08-31`,
-            }
-          ],
-          languages: [
-            {
-              language: 'English',
-              proficiency: 'Native',
-            },
-            {
-              language: 'Spanish',
-              proficiency: 'Intermediate',
-            }
-          ],
-          volunteerWork: [
-            {
-              organization: `Test Non-Profit ${i}`,
-              role: 'Volunteer Developer',
-              startDate: `202${i}-01-01`,
-              endDate: `202${i}-12-31`,
-              description: 'Developed websites and applications for local non-profit organizations.',
-            }
-          ],
-        },
-      };
-      
-      const resumeId = await ctx.db.insert("resumes", testResume);
-      testResumes.push(resumeId);
-    }
-    
-    return testResumes;
-  },
-});
-
 // Duplicate a resume
 export const duplicateResume = mutation({
   args: {
@@ -1332,6 +1302,8 @@ export const duplicateResume = mutation({
       template: resume.template,
       // A copy of the user's own resume is still theirs, not an AI document.
       ...(resume.uploaded ? { uploaded: true } : {}),
+      // A copy must not get another free answers update.
+      ...(resume.freeUpdateUsedAt !== undefined ? { freeUpdateUsedAt: resume.freeUpdateUsedAt } : {}),
     });
   },
 });
@@ -1396,6 +1368,7 @@ export type StoredBulletAnswer = {
 };
 
 export const MAX_BULLET_ANSWERS = 50;
+export const MAX_PENDING_QUESTIONS = 20;
 export const MAX_ANSWER_CHARS = 400;
 const squash = (s: string) => s.replace(/\s+/g, " ").trim();
 
@@ -1474,48 +1447,65 @@ export const saveBulletAnswersInternal = internalMutation({
   },
 });
 
-export const setResumeTailorMeta = mutation({
+/**
+ * Stores the questions still open on one of the caller's resumes. Only the questions: where
+ * a resume came from (`tailoredFrom`) is written by the server when it saves a counted
+ * generation (saveGeneratedResumeWithFile) or by internal code (setResumeTailorMetaInternal).
+ */
+export const setResumePendingQuestions = mutation({
   args: {
     resumeId: v.id("resumes"),
-    tailoredFrom: v.optional(tailoredFromValidator),
-    pendingQuestions: v.optional(v.array(pendingQuestionValidator)),
+    pendingQuestions: v.array(pendingQuestionValidator),
   },
   handler: async (ctx, args): Promise<null> => {
     const resume = await ownedResumeForCaller(ctx, args.resumeId);
-    return writeTailorMeta(ctx, resume, args);
+    // A resume chat tailored before `tailoredFrom` was recorded on save gets it from its
+    // own server-written tailoring record, never from the client.
+    const base = resume.tailoring?.baseResumeId;
+    const tailoredFrom = !resume.tailoredFrom && base
+      ? { baseResumeId: base, ...(resume.tailoring?.jobId ? { jobId: resume.tailoring.jobId } : {}) }
+      : undefined;
+    return writeTailorMeta(ctx, resume, {
+      pendingQuestions: args.pendingQuestions.slice(0, MAX_PENDING_QUESTIONS),
+      ...(tailoredFrom ? { tailoredFrom } : {}),
+    });
   },
 });
 
 /**
  * Replaces a tailored resume's "what changed" record after an in-place rewrite (the
- * answers update), so the notes describe the latest version, not the first pass.
+ * answers update), so the notes describe the latest version, not the first pass. Only a
+ * resume that is already tailored, and its base and job stay what the server recorded:
+ * this can never turn an ordinary resume into a tailored one.
  */
-export const setResumeTailoring = mutation({
+export const refreshResumeTailoring = mutation({
   args: { resumeId: v.id("resumes"), tailoring: tailoringValidator },
   handler: async (ctx, args): Promise<null> => {
     const resume = await ownedResumeForCaller(ctx, args.resumeId);
-    await ctx.db.patch(resume._id, { tailoring: args.tailoring, updatedAt: Date.now() });
+    const baseResumeId = resume.tailoredFrom?.baseResumeId ?? resume.tailoring?.baseResumeId;
+    if (!baseResumeId) throw new Error("This resume was not tailored to a job");
+    const jobId = resume.tailoredFrom?.jobId ?? resume.tailoring?.jobId;
+    const { jobId: _ignoredJob, baseResumeId: _ignoredBase, ...rest } = args.tailoring;
+    const tailoring: Tailoring = { ...rest, baseResumeId, ...(jobId ? { jobId } : {}) };
+    await ctx.db.patch(resume._id, { tailoring, updatedAt: Date.now() });
     return null;
   },
 });
 
 /**
  * Records one in-place AI rewrite of a resume (the answers update). The first one on a
- * resume is free: it only sets freeUpdateUsedAt. Every later one adds a rerunsAt stamp,
- * which counts against the monthly limit (convex/documentCount.ts).
+ * tailored resume the AI wrote is free: it only sets freeUpdateUsedAt. Every later one adds
+ * a rerunsAt stamp and a usage ledger row, and is refused at the monthly limit unless
+ * `reservationId` (usage.reserveRerun) holds the slot (convex/documentUsage.ts chargeRerun).
+ * New callers record the rewrite with replaceResumeFile's `rerun` instead, in the same
+ * transaction as the swap.
  */
 export const recordResumeRerun = mutation({
-  args: { resumeId: v.id("resumes") },
+  args: { resumeId: v.id("resumes"), reservationId: v.optional(v.id("documentUsage")) },
   handler: async (ctx, args): Promise<{ free: boolean }> => {
     const resume = await ownedResumeForCaller(ctx, args.resumeId);
-    const now = Date.now();
-    if (hasFreeAnswersUpdate(resume)) {
-      await ctx.db.patch(resume._id, { freeUpdateUsedAt: now });
-      return { free: true };
-    }
-    const stamps = [...(resume.rerunsAt ?? []), now].slice(-MAX_RERUN_STAMPS);
-    await ctx.db.patch(resume._id, { rerunsAt: stamps });
-    return { free: false };
+    const { userId } = await callerKeys(ctx);
+    return await chargeRerun(ctx, userId, resume, args.reservationId);
   },
 });
 

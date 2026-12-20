@@ -39,6 +39,9 @@ export const sendApprovedLead = internalAction({
       const account: any = await ctx.runQuery(internal.emailAccounts.getById, {
         accountId: lead.sourceAccountId,
       });
+      if (!account || account.userId !== lead.userId) {
+        throw new Error("The sending inbox does not belong to this lead's owner");
+      }
       const { gmail } = await getGmailClient(account);
 
       let attachment: { filename: string; content: Buffer; mimeType: string } | undefined;

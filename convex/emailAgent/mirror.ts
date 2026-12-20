@@ -8,6 +8,10 @@ export const pushLead = internalAction({
   handler: async (ctx, args) => {
     const lead: any = await ctx.runQuery(internal.jobLeads.getById, { leadId: args.leadId });
     if (!lead) return;
+    // The Life Dashboard is the owner's personal system: only the owner's own leads go there,
+    // never another user's.
+    const ownerUserId = process.env.LIFE_DASHBOARD_OWNER_USER_ID;
+    if (!ownerUserId || lead.userId !== ownerUserId) return;
 
     const account: any = await ctx.runQuery(internal.emailAccounts.getById, {
       accountId: lead.sourceAccountId,

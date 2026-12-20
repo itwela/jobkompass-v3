@@ -21,9 +21,12 @@ export async function GET(
     headers: {
       "Content-Type": "application/pdf",
       "Content-Disposition": `inline; filename="${fileName}"`,
-      "Cache-Control": "public, max-age=60",
-      // A shared resume holds personal details: search engines must not list it.
+      // A shared resume holds personal details: no shared or browser cache keeps a copy
+      // after sharing is turned off, and search engines must not list it.
+      "Cache-Control": "private, no-store",
       "X-Robots-Tag": "noindex, nofollow, noarchive",
+      // The body is always served as a PDF, never sniffed into something a browser runs.
+      "X-Content-Type-Options": "nosniff",
     },
   });
 }

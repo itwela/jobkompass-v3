@@ -222,6 +222,6 @@ export function generateMarLatex(content: ResumeContent): string {
     sections.push(`\\marsection{Technical Projects}\n${entries}`);
   }
 
-  tex = tex.replace('XXXMARBODYXXX', sections.join('\n\n'));
+  tex = tex.replace('XXXMARBODYXXX', () => sections.join('\n\n'));
   return tex;
 }

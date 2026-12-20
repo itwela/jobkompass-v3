@@ -9,10 +9,12 @@
  * request (action)  makes the code, stores its hash (begin), emails the code.
  * confirm (action)  hashes what was typed and checks it (finish). On a change it also moves
  *                   the password sign-in to the new address and tells the old address.
+ *                   Either way every OTHER session of the account is signed out: the inbox
+ *                   owner is now in charge, and nobody else's open session should outlive that.
  * The rules live in convex/emailChangeLogic.ts. The words are in lib/legal/copy.ts.
  */
 import { v } from "convex/values";
-import { getAuthUserId } from "@convex-dev/auth/server";
+import { getAuthSessionId, getAuthUserId } from "@convex-dev/auth/server";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { action, internalMutation, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
@@ -21,6 +23,7 @@ import { OPERATOR } from "../lib/legal/types";
 import { CODE_TTL_MS, RESEND_WAIT_MS, checkCode, codeFrom, hashCode, isValidEmail, normalizeEmail } from "./emailChangeLogic";
 import { sendMail } from "./mail";
 import { consumeOrFailOpen } from "./rateLimit";
+import { signOutSessions } from "./authSessions";
 
 export type RequestResult =
   | { status: "sent"; email: string; expiresAt: number; resendAt: number }
@@ -154,6 +157,9 @@ export const finish = internalMutation({
       if (account.provider === "password") await ctx.db.patch(account._id, { providerAccountId: newEmail, emailVerified: newEmail });
     }
     await ctx.db.delete(pending._id);
+    // Sign out every other device/browser; the one that typed the code stays signed in.
+    const currentSession = await getAuthSessionId(ctx);
+    await signOutSessions(ctx.db, userId, currentSession);
     return changed ? { status: "changed", email: newEmail, oldEmail } : { status: "verified", email: newEmail };
   },
 });

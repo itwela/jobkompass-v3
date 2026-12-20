@@ -42,10 +42,27 @@ export interface TailorAndSaveInput {
   replaceResumeId?: Id<"resumes">;
   /** Display name of a resume being replaced, so a re-run keeps its name. */
   replaceFileName?: string;
+  /**
+   * The slot held for this generation (usage.reserveDocument for a new resume,
+   * usage.reserveRerun for a rewrite in place). The save confirms it; without one the save
+   * checks the monthly limit itself and refuses over it.
+   */
+  reservationId?: Id<"documentUsage">;
 }
 
-/** Saves through the signed-in caller's Convex client (Next.js routes). */
-export function convexClientStore(convex: ConvexHttpClient): TailorStore {
+export interface StoreOptions {
+  /** Confirmed by the save of a new resume (saveGeneratedResumeWithFile). */
+  reservationId?: Id<"documentUsage">;
+  /** Confirmed by the in-place rewrite (replaceResumeFile with `rerun`). */
+  rerunReservationId?: Id<"documentUsage">;
+}
+
+/**
+ * Saves through the signed-in caller's Convex client (Next.js routes). Every write goes
+ * through a public mutation that checks ownership; none of them can mark a resume as
+ * tailored (the server records that when it saves a counted generation).
+ */
+export function convexClientStore(convex: ConvexHttpClient, options: StoreOptions = {}): TailorStore {
   return {
     async saveAnswers(resumeId, answers) {
       await convex.mutation(api.documents.saveBulletAnswers, { resumeId, answers });
@@ -58,18 +75,35 @@ export function convexClientStore(convex: ConvexHttpClient): TailorStore {
       const { storageId } = (await upload.json()) as { storageId: Id<"_storage"> };
       return storageId;
     },
-    insertResume: (row) => convex.mutation(api.documents.saveGeneratedResumeWithFile, row),
+    // The save records the AI document in the usage ledger (and derives `tailoredFrom`
+    // from the tailoring record) in the same transaction.
+    insertResume: (row) =>
+      convex.mutation(api.documents.saveGeneratedResumeWithFile, {
+        ...row,
+        ...(options.reservationId ? { reservationId: options.reservationId } : {}),
+      }),
     async replaceResume({ resumeId, fileId, fileName, fileSize, content }) {
-      await convex.mutation(api.documents.replaceResumeFile, { resumeId, newFileId: fileId, fileName, fileSize, content });
       // A rewrite in place is a paid generation, except the first answers update on a
-      // resume, which is free. recordResumeRerun decides which and records it.
-      await convex.mutation(api.documents.recordResumeRerun, { resumeId });
+      // tailored resume, which is free. The swap and that record are one transaction, so a
+      // rewrite over the monthly limit is refused before it is saved.
+      await convex.mutation(api.documents.replaceResumeFile, {
+        resumeId,
+        newFileId: fileId,
+        fileName,
+        fileSize,
+        content,
+        rerun: options.rerunReservationId ? { reservationId: options.rerunReservationId } : {},
+      });
     },
     async setTailorMeta(meta) {
-      await convex.mutation(api.documents.setResumeTailorMeta, meta);
+      // Only the open questions: `tailoredFrom` was recorded by the save itself.
+      await convex.mutation(api.documents.setResumePendingQuestions, {
+        resumeId: meta.resumeId,
+        pendingQuestions: meta.pendingQuestions,
+      });
     },
     async setTailoring(resumeId, tailoring) {
-      await convex.mutation(api.documents.setResumeTailoring, { resumeId, tailoring });
+      await convex.mutation(api.documents.refreshResumeTailoring, { resumeId, tailoring });
     },
     async saveJobMustHaves(id, mustHaves, mustHavesKey) {
       await convex.mutation(api.jobs.setMustHaves, { id, mustHaves, mustHavesKey });
@@ -84,15 +118,38 @@ export function convexClientStore(convex: ConvexHttpClient): TailorStore {
  * (lib/resume/tailorCore.ts) with an internal-function store.
  */
 export async function tailorAndSave(input: TailorAndSaveInput): Promise<TailorAndSaveResult> {
-  const { convex, ...rest } = input;
-  return tailorAndSaveWith(convexClientStore(convex), rest);
+  const { convex, reservationId, ...rest } = input;
+  const store = convexClientStore(convex, rest.replaceResumeId ? { rerunReservationId: reservationId } : { reservationId });
+  return tailorAndSaveWith(store, rest);
 }
 
 /**
  * The answers update for a tailored resume: rewrites only the answered bullets on the
  * tailored version and replaces it in place (lib/resume/tailorCore.ts updateWithAnswersWith).
  */
-export async function updateWithAnswers(input: AnswerUpdateInput & { convex: ConvexHttpClient }): Promise<TailorAndSaveResult> {
-  const { convex, ...rest } = input;
-  return updateWithAnswersWith(convexClientStore(convex), rest);
+export async function updateWithAnswers(
+  input: AnswerUpdateInput & { convex: ConvexHttpClient; reservationId?: Id<"documentUsage"> },
+): Promise<TailorAndSaveResult> {
+  const { convex, reservationId, ...rest } = input;
+  return updateWithAnswersWith(convexClientStore(convex, { rerunReservationId: reservationId }), rest);
+}
+
+/**
+ * Runs `work` with a document slot held by `reserve` (usage.reserveDocument or
+ * usage.reserveRerun), and gives the slot back if the work throws. The save inside `work`
+ * confirms the slot, after which a release does nothing.
+ */
+export async function withReservation<R extends { allowed: boolean; reservationId?: Id<"documentUsage"> }, T>(
+  convex: ConvexHttpClient,
+  reservation: R,
+  work: (reservationId: Id<"documentUsage"> | undefined) => Promise<T>,
+): Promise<T> {
+  try {
+    return await work(reservation.reservationId);
+  } catch (error) {
+    if (reservation.reservationId) {
+      await convex.mutation(api.usage.releaseDocument, { reservationId: reservation.reservationId }).catch(() => undefined);
+    }
+    throw error;
+  }
 }

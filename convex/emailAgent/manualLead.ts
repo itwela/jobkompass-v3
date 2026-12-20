@@ -76,7 +76,11 @@ export const ingestSelectedMessageInternal = internalAction({
     const account = await ctx.runQuery(internal.emailAccounts.getById, {
       accountId,
     });
-    if (!account) throw new Error("Account not found");
+    // The inbox must belong to the person adding the lead, or one user could read and
+    // reply from another user's Gmail.
+    if (!account || account.userId !== userId || account.status !== "active") {
+      throw new Error("Account not found");
+    }
 
     const existing = await ctx.runQuery(
       internal.jobLeads.findByOriginalMessageId,

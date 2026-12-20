@@ -6,12 +6,7 @@ import { planIdForPrice } from "@/lib/billing/catalog";
 import { rowStatusFor } from "@/convex/subscriptionWrites";
 import { lifetimeStillPaid, subscriptionsToStop } from "@/lib/billing/lifetime";
 import { ACCOUNT_DELETED_FLAG } from "@/lib/account/stripeStop";
-
-const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || "sk_test_default", {
-  apiVersion: "2025-12-15.clover",
-});
-
-const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET || "whsec_default";
+import { getStripe } from "@/lib/billing/stripe";
 
 /** Proves to Convex that a subscription write comes from this server (see convex/subscriptions.ts). */
 const serverSecret = process.env.RESUME_EXPORT_SECRET || "";
@@ -48,6 +43,7 @@ function idOf(ref: string | { id: string } | null | undefined): string {
  * caller already knows it's Lifetime from the checkout's line items.
  */
 async function syncLifetime(
+  stripe: Stripe,
   convex: ConvexHttpClient,
   paymentIntentId: string,
   opts: {
@@ -113,6 +109,14 @@ async function syncLifetime(
 }
 
 export async function POST(request: NextRequest) {
+  // No fallback secrets: without the real ones, verify nothing and process nothing.
+  const webhookSecret = (process.env.STRIPE_WEBHOOK_SECRET || "").trim();
+  const stripe = getStripe();
+  if (!webhookSecret || !stripe) {
+    console.error("[Webhook] STRIPE_WEBHOOK_SECRET or STRIPE_SECRET_KEY is not set; event refused");
+    return NextResponse.json({ error: "Webhook is not configured" }, { status: 500 });
+  }
+
   const body = await request.text();
   const signature = request.headers.get("stripe-signature");
 
@@ -180,7 +184,7 @@ export async function POST(request: NextRequest) {
           if (priceIds.some((id) => planIdForPrice(id) === "lifetime")) {
             const paymentIntentId = idOf(session.payment_intent);
             if (!paymentIntentId) throw new Error(`Lifetime checkout ${session.id} has no payment intent`);
-            await syncLifetime(convex, paymentIntentId, { knownLifetime: true, userId, customerId: stripeCustomerId, customerName });
+            await syncLifetime(stripe, convex, paymentIntentId, { knownLifetime: true, userId, customerId: stripeCustomerId, customerName });
           }
         }
         break;
@@ -190,7 +194,7 @@ export async function POST(request: NextRequest) {
       // gives it back. syncLifetime ignores payments that aren't Lifetime.
       case "charge.refunded": {
         const charge = event.data.object as Stripe.Charge;
-        await syncLifetime(convex, idOf(charge.payment_intent));
+        await syncLifetime(stripe, convex, idOf(charge.payment_intent));
         break;
       }
 
@@ -202,7 +206,7 @@ export async function POST(request: NextRequest) {
           const charge = await stripe.charges.retrieve(idOf(dispute.charge));
           paymentIntentId = idOf(charge.payment_intent);
         }
-        await syncLifetime(convex, paymentIntentId);
+        await syncLifetime(stripe, convex, paymentIntentId);
         break;
       }
 

@@ -121,7 +121,7 @@ export async function POST(req: Request) {
     return NextResponse.json(
       {
         error: 'Failed to switch template',
-        details: error instanceof Error ? error.message : String(error),
+        ...(process.env.NODE_ENV === 'development' ? { details: error instanceof Error ? error.message : String(error) } : {}),
       },
       { status: 500 }
     );

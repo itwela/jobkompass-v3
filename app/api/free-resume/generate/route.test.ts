@@ -44,6 +44,8 @@ function post(body: Record<string, unknown>) {
 const valid = { email: "ada@example.com", templateId: "jake", resumeText: "Ada Lovelace\nEngineer" };
 
 beforeEach(() => {
+  // The guard and the queue only call Convex with the server secret.
+  process.env.RESUME_EXPORT_SECRET = "test-export-secret";
   calls.length = 0;
   for (const k of Object.keys(answers)) delete answers[k];
   extractResumeContent.mockReset();

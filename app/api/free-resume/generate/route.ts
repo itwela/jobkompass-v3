@@ -6,6 +6,7 @@ import { getFreeResumeTemplates, isValidResumeTemplateId } from '@/lib/templates
 import { generateResumeLatex } from '@/lib/resume/generators';
 import { extractResumeContent } from '@/lib/resume/extractFromPdf';
 import { admitFreeResume } from '@/lib/rateLimit/freeResumeQueue';
+import { latexServiceHeaders } from '@/lib/security/latexService';
 
 const MAX_PDF_SIZE_BYTES = 5 * 1024 * 1024; // 5MB
 
@@ -107,6 +108,7 @@ export async function POST(request: NextRequest) {
     // Check free resume limit (2 per email, unlimited for plus/pro)
     const limitCheck = await convexClient.query(api.freeResumeStats.checkFreeResumeLimit, {
       email: sanitizedEmail,
+      serverSecret: process.env.RESUME_EXPORT_SECRET ?? '',
     });
     if (!limitCheck.canGenerate) {
       return NextResponse.json(
@@ -145,8 +147,7 @@ export async function POST(request: NextRequest) {
           error: isRateLimit
             ? 'This free tool is popular right now. Please try again in a minute.'
             : 'AI extraction failed. Please try again.',
-          details: errMsg,
-          ...(process.env.NODE_ENV === 'development' && errStack ? { stack: errStack } : {}),
+          ...(process.env.NODE_ENV === 'development' ? { details: errMsg, ...(errStack ? { stack: errStack } : {}) } : {}),
         },
         { status: 502 }
       );
@@ -166,7 +167,7 @@ export async function POST(request: NextRequest) {
 
     const compileResponse = await fetch(`${LATEX_SERVICE_URL}/compile`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: latexServiceHeaders(),
       body: JSON.stringify({
         latex: latexContent,
         latexContent: latexContent,
@@ -180,7 +181,7 @@ export async function POST(request: NextRequest) {
       const details = log || errorData.error || compileResponse.statusText;
       console.error('LaTeX service error', { status: compileResponse.status, error: errorData.error, log });
       return NextResponse.json(
-        { error: 'PDF generation failed', details: String(details) },
+        { error: 'PDF generation failed', ...(process.env.NODE_ENV === 'development' ? { details: String(details) } : {}) },
         { status: 500 }
       );
     }
@@ -198,6 +199,7 @@ export async function POST(request: NextRequest) {
           ? Math.floor(((resumePdf as string).replace(/^data:application\/pdf;base64,/, '').length * 3) / 4)
           : undefined;
         await convexClient.mutation(api.freeResumeStats.recordGeneration, {
+          serverSecret: process.env.RESUME_EXPORT_SECRET ?? '',
           email: sanitizedEmail,
           inputType: hasPdf ? 'pdf' : 'text',
           textCharacterCount: textCharCount,
@@ -221,8 +223,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(
       {
         error: 'Failed to process resume',
-        details: errMsg,
-        ...(process.env.NODE_ENV === 'development' && errStack ? { stack: errStack } : {}),
+        ...(process.env.NODE_ENV === 'development' ? { details: errMsg, ...(errStack ? { stack: errStack } : {}) } : {}),
       },
       { status: 500 }
     );

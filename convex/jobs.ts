@@ -5,6 +5,7 @@ import { nextStatusHistory } from "./jobStatusHistory";
 import { jobSourceInputValidator } from "./jobSourceValidator";
 import { buildJobSource } from "../lib/jkJobSource";
 import { jobLimitFor, PLAN_SPECS } from "./plans";
+import { checkedLink, checkedOptionalLink, linkOrEmpty } from "./linkSafety";
 
 // ROS THIS IS GIVING ERRORS
 async function resolveJobLimitForUser(ctx: any, convexUserId: string) {
@@ -175,7 +176,7 @@ export const add = mutation({
     /** Where the job came from; the link and notes fill anything left out. */
     source: v.optional(jobSourceInputValidator),
   },
-  handler: async (ctx, args) => {
+  handler: async (ctx, input) => {
     const userId = await getAuthUserId(ctx);
     if (!userId) throw new Error("Not authenticated");
 
@@ -185,6 +186,8 @@ export const add = mutation({
     const convexUserId = (user as any).convex_user_id || userId;
     await enforceJobLimitOrThrow(ctx, convexUserId);
 
+    // Only http(s) links: the app opens job links in a new window.
+    const args = { ...input, link: checkedLink(input.link) };
     const now = Date.now();
     return await ctx.db.insert("jobs", {
       userId: convexUserId, // Use convex_user_id as the sole identifier
@@ -225,7 +228,7 @@ export const update = mutation({
 
     const convexUserId = (user as any).convex_user_id || userId;
 
-    const { id, ...updates } = args;
+    const { id, ...input } = args;
     
     // Verify ownership by userId (convex_user_id) only
     const job = await ctx.db.get(id);
@@ -233,6 +236,10 @@ export const update = mutation({
       throw new Error("Not authorized");
     }
 
+    // A new link must be http(s). Resending the stored one (a form that saves every field)
+    // is left alone, so a job saved before this check can still be edited.
+    const updates = { ...input, link: input.link === job.link ? undefined : checkedOptionalLink(input.link) };
+    if (updates.link === undefined) delete updates.link;
     const now = Date.now();
     const statusHistory = nextStatusHistory(job.statusHistory, job.status, updates.status, now);
     await ctx.db.patch(id, {
@@ -305,47 +312,10 @@ export const addInternal = internalMutation({
   },
   handler: async (ctx, args) => {
     // userId must be the convex_user_id
-    const { userId, ...jobData } = args;
+    const { userId, ...input } = args;
     await enforceJobLimitOrThrow(ctx, userId);
-    const now = Date.now();
-    return await ctx.db.insert("jobs", {
-      userId, // Use convex_user_id as the sole identifier
-      ...jobData,
-      source: buildJobSource(jobData, jobData.source),
-      statusHistory: nextStatusHistory(undefined, undefined, jobData.status, now) ?? undefined,
-      createdAt: now,
-      updatedAt: now,
-    });
-  },
-});
-
-///TODO
-// Public mutation for agent tool to add jobs with userId
-export const addForAgent = mutation({
-  args: {
-    userId: v.string(), // Required: convex_user_id
-    company: v.string(),
-    title: v.string(),
-    link: v.string(),
-    status: v.string(),
-    compensation: v.optional(v.string()),
-    keywords: v.optional(v.array(v.string())),
-    skills: v.optional(v.array(v.string())),
-    description: v.optional(v.string()),
-    dateApplied: v.optional(v.string()),
-    interviewed: v.optional(v.boolean()),
-    easyApply: v.optional(v.string()),
-    resumeUsed: v.optional(v.string()),
-    coverLetterUsed: v.optional(v.string()),
-    notes: v.optional(v.string()),
-    /** Where the job came from; the link and notes fill anything left out. */
-    source: v.optional(jobSourceInputValidator),
-  },
-  handler: async (ctx, args) => {
-    // Note: This is a special mutation for the agent
-    // userId must be the convex_user_id
-    const { userId, ...jobData } = args;
-    await enforceJobLimitOrThrow(ctx, userId);
+    // Links here come from the extension's page URL or an email: an unsafe one is dropped.
+    const jobData = { ...input, link: linkOrEmpty(input.link) };
     const now = Date.now();
     return await ctx.db.insert("jobs", {
       userId, // Use convex_user_id as the sole identifier

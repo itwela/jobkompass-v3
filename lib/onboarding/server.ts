@@ -2,6 +2,7 @@ import { ConvexHttpClient } from "convex/browser";
 import { convexAuthNextjsToken } from "@convex-dev/auth/nextjs/server";
 import { generateResumeLatex } from "@/lib/resume/generators";
 import type { ResumeContent } from "@/lib/resume/types";
+import { latexServiceHeaders } from "@/lib/security/latexService";
 
 /** A Convex client acting as the signed-in caller, or null when nobody is signed in. */
 export async function convexForCaller(): Promise<ConvexHttpClient | null> {
@@ -24,7 +25,7 @@ export async function compileResumePdf(content: ResumeContent, templateId: strin
   if (!service) throw new Error("LaTeX service not configured");
   const res = await fetch(`${service}/compile`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: latexServiceHeaders(),
     body: JSON.stringify({ latex: generateResumeLatex(content, templateId), filename: `resume-${Date.now().toString(36)}` }),
     signal: AbortSignal.timeout(120000),
   });

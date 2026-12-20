@@ -1,5 +1,7 @@
 import dns from "node:dns/promises";
+import { lookup as dnsLookupCb, type LookupAddress } from "node:dns";
 import net from "node:net";
+import { Agent, fetch as undiciFetch } from "undici";
 
 const MAX_BYTES = 1_500_000;
 const TIMEOUT_MS = 9000;
@@ -14,6 +16,9 @@ export function isPrivateAddress(ip: string): boolean {
   }
   const v6 = ip.toLowerCase();
   if (v6.startsWith("::ffff:")) return isPrivateAddress(v6.slice(7));
+  // IPv4-compatible (::a.b.c.d) and NAT64 (64:ff9b::a.b.c.d) forms can reach IPv4 hosts.
+  if (/^::\d+\.\d+\.\d+\.\d+$/.test(v6)) return isPrivateAddress(v6.slice(2));
+  if (v6.startsWith("64:ff9b:")) return true;
   return v6 === "::" || v6 === "::1" || v6.startsWith("fc") || v6.startsWith("fd") || v6.startsWith("fe8") || v6.startsWith("fe9") || v6.startsWith("fea") || v6.startsWith("feb");
 }
 
@@ -31,6 +36,25 @@ export function normalizeJobUrl(input: string): URL | null {
     return null;
   }
 }
+
+/**
+ * Connects only to the public addresses it just checked. Checking with one DNS lookup and
+ * connecting after a second one lets a rebinding domain answer "public" then "127.0.0.1".
+ */
+const publicOnlyAgent = new Agent({
+  connect: {
+    lookup(hostname, options, callback) {
+      dnsLookupCb(hostname, { all: true }, (err, addrs: LookupAddress[]) => {
+        if (err) return callback(err, "", 0);
+        if (!addrs.length || addrs.some((a) => isPrivateAddress(a.address))) {
+          return callback(new Error("blocked host"), "", 0);
+        }
+        if ((options as { all?: boolean }).all) return (callback as unknown as (e: null, a: LookupAddress[]) => void)(null, addrs);
+        callback(null, addrs[0].address, addrs[0].family);
+      });
+    },
+  },
+});
 
 async function assertPublicHost(url: URL) {
   const addrs = await dns.lookup(url.hostname, { all: true });
@@ -68,7 +92,8 @@ export async function fetchPostingText(input: string): Promise<{ url: string; te
   try {
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
       await assertPublicHost(url);
-      const res: Response = await fetch(url, {
+      const res = await undiciFetch(url, {
+        dispatcher: publicOnlyAgent,
         redirect: "manual",
         signal: AbortSignal.timeout(TIMEOUT_MS),
         headers: {

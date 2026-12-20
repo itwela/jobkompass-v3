@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   effectivePlanId,
+  hasLiveSubscription,
   hasProPlanEver,
   jobLimitFor,
   meetsTier,
@@ -15,7 +16,10 @@ import {
   RANK_LIFETIME,
   RANK_PREMIUM,
   RANK_STARTER,
+  SUBSCRIPTION_GRACE_MS,
 } from "./plans";
+
+const DAY = 24 * 60 * 60 * 1000;
 
 describe("pricing v2 plans", () => {
   it("has the limits the pricing page sells", () => {
@@ -50,9 +54,9 @@ describe("planRank", () => {
     expect(planRank({ planId: "pro-annual", status: "active" })).toBe(RANK_PREMIUM);
   });
 
-  it("grants the tier while trialing or past_due", () => {
+  it("grants the tier while trialing, and while past_due inside the grace", () => {
     expect(planRank({ planId: "premium", status: "trialing" })).toBe(RANK_PREMIUM);
-    expect(planRank({ planId: "pro", status: "past_due" })).toBe(RANK_PREMIUM);
+    expect(planRank({ planId: "pro", status: "past_due", currentPeriodEnd: Date.now() - DAY })).toBe(RANK_PREMIUM);
   });
 
   it("demotes a cancelled or expired subscription to free", () => {
@@ -161,5 +165,52 @@ describe("names", () => {
     expect(requiredPlanLabel(RANK_PREMIUM)).toBe("Premium");
     expect(requiredPlanBadge(RANK_FREE)).toBe("Free");
     expect(requiredPlanBadge(RANK_LIFETIME)).toBe("Premium");
+  });
+});
+
+describe("time-bound subscriptions", () => {
+  const now = Date.UTC(2026, 11, 20);
+
+  it("uses a 7-day grace", () => {
+    expect(SUBSCRIPTION_GRACE_MS).toBe(7 * DAY);
+  });
+
+  it("keeps an active subscription live through its period and the grace", () => {
+    expect(hasLiveSubscription({ planId: "premium", status: "active", currentPeriodEnd: now + 20 * DAY }, now)).toBe(true);
+    expect(hasLiveSubscription({ planId: "premium", status: "active", currentPeriodEnd: now - 6 * DAY }, now)).toBe(true);
+  });
+
+  it("drops any subscription whose period ended more than 7 days ago (missed webhook)", () => {
+    for (const status of ["active", "trialing", "past_due", ""]) {
+      expect(hasLiveSubscription({ planId: "premium", status, currentPeriodEnd: now - 8 * DAY }, now)).toBe(false);
+    }
+    expect(hasLiveSubscription({ planId: "pro-annual", status: "active", currentPeriodEnd: now - 7 * DAY - 1 }, now)).toBe(false);
+  });
+
+  it("honors past_due only within 7 days of the period end", () => {
+    expect(hasLiveSubscription({ planId: "premium", status: "past_due", currentPeriodEnd: now + DAY }, now)).toBe(true);
+    expect(hasLiveSubscription({ planId: "premium", status: "past_due", currentPeriodEnd: now - 7 * DAY }, now)).toBe(true);
+    expect(hasLiveSubscription({ planId: "premium", status: "past_due", currentPeriodEnd: now - 7 * DAY - 1 }, now)).toBe(false);
+    // No period end to measure the grace from: not live.
+    expect(hasLiveSubscription({ planId: "premium", status: "past_due" }, now)).toBe(false);
+  });
+
+  it("keeps legacy rows without a period end working for active/empty status", () => {
+    expect(hasLiveSubscription({ planId: "pro", status: "" }, now)).toBe(true);
+    expect(hasLiveSubscription({ planId: "pro", status: "active" }, now)).toBe(true);
+  });
+
+  it("never time-bounds Lifetime", () => {
+    const stale = now - 400 * DAY;
+    expect(effectivePlanId({ planId: "lifetime", status: "active", currentPeriodEnd: stale })).toBe("lifetime");
+    // A stale Premium row over a Lifetime purchase falls back to Lifetime, not Free.
+    expect(effectivePlanId({ planId: "premium", status: "active", currentPeriodEnd: stale, lifetimePurchasedAt: 1 })).toBe("lifetime");
+  });
+
+  it("demotes a stale paid row to free everywhere", () => {
+    const row = { planId: "premium", status: "active", currentPeriodEnd: Date.now() - 30 * DAY };
+    expect(planRank(row)).toBe(RANK_FREE);
+    expect(planLimits(row)).toMatchObject({ documentsPerMonth: 2, jobsLimit: 10 });
+    expect(meetsTier(row, RANK_LIFETIME)).toBe(false);
   });
 });

@@ -9,6 +9,9 @@ export const add = mutation({
     name: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
+    if (args.email.length > 254 || (args.name?.length ?? 0) > 200) {
+      return { success: false, message: "Too long" };
+    }
     // Sanitize inputs on server side
     const sanitizedEmail = sanitizeEmail(args.email);
     const sanitizedName = args.name ? sanitizeInput(args.name) : undefined;

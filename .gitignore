@@ -40,3 +40,6 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 .worktrees/
+
+# Local Claude Code settings (machine-specific, may name internal service URLs)
+.claude/settings.local.json

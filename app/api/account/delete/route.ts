@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from "next/server";
-import Stripe from "stripe";
 import { convexAuthNextjsToken } from "@convex-dev/auth/nextjs/server";
 import { ConvexHttpClient } from "convex/browser";
 import { api } from "@/convex/_generated/api";
@@ -7,10 +6,7 @@ import { isDeleteConfirmed } from "@/convex/accountTables";
 import { billingCaller } from "@/lib/billing/caller";
 import { stopBilling } from "@/lib/account/stripeStop";
 import { eraseAnalytics } from "@/lib/account/posthogErase";
-
-const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || "sk_test_default", {
-  apiVersion: "2025-12-15.clover",
-});
+import { stripeOrError } from "@/lib/billing/stripe";
 
 /**
  * Deletes the signed-in person's account. Order matters:
@@ -40,6 +36,9 @@ export async function POST(request: NextRequest) {
     }
 
     if (caller.customerId) {
+      // No Stripe key: refuse rather than delete an account whose billing can't be stopped.
+      const { stripe, error: notConfigured } = stripeOrError("account delete");
+      if (notConfigured) return notConfigured;
       const cancelled = await stopBilling(stripe, caller.customerId);
       for (const id of cancelled) console.log(`[Account] Cancelled ${id}: its owner is deleting their account`);
     }

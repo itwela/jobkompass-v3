@@ -36,6 +36,7 @@ beforeEach(() => {
   convexAuthNextjsToken.mockReset();
   convexAuthNextjsToken.mockResolvedValue(null);
   process.env.NEXT_PUBLIC_CONVEX_URL = "https://placeholder.convex.cloud";
+  process.env.RESUME_EXPORT_SECRET = "guard-test-server-secret";
   delete process.env.CONVEX_URL;
 });
 
@@ -53,6 +54,7 @@ describe("enforceAiRateLimit", () => {
       expect.objectContaining({
         bucket: "ai",
         anonymousKey: expect.stringMatching(/^ip:[a-f0-9]{32}$/),
+        serverSecret: "guard-test-server-secret",
       }),
     );
     const key = mutation.mock.calls[0][1].anonymousKey as string;
@@ -98,6 +100,15 @@ describe("enforceAiRateLimit", () => {
     expect(logged).toContain("allowing request");
     expect(logged).not.toContain("203.0.113.50");
     expect(logged).not.toContain("Could not find");
+  });
+
+  it("fails open, logged, without calling Convex when RESUME_EXPORT_SECRET is not set", async () => {
+    delete process.env.RESUME_EXPORT_SECRET;
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const response = await enforceAiRateLimit(request("203.0.113.10"), "ai");
+    expect(response).toBeNull();
+    expect(mutation).not.toHaveBeenCalled();
+    expect(error.mock.calls.flat().join(" ")).toContain("RESUME_EXPORT_SECRET is not set");
   });
 
   it("fails open when Convex is not configured", async () => {

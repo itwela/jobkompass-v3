@@ -22,6 +22,14 @@ export const RATE_LIMITS = {
   emailAgent: { kind: "token bucket", rate: 40, period: HOUR, capacity: 8 },
   /** Email change and verification codes. Keyed by user id: caps how many emails one account can trigger. */
   emailCode: { kind: "fixed window", rate: 5, period: HOUR },
+  /** Every agent API (/agent/*) call. Keyed by user id. Generous: CLI scripts batch. */
+  agent: { kind: "token bucket", rate: 600, period: HOUR, capacity: 60 },
+  /** Agent API calls that render a PDF (LaTeX compile + storage). Keyed by user id. */
+  agentRender: { kind: "token bucket", rate: 30, period: HOUR, capacity: 6 },
+  /** File upload URLs handed to a signed-in browser. Keyed by user id. */
+  upload: { kind: "token bucket", rate: 60, period: HOUR, capacity: 20 },
+  /** Password-reset emails. Keyed by a hash of the address. */
+  passwordReset: { kind: "fixed window", rate: 3, period: HOUR },
 } satisfies Record<string, RateLimitConfig>;
 
 export type BucketName = keyof typeof RATE_LIMITS;

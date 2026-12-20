@@ -2,8 +2,10 @@ import type { HttpRouter } from "convex/server";
 import { httpAction } from "../_generated/server";
 import { AgentError, authenticate, type AuthedKey } from "./auth";
 import { KEY_FORBIDDEN } from "./keyIdentity";
+import { KEY_LIMIT } from "./keys";
 import { agentRoutes, type AgentRoute, type ParamSpec } from "./routes";
 import { RANK_PREMIUM } from "../plans";
+import { consumeOrFailOpen } from "../rateLimit";
 import { QUESTIONS_RULE } from "./resumeQuestions";
 import { AMBIGUOUS, INVALID } from "./resumeMove";
 import { internal } from "../_generated/api";
@@ -149,17 +151,23 @@ function errorResponse(err: unknown): Response {
   const isArgError = message.includes("ArgumentValidationError") || message.includes("Validator");
   if (message.includes(AMBIGUOUS)) return fail(409, "ambiguous", message.slice(message.indexOf(AMBIGUOUS)), "Pass the id instead of the name.");
   if (message.includes(INVALID)) return fail(400, "invalid_param", message.slice(message.indexOf(INVALID)), "GET /agent/schema describes every route's params.");
+  if (message.includes(KEY_LIMIT)) return fail(409, "key_limit", message.slice(message.indexOf(KEY_LIMIT)), "Revoke an unused key first.");
   if (message.includes(KEY_FORBIDDEN)) return fail(403, "forbidden", message.slice(message.indexOf(KEY_FORBIDDEN)));
   if (message.includes(INVALID_ACTIVITY)) return fail(400, "invalid_param", message.slice(message.indexOf(INVALID_ACTIVITY)), "GET /agent/schema describes every route's params.");
   const isNotFound = message.includes("not found");
   if (isNotFound) return fail(404, "not_found", message, "List records first to find a valid id.");
-  return fail(
-    isArgError ? 400 : 500,
-    isArgError ? "invalid_args" : "server_error",
-    message,
-    isArgError ? "GET /agent/schema describes every route's params." : undefined
-  );
+  if (isArgError) return fail(400, "invalid_args", message, "GET /agent/schema describes every route's params.");
+  // Unexpected errors can carry internal detail (service URLs, stack text): log it, return a fixed message.
+  console.error("[agent] server_error:", message);
+  return fail(500, "server_error", "Something went wrong on our side. Try again; if it keeps failing, contact support.");
 }
+
+/** Routes that render a PDF. */
+const RENDER_PATHS = new Set([
+  "POST /agent/resumes/generate",
+  "PATCH /agent/resumes/content",
+  "POST /agent/coverletters/generate",
+]);
 
 function makeHandler(route: AgentRoute) {
   return httpAction(async (ctx, request) => {
@@ -170,6 +178,15 @@ function makeHandler(route: AgentRoute) {
       return errorResponse(err);
     }
     const userId = key.userId;
+    // Every route spends from the caller's agent budget; PDF renders also spend from a
+    // smaller render budget (each is a LaTeX compile and a stored file).
+    for (const bucket of RENDER_PATHS.has(`${route.method} ${route.path}`) ? (["agent", "agentRender"] as const) : (["agent"] as const)) {
+      const limit = await consumeOrFailOpen(ctx, bucket, userId);
+      if (!limit.ok) {
+        const retry = Math.max(1, Math.ceil((limit.retryAfter || 1000) / 1000));
+        return fail(429, "rate_limited", `Too many requests. Try again in ${retry}s.`, "Slow down; limits are per account.");
+      }
+    }
     // The key's identity wins over anything the request says about itself.
     // Model: key, else X-Agent-Model, else "unknown" (resolveModel); same rule for every route.
     const { identity, identitySource, modelSource } = resolveIdentity(key.identity, request.headers);

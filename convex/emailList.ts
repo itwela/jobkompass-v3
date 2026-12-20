@@ -15,6 +15,12 @@ export const add = mutation({
     submissionType: v.string(),
   },
   handler: async (ctx, args) => {
+    if (args.submissionType !== submissionTypes.FREE_RESUME && args.submissionType !== submissionTypes.WAITLIST) {
+      return { success: false, message: "Invalid submission type" };
+    }
+    if (args.email.length > 254 || args.name.length > 200) {
+      return { success: false, message: "Too long" };
+    }
     const sanitizedEmail = sanitizeEmail(args.email);
     const sanitizedName = sanitizeInput(args.name);
 

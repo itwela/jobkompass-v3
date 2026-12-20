@@ -58,11 +58,11 @@ export function generateMinimalLatex(content: ResumeContent): string {
           .join(' \\quad $|$ \\quad ')
       : '';
 
-  tex = tex.replace('XXXMINIMALHEADERXXX', header);
-  tex = tex.replace('XXXMINIMALEXPERIENCEXXX', expContent);
-  tex = tex.replace('XXXMINIMALEDUCATIONXXX', eduContent);
-  tex = tex.replace('XXXMINIMALPROJECTSXXX', projContent);
-  tex = tex.replace('XXXMINIMALSKILLSXXX', skillsContent);
+  tex = tex.replace('XXXMINIMALHEADERXXX', () => header);
+  tex = tex.replace('XXXMINIMALEXPERIENCEXXX', () => expContent);
+  tex = tex.replace('XXXMINIMALEDUCATIONXXX', () => eduContent);
+  tex = tex.replace('XXXMINIMALPROJECTSXXX', () => projContent);
+  tex = tex.replace('XXXMINIMALSKILLSXXX', () => skillsContent);
 
   return tex;
 }

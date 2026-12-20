@@ -5,9 +5,9 @@ import type { Id } from "@/convex/_generated/dataModel";
 import { enforceAiRateLimit } from "@/lib/rateLimit/guard";
 import { convexForCaller } from "@/lib/onboarding/server";
 import { sanitizeAnswers } from "@/lib/resume/bulletQuestions";
-import { AnswersNotUsedError, isPremiumRank, tailorInstructions, TailorFailedError, updateWithAnswers, type TailorJob } from "@/lib/resume/tailorServer";
+import { AnswersNotUsedError, isPremiumRank, tailorInstructions, TailorFailedError, updateWithAnswers, withReservation, type TailorJob } from "@/lib/resume/tailorServer";
 import { canUseResumeTemplate } from "@/lib/templates";
-import { hasFreeAnswersUpdate } from "@/convex/documentCount";
+import { isDocumentLimitError } from "@/convex/documentCount";
 import type { PlanRank } from "@/convex/plans";
 
 export const maxDuration = 300;
@@ -68,30 +68,32 @@ export async function POST(request: NextRequest) {
     if (!job) return NextResponse.json({ code: "no_job", error: "The job this resume was written for is no longer saved." }, { status: 404 });
 
     // A re-run is a new AI document, so it is held to the same monthly limit as a generation.
-    // The first answers update on a resume is free (recordResumeRerun decides and records
-    // it), so that one goes ahead even at the limit.
-    const freeUpdate = hasFreeAnswersUpdate(tailored);
-    const [can, rank] = await Promise.all([
-      freeUpdate ? null : convex.query(api.usage.canGenerateDocument, {}),
-      convex.query(api.usage.currentPlanRank, {}),
-    ]);
-    if (can && can.allowed === false) {
-      return NextResponse.json({ code: "limit", error: `You have used all ${can.limit} AI documents this month.`, limitReached: true }, { status: 402 });
+    // The first answers update on a tailored resume the AI wrote is free, so that one goes
+    // ahead even at the limit. The server decides which and holds the slot (or claims the
+    // free update) before any AI work, so parallel requests cannot all get through.
+    const rank = await convex.query(api.usage.currentPlanRank, {});
+    const reservation = await convex.mutation(api.usage.reserveRerun, { resumeId });
+    if (!reservation.allowed) {
+      const limit = reservation.limit;
+      return NextResponse.json({ code: "limit", error: `You have used all ${limit ?? "your"} AI documents this month.`, limitReached: true }, { status: 402 });
     }
 
     const templateId = tailored.template && canUseResumeTemplate(tailored.template, rank as PlanRank) ? tailored.template : "jake";
     // The same saved preferences the first pass grounded facts in (their affirmative statements only).
     const preferences = await convex.query(api.auth.getResumePreferences, {}).catch(() => null);
-    const result = await updateWithAnswers({
-      convex,
-      baseResume: base,
-      tailoredResume: tailored,
-      job,
-      templateId,
-      premium: isPremiumRank(rank),
-      answers,
-      instructions: tailorInstructions(preferences),
-    });
+    const result = await withReservation(convex, reservation, (reservationId) =>
+      updateWithAnswers({
+        convex,
+        reservationId,
+        baseResume: base,
+        tailoredResume: tailored,
+        job,
+        templateId,
+        premium: isPremiumRank(rank),
+        answers,
+        instructions: tailorInstructions(preferences),
+      }),
+    );
 
     return NextResponse.json({
       resumeId: result.resumeId,
@@ -106,6 +108,9 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     if (error instanceof AnswersNotUsedError) return NextResponse.json({ code: "answers_not_used", error: error.message }, { status: 422 });
     if (error instanceof TailorFailedError) return NextResponse.json({ error: error.message }, { status: 502 });
+    if (isDocumentLimitError(error)) {
+      return NextResponse.json({ code: "limit", error: "You have used all your AI documents this month.", limitReached: true }, { status: 402 });
+    }
     console.error("[resume/answers]", error instanceof Error ? error.message.slice(0, 300) : error);
     return NextResponse.json({ error: "The resume could not be rewritten this time. Try again." }, { status: 500 });
   }

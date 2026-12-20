@@ -71,11 +71,11 @@ export function generateVertexLatex(content: ResumeContent): string {
           .join(' \\quad $|$ \\quad ')
       : '';
 
-  tex = tex.replace('XXXVERTEXHEADERXXX', header);
-  tex = tex.replace('XXXVERTEXEXPERIENCEXXX', expContent);
-  tex = tex.replace('XXXVERTEXEDUCATIONXXX', eduContent);
-  tex = tex.replace('XXXVERTEXPROJECTSXXX', projContent);
-  tex = tex.replace('XXXVERTEXSKILLSXXX', skillsContent);
+  tex = tex.replace('XXXVERTEXHEADERXXX', () => header);
+  tex = tex.replace('XXXVERTEXEXPERIENCEXXX', () => expContent);
+  tex = tex.replace('XXXVERTEXEDUCATIONXXX', () => eduContent);
+  tex = tex.replace('XXXVERTEXPROJECTSXXX', () => projContent);
+  tex = tex.replace('XXXVERTEXSKILLSXXX', () => skillsContent);
 
   return tex;
 }

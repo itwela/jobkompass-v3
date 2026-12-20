@@ -104,7 +104,7 @@ export default function JkJobRail({
           Write resume
           <kbd className="inline-flex h-[18px] min-w-5 items-center justify-center rounded-[5px] bg-primary-foreground/15 px-1 font-mono text-[10.5px] font-semibold">G</kbd>
         </Button>
-        <Button variant="secondary" className="h-10 px-5 text-[14px]" disabled={!job.link} onClick={() => job.link && window.open(job.link, "_blank", "noopener,noreferrer")}>
+        <Button variant="secondary" className="h-10 px-5 text-[14px]" disabled={!job.link} onClick={() => job.link && /^https?:\/\//i.test(job.link.trim()) && window.open(job.link.trim(), "_blank", "noopener,noreferrer")}>
           View posting
         </Button>
         <Button variant="secondary" className="h-10 px-5 text-[14px]" onClick={onPrep}>Prep</Button>

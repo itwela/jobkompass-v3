@@ -28,3 +28,90 @@ export function hasFreeAnswersUpdate(resume: { freeUpdateUsedAt?: number | null 
 
 /** Keeps the list from growing without bound; only this month's entries ever matter. */
 export const MAX_RERUN_STAMPS = 200;
+
+/**
+ * The first moment of the current month, as every quota check computes it (server time).
+ */
+export function monthStartOf(now: number): number {
+  const d = new Date(now);
+  d.setDate(1);
+  d.setHours(0, 0, 0, 0);
+  return d.getTime();
+}
+
+/**
+ * How long a reservation holds a document slot while the AI and PDF work runs. A
+ * reservation that is neither confirmed (document saved) nor released (work failed) in
+ * this time stops counting, so a crashed request never eats a slot for good.
+ */
+export const RESERVATION_MS = 20 * 60 * 1000;
+
+/**
+ * One row of the append-only usage ledger (schema table `documentUsage`). Rows are written
+ * by the server when a counted generation is saved and are never removed when the
+ * document is deleted, so deleting or duplicating documents cannot hand back quota.
+ *
+ * - `pendingUntil` set: a reservation taken before the work started, not yet confirmed.
+ * - `free`: a claim on a resume's one free answers update. It never counts.
+ */
+export type LedgerEntry = { at: number; pendingUntil?: number; free?: boolean };
+
+export function ledgerCounts(rows: LedgerEntry[], monthStart: number, now: number): { confirmed: number; pending: number } {
+  let confirmed = 0;
+  let pending = 0;
+  for (const r of rows) {
+    if (r.free) continue;
+    if (r.pendingUntil !== undefined && r.pendingUntil !== null) {
+      if (r.pendingUntil > now) pending++;
+    } else if (r.at >= monthStart) {
+      confirmed++;
+    }
+  }
+  return { confirmed, pending };
+}
+
+/**
+ * Documents used this month. `live` is the count from rows that still exist (what the app
+ * counted before the ledger, convex/documentCount.ts documentsUsedSince), `confirmed` is the
+ * ledger. Taking the larger keeps everything generated before the ledger existed counted in
+ * the month it shipped, and deleting a document can never lower the ledger. Reservations in
+ * flight are not in either yet, so they are added on top.
+ */
+export function effectiveDocumentsUsed(c: { live: number; confirmed: number; pending: number }): number {
+  return Math.max(c.live, c.confirmed) + c.pending;
+}
+
+/** A resume tailored to a job by the AI writer: it records the base it came from. */
+export function isTailoredResume(resume: {
+  tailoredFrom?: { baseResumeId?: unknown } | null;
+  tailoring?: { baseResumeId?: unknown } | null;
+} | null | undefined): boolean {
+  return !!resume && !!(resume.tailoredFrom?.baseResumeId || resume.tailoring?.baseResumeId);
+}
+
+/**
+ * True when the next answers update on this resume is the free one. Only a tailored resume
+ * the AI wrote qualifies: the user's own resumes (uploaded, pasted, imported) never do, and
+ * the markers that make a resume "tailored" are only ever written by the server when it saves
+ * a counted generation (convex/documents.ts).
+ */
+export function qualifiesForFreeAnswersUpdate(resume: {
+  freeUpdateUsedAt?: number | null;
+  uploaded?: boolean;
+  tailoredFrom?: { baseResumeId?: unknown } | null;
+  tailoring?: { baseResumeId?: unknown } | null;
+} | null | undefined): boolean {
+  return hasFreeAnswersUpdate(resume) && !resume!.uploaded && isTailoredResume(resume);
+}
+
+/** `data.code` of the ConvexError a save throws at the monthly limit (convex/documentUsage.ts). */
+export const DOCUMENT_LIMIT_CODE = "document_limit";
+
+/**
+ * True when an error thrown by a save is the monthly limit. Works on the error a
+ * ConvexHttpClient rethrows too (a ConvexError keeps its `data`).
+ */
+export function isDocumentLimitError(error: unknown): boolean {
+  const data = (error as { data?: { code?: unknown } } | null)?.data;
+  return !!data && typeof data === "object" && data.code === DOCUMENT_LIMIT_CODE;
+}

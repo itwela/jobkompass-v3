@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { enforceAiRateLimit } from "@/lib/rateLimit/guard";
 import { TEMPLATE_GENERATION_MODEL_ID } from "@/lib/aiModels";
+import { requireSignedIn, rejectLargeBody } from "@/lib/security/session";
 import {
   OPENROUTER_CHAT_COMPLETIONS_URL,
   getOpenRouterKey,
@@ -88,6 +89,11 @@ CRITICAL RULES:
 Generate exactly 4 proofPoints (the four strongest, most relevant items in the resume; fewer if the resume has fewer), 8-12 flashcards across categories, 3-4 STAR stories, 6-8 requirement matches, 5-6 questions to ask, 3-4 traps/guardrails, and 5-6 checklist items.`;
 
 export async function POST(req: NextRequest) {
+  // Signed-in only: every call spends OpenRouter money.
+  const unauthorized = await requireSignedIn();
+  if (unauthorized) return unauthorized;
+  const tooLarge = rejectLargeBody(req, 500000);
+  if (tooLarge) return tooLarge;
   const limited = await enforceAiRateLimit(req, "ai");
   if (limited) return limited;
 
@@ -149,7 +155,7 @@ ${resumeContent ? JSON.stringify(resumeContent, null, 2) : "Not provided"}`;
       const message =
         data.error?.message || data.message || "Failed to generate interview prep";
       logAiProviderError(ROUTE, response.status, message);
-      return NextResponse.json({ error: message }, { status: 500 });
+      return NextResponse.json({ error: "Failed to generate interview prep" }, { status: 500 });
     }
 
     const raw = data.choices?.[0]?.message?.content;
@@ -165,7 +171,7 @@ ${resumeContent ? JSON.stringify(resumeContent, null, 2) : "Not provided"}`;
   } catch (error) {
     console.error("Interview prep generation error:", error);
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Failed to generate prep" },
+      { error: "Failed to generate prep" },
       { status: 500 }
     );
   }

@@ -1,6 +1,7 @@
 import { v } from "convex/values";
 import { mutation, query, internalMutation } from "./_generated/server";
 import { getAuthUserId } from "@convex-dev/auth/server";
+import { checkedOptionalLink } from "./linkSafety";
 
 export const list = query({
   args: {},
@@ -45,6 +46,8 @@ export const add = mutation({
     return await ctx.db.insert("resources", {
       userId: convexUserId, // Use convex_user_id as the sole identifier
       ...args,
+      // Only http(s) links: the app opens resource links.
+      url: checkedOptionalLink(args.url),
       createdAt: now,
       updatedAt: now,
     });
@@ -82,6 +85,9 @@ export const update = mutation({
 
     await ctx.db.patch(id, {
       ...updates,
+      // Only http(s) links; an update that leaves the url out keeps the stored one.
+      // (resending the stored url, as a full-form save does, is left alone).
+      ...(updates.url !== undefined && updates.url !== resource.url ? { url: checkedOptionalLink(updates.url) } : {}),
       updatedAt: Date.now(),
     });
   },
@@ -130,35 +136,9 @@ export const addInternal = internalMutation({
     return await ctx.db.insert("resources", {
       userId, // Use convex_user_id as the sole identifier
       ...resourceData,
+      url: checkedOptionalLink(resourceData.url),
       createdAt: now,
       updatedAt: now,
     });
   },
 });
-
-// Public mutation for agent tool to add resources with userId
-export const addForAgent = mutation({
-  args: {
-    userId: v.string(), // Required: convex_user_id
-    type: v.string(),
-    title: v.string(),
-    url: v.optional(v.string()),
-    description: v.optional(v.string()),
-    notes: v.optional(v.string()),
-    tags: v.optional(v.array(v.string())),
-    category: v.optional(v.string()),
-  },
-  handler: async (ctx, args) => {
-    // Note: This is a special mutation for the agent
-    // userId must be the convex_user_id
-    const { userId, ...resourceData } = args;
-    const now = Date.now();
-    return await ctx.db.insert("resources", {
-      userId, // Use convex_user_id as the sole identifier
-      ...resourceData,
-      createdAt: now,
-      updatedAt: now,
-    });
-  },
-});
-

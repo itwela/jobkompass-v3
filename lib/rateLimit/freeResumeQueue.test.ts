@@ -41,6 +41,8 @@ function request(ip = "203.0.113.10") {
 }
 
 beforeEach(() => {
+  // The guard and the queue only call Convex with the server secret.
+  process.env.RESUME_EXPORT_SECRET = "test-export-secret";
   calls.length = 0;
   for (const k of Object.keys(handlers)) delete handlers[k];
   setAuth.mockReset();

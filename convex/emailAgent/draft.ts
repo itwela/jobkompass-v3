@@ -4,7 +4,7 @@ import { v } from "convex/values";
 import { internalAction } from "../_generated/server";
 import { internal } from "../_generated/api";
 import { tailorResumeContent, draftReplyMessage, recipientFirstName, tailoredResumeName } from "../../lib/emailAgent/draftMessage";
-import { canUseResumeTemplate } from "../../lib/templates";
+import { canUseResumeTemplate, isValidResumeTemplateId } from "../../lib/templates";
 import type { PlanRank } from "../plans";
 import { consumeOrFailOpen } from "../rateLimit";
 import { RATE_LIMIT_FRIENDLY } from "../rateLimitConfig";
@@ -19,7 +19,7 @@ import { RATE_LIMIT_FRIENDLY } from "../rateLimitConfig";
  */
 function entitledTemplate(template: string | undefined, rank: PlanRank): string {
   const requested = template || "jake";
-  return canUseResumeTemplate(requested, rank) ? requested : "jake";
+  return isValidResumeTemplateId(requested) && canUseResumeTemplate(requested, rank) ? requested : "jake";
 }
 
 function exportHeaders(): Record<string, string> {

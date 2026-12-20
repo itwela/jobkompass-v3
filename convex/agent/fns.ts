@@ -1,7 +1,9 @@
 import { v } from "convex/values";
 import { jobSourceKind } from "../jobSourceValidator";
 import { buildJobSource } from "../../lib/jkJobSource";
-import { documentsUsedSince } from "../documentCount";
+import { chargeDocument, checkDocumentQuota, linkUsage, releaseReservation, reserveDocumentSlot } from "../documentUsage";
+import { deleteFileIfUnreferenced } from "../documentFiles";
+import { checkedLink, checkedOptionalLink } from "../linkSafety";
 import { internalMutation, internalQuery, internalAction } from "../_generated/server";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
@@ -9,7 +11,7 @@ import { internal } from "../_generated/api";
 import { AgentError } from "./auth";
 import { shouldSeedBaseResume } from "../baseResume";
 import { nextStatusHistory } from "../jobStatusHistory";
-import { planLimits, planRank } from "../plans";
+import { planRank } from "../plans";
 import { setResumeShared } from "../resumeShares";
 import { foldersWithCounts } from "../documentFolders";
 import { executeCoverLetterMove, executeResumeMove } from "./resumeMove";
@@ -145,8 +147,10 @@ export const jobsAdd = internalMutation({
     sourceSender: v.optional(v.string()),
     sourceReceived: v.optional(v.string()),
   },
-  handler: async (ctx, { sourceKind, sourceInbox, sourceSender, sourceReceived, ...args }) => {
+  handler: async (ctx, { sourceKind, sourceInbox, sourceSender, sourceReceived, ...input }) => {
     const now = Date.now();
+    // Only http(s) links: the app opens job links in a new window.
+    const args = { ...input, link: checkedLink(input.link) };
     const source = buildJobSource(args, { kind: sourceKind, inbox: sourceInbox, sender: sourceSender, received: sourceReceived });
     return await ctx.db.insert("jobs", { ...args, source, statusHistory: nextStatusHistory(undefined, undefined, args.status, now) ?? undefined, createdAt: now, updatedAt: now });
   },
@@ -171,8 +175,9 @@ export const jobsUpdate = internalMutation({
     coverLetterUsed: v.optional(v.string()),
     notes: v.optional(v.string()),
   },
-  handler: async (ctx, { userId, id, ...fields }) => {
+  handler: async (ctx, { userId, id, ...input }) => {
     const job = await owned<Doc<"jobs">>(ctx, id, userId, "Job");
+    const fields = { ...input, link: checkedOptionalLink(input.link) };
     const now = Date.now();
     const statusHistory = nextStatusHistory(job.statusHistory, job.status, fields.status, now);
     await ctx.db.patch(id, { ...definedOnly(fields), ...(statusHistory ? { statusHistory } : {}), updatedAt: now });
@@ -219,7 +224,7 @@ export const resumesDelete = internalMutation({
   args: { userId: v.string(), id: v.id("resumes") },
   handler: async (ctx, { userId, id }) => {
     const resume = await owned<any>(ctx, id, userId, "Resume");
-    if (resume.fileId) await ctx.storage.delete(resume.fileId);
+    if (resume.fileId) await deleteFileIfUnreferenced(ctx, resume.fileId, resume._id);
     await ctx.db.delete(id);
   },
 });
@@ -242,6 +247,8 @@ export const resumesDuplicate = internalMutation({
       template: resume.template,
       // A copy of the user's own resume is still theirs, not an AI document.
       ...(resume.uploaded ? { uploaded: true } : {}),
+      // A copy must not get another free answers update.
+      ...(resume.freeUpdateUsedAt !== undefined ? { freeUpdateUsedAt: resume.freeUpdateUsedAt } : {}),
     });
   },
 });
@@ -352,35 +359,42 @@ export const resumesShare = internalMutation({
   },
 });
 
+/**
+ * Read-only quota check (fast fail). The plan's monthly AI documents (convex/plans.ts):
+ * Free 2, Lifetime 60, Premium 180, counted from the usage ledger (convex/documentUsage.ts).
+ * Enforcement is the reservation below and the charge in the insert mutations.
+ */
 export const resumesCanGenerate = internalQuery({
   args: { userId: v.string() },
   handler: async (ctx, { userId }) => {
-    const subscription = await ctx.db
-      .query("subscriptions")
-      .withIndex("by_user", (q) => q.eq("userId", userId))
-      .first();
-    // The plan's monthly AI documents (convex/plans.ts): Free 2, Lifetime 60, Premium 180.
-    const limit = planLimits(subscription).documentsPerMonth;
-
-    const now = Date.now();
-    const currentMonth = new Date(now);
-    currentMonth.setDate(1);
-    currentMonth.setHours(0, 0, 0, 0);
-    const monthStart = currentMonth.getTime();
-
-    const resumes = await ctx.db
-      .query("resumes")
-      .withIndex("by_user", (q) => q.eq("userId", userId))
-      .collect();
-    const coverLetters = await ctx.db
-      .query("coverLetters")
-      .withIndex("by_user", (q) => q.eq("userId", userId))
-      .collect();
-    const used = documentsUsedSince(resumes, coverLetters, monthStart);
-
-    return { allowed: used < limit, limit, used };
+    const { allowed, limit, used } = await checkDocumentQuota(ctx, userId);
+    return { allowed, limit, used };
   },
 });
+
+/** Holds one document slot before an agent generation runs (check and hold in one transaction). */
+export const reserveDocumentInternal = internalMutation({
+  args: { userId: v.string(), kind: v.union(v.literal("resume"), v.literal("coverLetter")) },
+  handler: async (ctx, { userId, kind }) => reserveDocumentSlot(ctx, userId, kind),
+});
+
+/** Gives back a slot whose generation failed. */
+export const releaseDocumentInternal = internalMutation({
+  args: { userId: v.string(), reservationId: v.id("documentUsage") },
+  handler: async (ctx, { userId, reservationId }) => {
+    await releaseReservation(ctx, userId, reservationId);
+    return null;
+  },
+});
+
+function limitReached(limit: number | undefined): AgentError {
+  return new AgentError(
+    403,
+    "limit_reached",
+    `You've reached your limit of ${limit} documents this month.`,
+    "Upgrade your plan to continue generating documents."
+  );
+}
 
 export const resumesInsertGenerated = internalMutation({
   args: {
@@ -393,12 +407,16 @@ export const resumesInsertGenerated = internalMutation({
     template: v.string(),
     /** Set by server-side tailoring so the Documents UI can mark what changed. */
     tailoring: v.optional(tailoringValidator),
+    /** From reserveDocumentInternal, taken before the work started. */
+    reservationId: v.optional(v.id("documentUsage")),
   },
-  handler: async (ctx, args) => {
+  handler: async (ctx, { reservationId, ...args }) => {
     const now = Date.now();
     if (args.tailoring?.baseResumeId) await owned(ctx, args.tailoring.baseResumeId, args.userId, "Resume");
     if (args.tailoring?.jobId) await owned(ctx, args.tailoring.jobId, args.userId, "Job");
-    return await ctx.db.insert("resumes", {
+    // Written to the usage ledger with the save; refused at the limit unless reserved.
+    const usageId = await chargeDocument(ctx, { userId: args.userId, kind: "resume", reservationId, enforce: true });
+    const resumeId = await ctx.db.insert("resumes", {
       userId: args.userId,
       name: args.name,
       fileId: args.fileId,
@@ -413,6 +431,8 @@ export const resumesInsertGenerated = internalMutation({
       createdAt: now,
       updatedAt: now,
     });
+    await linkUsage(ctx, usageId, resumeId);
+    return resumeId;
   },
 });
 
@@ -641,58 +661,58 @@ export const resumesGenerate = internalAction({
   ): Promise<{ id: Id<"resumes">; name: string; fileUrl: string | null } & Partial<QuestionsBlock>> => {
     // Ownership of the job is checked before anything is spent.
     if (args.jobId) await ctx.runQuery(internal.agent.fns.jobsGet, { userId: args.userId, id: args.jobId });
-    const canGenerate = await ctx.runQuery(internal.agent.fns.resumesCanGenerate, { userId: args.userId });
-    if (!canGenerate.allowed) {
-      throw new AgentError(
-        403,
-        "limit_reached",
-        `You've reached your limit of ${canGenerate.limit} documents this month.`,
-        "Upgrade your plan to continue generating documents."
-      );
+    const reservation = await ctx.runMutation(internal.agent.fns.reserveDocumentInternal, { userId: args.userId, kind: "resume" });
+    if (!reservation.allowed || !reservation.reservationId) throw limitReached(reservation.limit);
+    const reservationId = reservation.reservationId;
+    let saved = false;
+    try {
+      const content = {
+        personalInfo: args.personalInfo,
+        education: args.education ?? [],
+        experience: args.experience ?? [],
+        projects: args.projects ?? [],
+        skills: args.skills ?? null,
+        certifications: args.certifications ?? [],
+        internships: args.internships ?? null,
+        coreCompetencies: args.coreCompetencies ?? null,
+        earlyCareer: args.earlyCareer ?? null,
+        additionalInfo: args.additionalInfo ?? null,
+      };
+
+      const template = args.template || "jake";
+      const rank = await ctx.runQuery(internal.agent.fns.agentPlanRank, { userId: args.userId });
+      const pdfArrayBuffer = await exportResumePdf(content, template, rank);
+      const pdfBlob = new Blob([pdfArrayBuffer], { type: "application/pdf" });
+
+      const fileId = await ctx.storage.store(pdfBlob);
+      const fileUrl = await ctx.storage.getUrl(fileId);
+
+      const firstName = args.personalInfo?.firstName || "";
+      const lastName = args.personalInfo?.lastName || "";
+      const formattedTime = formattedTimestamp();
+      const companySuffix = args.targetCompany ? ` - ${args.targetCompany}` : "";
+      const name = `${firstName} ${lastName} Resume${companySuffix} (${formattedTime})`;
+      const fileName = `resume-${firstName}-${lastName}-${formattedTime}.pdf`;
+
+      const id: Id<"resumes"> = await ctx.runMutation(internal.agent.fns.resumesInsertGenerated, {
+        userId: args.userId,
+        name,
+        fileId,
+        fileName,
+        fileSize: pdfBlob.size,
+        content,
+        template,
+        reservationId,
+      });
+      saved = true;
+
+      if (args.skipQuestions) return { id, name, fileUrl };
+      const block = await questionsFor(ctx, { userId: args.userId, content, jobId: args.jobId, ai: args.aiQuestions });
+      await savePending(ctx, args.userId, id, block.questions);
+      return { id, name, fileUrl, ...block };
+    } finally {
+      if (!saved) await ctx.runMutation(internal.agent.fns.releaseDocumentInternal, { userId: args.userId, reservationId }).catch(() => undefined);
     }
-
-    const content = {
-      personalInfo: args.personalInfo,
-      education: args.education ?? [],
-      experience: args.experience ?? [],
-      projects: args.projects ?? [],
-      skills: args.skills ?? null,
-      certifications: args.certifications ?? [],
-      internships: args.internships ?? null,
-      coreCompetencies: args.coreCompetencies ?? null,
-      earlyCareer: args.earlyCareer ?? null,
-      additionalInfo: args.additionalInfo ?? null,
-    };
-
-    const template = args.template || "jake";
-    const rank = await ctx.runQuery(internal.agent.fns.agentPlanRank, { userId: args.userId });
-    const pdfArrayBuffer = await exportResumePdf(content, template, rank);
-    const pdfBlob = new Blob([pdfArrayBuffer], { type: "application/pdf" });
-
-    const fileId = await ctx.storage.store(pdfBlob);
-    const fileUrl = await ctx.storage.getUrl(fileId);
-
-    const firstName = args.personalInfo?.firstName || "";
-    const lastName = args.personalInfo?.lastName || "";
-    const formattedTime = formattedTimestamp();
-    const companySuffix = args.targetCompany ? ` - ${args.targetCompany}` : "";
-    const name = `${firstName} ${lastName} Resume${companySuffix} (${formattedTime})`;
-    const fileName = `resume-${firstName}-${lastName}-${formattedTime}.pdf`;
-
-    const id: Id<"resumes"> = await ctx.runMutation(internal.agent.fns.resumesInsertGenerated, {
-      userId: args.userId,
-      name,
-      fileId,
-      fileName,
-      fileSize: pdfBlob.size,
-      content,
-      template,
-    });
-
-    if (args.skipQuestions) return { id, name, fileUrl };
-    const block = await questionsFor(ctx, { userId: args.userId, content, jobId: args.jobId, ai: args.aiQuestions });
-    await savePending(ctx, args.userId, id, block.questions);
-    return { id, name, fileUrl, ...block };
   },
 });
 
@@ -710,7 +730,7 @@ export const resumesReplaceGenerated = internalMutation({
     const resume = await owned<any>(ctx, id, userId, "Resume");
     // Swap the stored PDF, dropping the old blob so storage doesn't accumulate
     // orphans on every regeneration.
-    if (resume.fileId) await ctx.storage.delete(resume.fileId);
+    if (resume.fileId && resume.fileId !== rest.fileId) await deleteFileIfUnreferenced(ctx, resume.fileId, resume._id);
     await ctx.db.patch(id, {
       fileId: rest.fileId,
       fileName: rest.fileName,
@@ -818,10 +838,14 @@ export const coverLettersInsertGenerated = internalMutation({
     fileSize: v.number(),
     content: v.any(),
     template: v.string(),
+    /** From reserveDocumentInternal, taken before the work started. */
+    reservationId: v.optional(v.id("documentUsage")),
   },
-  handler: async (ctx, args) => {
+  handler: async (ctx, { reservationId, ...args }) => {
     const now = Date.now();
-    return await ctx.db.insert("coverLetters", {
+    // Written to the usage ledger with the save; refused at the limit unless reserved.
+    const usageId = await chargeDocument(ctx, { userId: args.userId, kind: "coverLetter", reservationId, enforce: true });
+    const coverLetterId = await ctx.db.insert("coverLetters", {
       userId: args.userId,
       name: args.name,
       fileId: args.fileId,
@@ -834,6 +858,8 @@ export const coverLettersInsertGenerated = internalMutation({
       createdAt: now,
       updatedAt: now,
     });
+    await linkUsage(ctx, usageId, coverLetterId);
+    return coverLetterId;
   },
 });
 
@@ -845,61 +871,65 @@ export const coverLettersGenerate = internalAction({
     letterContent: v.any(),
   },
   handler: async (ctx, args): Promise<{ id: Id<"coverLetters">; name: string; fileUrl: string | null }> => {
-    const canGenerate = await ctx.runQuery(internal.agent.fns.resumesCanGenerate, { userId: args.userId });
-    if (!canGenerate.allowed) {
-      throw new AgentError(
-        403,
-        "limit_reached",
-        `You've reached your limit of ${canGenerate.limit} documents this month.`,
-        "Upgrade your plan to continue generating documents."
-      );
+    const reservation = await ctx.runMutation(internal.agent.fns.reserveDocumentInternal, { userId: args.userId, kind: "coverLetter" });
+    if (!reservation.allowed || !reservation.reservationId) throw limitReached(reservation.limit);
+    const reservationId = reservation.reservationId;
+    let saved = false;
+    try {
+      const content = {
+        personalInfo: args.personalInfo,
+        jobInfo: args.jobInfo,
+        letterContent: args.letterContent,
+      };
+
+      const appBaseUrl = process.env.APP_BASE_URL || "https://www.myjobkompass.com";
+      const exportResponse = await fetch(`${appBaseUrl}/api/coverletter/export/jake`, {
+        method: "POST",
+        redirect: "error",
+        headers: {
+          "Content-Type": "application/json",
+          "x-jk-export-secret": process.env.RESUME_EXPORT_SECRET ?? "",
+        },
+        body: JSON.stringify({ content }),
+      });
+      if (!exportResponse.ok) {
+        const errorBody = await exportResponse.json().catch(() => ({}));
+        throw new AgentError(
+          502,
+          "generation_failed",
+          `Cover letter PDF generation failed: ${errorBody.error || exportResponse.statusText}`,
+          errorBody.details
+        );
+      }
+      const pdfArrayBuffer = await exportResponse.arrayBuffer();
+      const pdfBlob = new Blob([pdfArrayBuffer], { type: "application/pdf" });
+
+      const fileId = await ctx.storage.store(pdfBlob);
+      const fileUrl = await ctx.storage.getUrl(fileId);
+
+      const firstName = args.personalInfo?.firstName || "";
+      const lastName = args.personalInfo?.lastName || "";
+      const formattedTime = formattedTimestamp();
+      const companySuffix = args.jobInfo?.company ? ` - ${args.jobInfo.company}` : "";
+      const name = `${firstName} ${lastName} Cover Letter${companySuffix} (${formattedTime})`;
+      const fileName = `coverletter-${firstName}-${lastName}-${formattedTime}.pdf`;
+
+      const id: Id<"coverLetters"> = await ctx.runMutation(internal.agent.fns.coverLettersInsertGenerated, {
+        userId: args.userId,
+        name,
+        fileId,
+        fileName,
+        fileSize: pdfBlob.size,
+        content,
+        template: "jake",
+        reservationId,
+      });
+      saved = true;
+
+      return { id, name, fileUrl };
+    } finally {
+      if (!saved) await ctx.runMutation(internal.agent.fns.releaseDocumentInternal, { userId: args.userId, reservationId }).catch(() => undefined);
     }
-
-    const content = {
-      personalInfo: args.personalInfo,
-      jobInfo: args.jobInfo,
-      letterContent: args.letterContent,
-    };
-
-    const appBaseUrl = process.env.APP_BASE_URL || "https://www.myjobkompass.com";
-    const exportResponse = await fetch(`${appBaseUrl}/api/coverletter/export/jake`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ content }),
-    });
-    if (!exportResponse.ok) {
-      const errorBody = await exportResponse.json().catch(() => ({}));
-      throw new AgentError(
-        502,
-        "generation_failed",
-        `Cover letter PDF generation failed: ${errorBody.error || exportResponse.statusText}`,
-        errorBody.details
-      );
-    }
-    const pdfArrayBuffer = await exportResponse.arrayBuffer();
-    const pdfBlob = new Blob([pdfArrayBuffer], { type: "application/pdf" });
-
-    const fileId = await ctx.storage.store(pdfBlob);
-    const fileUrl = await ctx.storage.getUrl(fileId);
-
-    const firstName = args.personalInfo?.firstName || "";
-    const lastName = args.personalInfo?.lastName || "";
-    const formattedTime = formattedTimestamp();
-    const companySuffix = args.jobInfo?.company ? ` - ${args.jobInfo.company}` : "";
-    const name = `${firstName} ${lastName} Cover Letter${companySuffix} (${formattedTime})`;
-    const fileName = `coverletter-${firstName}-${lastName}-${formattedTime}.pdf`;
-
-    const id: Id<"coverLetters"> = await ctx.runMutation(internal.agent.fns.coverLettersInsertGenerated, {
-      userId: args.userId,
-      name,
-      fileId,
-      fileName,
-      fileSize: pdfBlob.size,
-      content,
-      template: "jake",
-    });
-
-    return { id, name, fileUrl };
   },
 });
 
@@ -926,7 +956,7 @@ export const coverLettersDelete = internalMutation({
   args: { userId: v.string(), id: v.id("coverLetters") },
   handler: async (ctx, { userId, id }) => {
     const letter = await owned<any>(ctx, id, userId, "Cover letter");
-    if (letter.fileId) await ctx.storage.delete(letter.fileId);
+    if (letter.fileId) await deleteFileIfUnreferenced(ctx, letter.fileId, letter._id);
     await ctx.db.delete(id);
   },
 });
@@ -1016,7 +1046,7 @@ export const resourcesAdd = internalMutation({
   },
   handler: async (ctx, args) => {
     const now = Date.now();
-    return await ctx.db.insert("resources", { ...args, createdAt: now, updatedAt: now });
+    return await ctx.db.insert("resources", { ...args, url: checkedLink(args.url), createdAt: now, updatedAt: now });
   },
 });
 
@@ -1032,8 +1062,9 @@ export const resourcesUpdate = internalMutation({
     tags: v.optional(v.array(v.string())),
     category: v.optional(v.string()),
   },
-  handler: async (ctx, { userId, id, ...fields }) => {
+  handler: async (ctx, { userId, id, ...input }) => {
     await owned(ctx, id, userId, "Resource");
+    const fields = { ...input, url: checkedOptionalLink(input.url) };
     await ctx.db.patch(id, { ...definedOnly(fields), updatedAt: Date.now() });
   },
 });
@@ -1050,10 +1081,12 @@ export const resourcesRemove = internalMutation({
 export const threadsList = internalQuery({
   args: { userId: v.string() },
   handler: async (ctx, { userId }) => {
-    // threads.userId is optional/legacy, so no by-user index exists; volume is small.
-    const all = await ctx.db.query("threads").collect();
-    return all
-      .filter((t) => t.userId === userId)
+    // Only this user's threads, read through the by_user index (never a full table scan).
+    const rows = await ctx.db
+      .query("threads")
+      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .collect();
+    return rows
       .sort((a, b) => b.updatedAt - a.updatedAt)
       .map((t) => ({ _id: t._id, title: t.title, createdAt: t.createdAt, updatedAt: t.updatedAt }));
   },

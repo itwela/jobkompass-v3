@@ -1,7 +1,8 @@
-import { ConvexError, v } from "convex/values";
-import { mutation, query, type MutationCtx } from "./_generated/server";
+import { v } from "convex/values";
+import { internalMutation, mutation, query, type MutationCtx } from "./_generated/server";
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { lifetimePatch, lifetimeRevokePatch, placeSubscriptionEvent } from "./subscriptionWrites";
+import { assertServerSecret as assertSharedSecret } from "./serverSecret";
 
 // Get user's subscription
 export const getUserSubscription = query({
@@ -44,8 +45,8 @@ export const getUserSubscription = query({
  * RESUME_EXPORT_SECRET, which is already set to the same value on Vercel and on Convex.
  */
 function assertServerSecret(secret: string) {
-  const expected = process.env.RESUME_EXPORT_SECRET;
-  if (!expected || secret !== expected) throw new ConvexError("Not allowed");
+  // Constant-time compare; refuses everything when the secret is unset.
+  assertSharedSecret(secret);
 }
 
 /**
@@ -285,8 +286,9 @@ export const getReferralsByReferrer = query({
   },
 });
 
-// Create referral
-export const createReferral = mutation({
+// Create referral. Internal: nothing in the app calls it, and as a public mutation anyone
+// could write referral rows for any user ids.
+export const createReferral = internalMutation({
   args: {
     referrerUserId: v.string(),
     referredUserId: v.string(),
@@ -303,8 +305,8 @@ export const createReferral = mutation({
   },
 });
 
-// Update referral
-export const updateReferral = mutation({
+// Update referral. Internal for the same reason: it patched any referral row by id.
+export const updateReferral = internalMutation({
   args: {
     referralId: v.id("referrals"),
     status: v.string(),

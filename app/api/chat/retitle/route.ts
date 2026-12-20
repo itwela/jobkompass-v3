@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { enforceAiRateLimit } from "@/lib/rateLimit/guard";
+import { requireSignedIn, rejectLargeBody } from "@/lib/security/session";
 import {
   OPENROUTER_CHAT_COMPLETIONS_URL,
   getOpenRouterKey,
@@ -11,6 +12,11 @@ import {
 const ROUTE = "api/chat/retitle";
 
 export async function POST(request: NextRequest) {
+  // Signed-in only: every call spends OpenRouter money.
+  const unauthorized = await requireSignedIn();
+  if (unauthorized) return unauthorized;
+  const tooLarge = rejectLargeBody(request, 200000);
+  if (tooLarge) return tooLarge;
   const limited = await enforceAiRateLimit(request, "ai");
   if (limited) return limited;
 
@@ -75,7 +81,7 @@ export async function POST(request: NextRequest) {
         data.error?.message || data.message || "AI request failed";
       logAiProviderError(ROUTE, response.status, message);
       return NextResponse.json(
-        { error: message },
+        { error: "Couldn't rename the chat right now." },
         { status: response.status >= 500 ? 502 : 400 }
       );
     }

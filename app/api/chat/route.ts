@@ -24,6 +24,7 @@ import { logAiProviderError } from '@/lib/ai/openrouter';
 import { mcpTools } from '@/app/lib/mcp-tools';
 import { enforceAiRateLimit } from '@/lib/rateLimit/guard';
 import { chatTurnNamesInventedFact, guardChatTurn, resumeJsonFromText, scrubInventedExperience, type FactGuard } from '@/lib/resume/noInventedFacts';
+import { requireSignedIn } from "@/lib/security/session";
 
 // A resume turn runs the shared resume writer (up to a few minutes on a slow model).
 export const maxDuration = 300;
@@ -100,6 +101,9 @@ const ChatResponseSchema = z.object({
 });
 
 export async function POST(request: NextRequest) {
+  // Signed-in only: every call spends OpenRouter money.
+  const unauthorized = await requireSignedIn();
+  if (unauthorized) return unauthorized;
   const limited = await enforceAiRateLimit(request, "ai");
   if (limited) return limited;
 
@@ -459,7 +463,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(
       {
         success: false,
-        error: error instanceof Error ? error.message : 'Unknown error occurred',
+        error: process.env.NODE_ENV === 'development' && error instanceof Error ? error.message : 'Chat request failed',
         errorCode: 'CHAT_FAILED',
         message: 'Sorry, I encountered an error processing your request.',
         agentName: 'JobKompass',

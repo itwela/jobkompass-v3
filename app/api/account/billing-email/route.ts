@@ -1,10 +1,6 @@
 import { NextResponse } from "next/server";
-import Stripe from "stripe";
+import { stripeOrError } from "@/lib/billing/stripe";
 import { billingCaller } from "@/lib/billing/caller";
-
-const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || "sk_test_default", {
-  apiVersion: "2025-12-15.clover",
-});
 
 /**
  * After a verified email change: points the person's Stripe customer at the new address so
@@ -12,6 +8,8 @@ const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || "sk_test_default", {
  * the request. Nothing to do for someone who has never paid.
  */
 export async function POST() {
+  const { stripe, error: notConfigured } = stripeOrError("billing-email");
+  if (notConfigured) return notConfigured;
   try {
     const caller = await billingCaller();
     if (!caller) return NextResponse.json({ error: "Sign in first." }, { status: 401 });

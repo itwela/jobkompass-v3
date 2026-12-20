@@ -1,21 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import { timingSafeEqual } from "node:crypto";
-import Stripe from "stripe";
 import { ConvexHttpClient } from "convex/browser";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { stopBilling } from "@/lib/account/stripeStop";
 import { eraseAnalytics } from "@/lib/account/posthogErase";
-
-const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || "sk_test_default", {
-  apiVersion: "2025-12-15.clover",
-});
-
-function secretMatches(given: string, expected: string): boolean {
-  const a = Buffer.from(given);
-  const b = Buffer.from(expected);
-  return a.length === b.length && timingSafeEqual(a, b);
-}
+import { stripeOrError } from "@/lib/billing/stripe";
+import { safeEqual } from "@/lib/security/exportAuth";
 
 /**
  * Operator delete, for a deletion request that arrives by email. Same order as the
@@ -31,7 +21,8 @@ function secretMatches(given: string, expected: string): boolean {
 export async function POST(request: NextRequest) {
   const serverSecret = process.env.RESUME_EXPORT_SECRET || "";
   const given = (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
-  if (!serverSecret || !given || !secretMatches(given, serverSecret)) {
+  // safeEqual hashes both sides first, so not even the secret's length leaks.
+  if (!serverSecret || !given || !safeEqual(given, serverSecret)) {
     return NextResponse.json({ error: "Not allowed" }, { status: 401 });
   }
   try {
@@ -50,7 +41,11 @@ export async function POST(request: NextRequest) {
     if (body?.confirm !== "delete") return NextResponse.json({ error: 'Send "confirm": "delete"' }, { status: 400 });
 
     const cancelled: string[] = [];
-    for (const customerId of found.stripeCustomerIds) cancelled.push(...(await stopBilling(stripe, customerId)));
+    if (found.stripeCustomerIds.length) {
+      const { stripe, error: notConfigured } = stripeOrError("operator delete");
+      if (notConfigured) return notConfigured;
+      for (const customerId of found.stripeCustomerIds) cancelled.push(...(await stopBilling(stripe, customerId)));
+    }
     await convex.mutation(api.account.operatorDelete, { serverSecret, userId: found.userId as Id<"users"> });
     console.log(`[Account] Operator deleted ${found.userId}; cancelled ${cancelled.length} subscription(s)`);
     const analytics = await eraseAnalytics([found.userId]);

@@ -5,11 +5,7 @@ import { resolveCheckout } from "@/lib/billing/catalog";
 import { billingCaller } from "@/lib/billing/caller";
 import { hasLifetime } from "@/convex/plans";
 import { lifetimeCheckoutNote, planSwitch } from "@/lib/billing/lifetime";
-
-// Initialize Stripe
-const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || "sk_test_default", {
-  apiVersion: "2025-12-15.clover",
-});
+import { customerForCaller, hadSubscriptionByEmail, stripeOrError } from "@/lib/billing/stripe";
 
 const LIVE_STATUSES = new Set(["active", "trialing", "past_due"]);
 
@@ -32,6 +28,8 @@ function checkoutTerms(mode: "subscription" | "payment", baseUrl: string): strin
 }
 
 export async function POST(request: NextRequest) {
+  const { stripe, error: notConfigured } = stripeOrError("checkout");
+  if (notConfigured) return notConfigured;
   try {
     const body = await request.json().catch(() => ({}));
 
@@ -51,28 +49,10 @@ export async function POST(request: NextRequest) {
         ? `https://${process.env.NEXT_PUBLIC_VERCEL_URL}`
         : "http://localhost:3000");
 
-    // The person's Stripe customer: the one on their subscription row, else the one with
-    // their email, else a new one.
-    let customer: Stripe.Customer;
-    if (caller.customerId) {
-      customer = await stripe.customers.retrieve(caller.customerId) as Stripe.Customer;
-    } else if (caller.email) {
-      const existingCustomers = await stripe.customers.list({
-        email: caller.email,
-        limit: 1,
-      });
-
-      if (existingCustomers.data.length > 0) {
-        customer = existingCustomers.data[0];
-      } else {
-        customer = await stripe.customers.create({
-          email: caller.email,
-          metadata: {
-            userId: caller.userId,
-          },
-        });
-      }
-    } else {
+    // The person's own Stripe customer: the one on their subscription row, else the one
+    // tagged with their user id, else a new one. Never one matched only by email.
+    const customer = await customerForCaller(stripe, caller);
+    if (!customer) {
       return NextResponse.json({ error: "Your account has no email address." }, { status: 400 });
     }
 
@@ -80,14 +60,14 @@ export async function POST(request: NextRequest) {
     const liveInStripe = history.data.some((s) => LIVE_STATUSES.has(s.status));
 
     if (entry.mode === "subscription" && liveInStripe) {
-      return NextResponse.json({ portalUrl: await switchPlanUrl(customer.id, history.data, entry.priceId, `${baseUrl}/app`) });
+      return NextResponse.json({ portalUrl: await switchPlanUrl(stripe, customer.id, history.data, entry.priceId, `${baseUrl}/app`) });
     }
 
     // Shown above the pay button when buying Lifetime with a running subscription: that
     // subscription stops renewing on its own once Lifetime is paid (see the webhook).
     let lifetimeNote: string | null = null;
     if (entry.checkout === "lifetime") {
-      if (hasLifetime(caller.subscription) || (await ownsLifetimeInStripe(customer.id))) {
+      if (hasLifetime(caller.subscription) || (await ownsLifetimeInStripe(stripe, customer.id))) {
         return NextResponse.json({ error: "You already own Lifetime." }, { status: 409 });
       }
       lifetimeNote = lifetimeCheckoutNote(history.data);
@@ -95,7 +75,9 @@ export async function POST(request: NextRequest) {
 
     // The 3-day trial is for someone's first subscription only, so it can't be restarted
     // by cancelling and subscribing again.
-    const trialDays = entry.trialDays > 0 && history.data.length === 0 ? entry.trialDays : 0;
+    const firstSubscription = entry.trialDays > 0 && history.data.length === 0
+      && !(await hadSubscriptionByEmail(stripe, caller.email, customer.id));
+    const trialDays = firstSubscription ? entry.trialDays : 0;
 
     // plan and interval on the success URL are slugs for analytics, not Stripe ids.
     const planQuery = `&plan=${encodeURIComponent(entry.planId)}&interval=${encodeURIComponent(entry.interval)}`;
@@ -144,6 +126,7 @@ export async function POST(request: NextRequest) {
  * (a subscription they already cancelled can be renewed there).
  */
 async function switchPlanUrl(
+  stripe: Stripe,
   customerId: string,
   subscriptions: Stripe.Subscription[],
   priceId: string,
@@ -187,7 +170,7 @@ async function switchPlanUrl(
  * A Lifetime on this Stripe customer that the row may not show yet (webhook still in
  * flight). A refunded or charged-back one doesn't count: they can buy Lifetime again.
  */
-async function ownsLifetimeInStripe(customerId: string): Promise<boolean> {
+async function ownsLifetimeInStripe(stripe: Stripe, customerId: string): Promise<boolean> {
   try {
     const found = await stripe.paymentIntents.search({
       query: `customer:'${customerId}' AND status:'succeeded' AND metadata['plan']:'lifetime'`,

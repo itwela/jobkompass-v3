@@ -1,11 +1,16 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import fs from 'fs';
+import { api } from '@/convex/_generated/api';
+import { isTrustedExportCaller, sessionConvexClient } from '@/lib/security/exportAuth';
+import { enforceAiRateLimit } from '@/lib/rateLimit/guard';
 import path from 'path';
+import { latexServiceHeaders } from '@/lib/security/latexService';
+import { stripControlChars } from '@/lib/resume/types';
 
 // Helper function to escape LaTeX special characters
 function escapeLatex(str: string | null | undefined) {
     if (!str) return '';
-    return str.replace(/([\\{}&$%#_^~])/g, '\\$1');
+    return stripControlChars(str).replace(/([\\{}&$%#_^~])/g, '\\$1');
 }
 
 interface CoverLetterContent {
@@ -34,8 +39,21 @@ function getLatexServiceUrl() {
     return process.env.LATEX_SERVICE_URL ?? null;
 }
 
-export async function POST(req: Request) {
+export async function POST(req: NextRequest) {
     try {
+        // Every call is a paid LaTeX compile, so it is never anonymous: either one of our own
+        // Convex actions (shared secret; it has already checked the user's quota) or a
+        // signed-in browser, which is rate limited.
+        if (!isTrustedExportCaller(req)) {
+            const client = await sessionConvexClient();
+            const user = client ? await client.query(api.auth.currentUser, {}).catch(() => null) : null;
+            if (!user) {
+                return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+            }
+            const limited = await enforceAiRateLimit(req, 'ai');
+            if (limited) return limited;
+        }
+
         const { content } = (await req.json()) as { content: CoverLetterContent };
 
         if (!content) {
@@ -59,7 +77,7 @@ export async function POST(req: Request) {
 
         // Build header
         const fullName = `${escapeLatex(content.personalInfo.firstName)} ${escapeLatex(content.personalInfo.lastName)}`;
-        const contactParts = [];
+        const contactParts: string[] = [];
         contactParts.push(escapeLatex(content.personalInfo.email));
         if (content.personalInfo.phone) {
             contactParts.push(escapeLatex(content.personalInfo.phone));
@@ -70,10 +88,10 @@ export async function POST(req: Request) {
 
         // Replace header placeholders - the contact line is built from contactParts so
         // missing phone/location don't leave a stray "$|$ $|$" in the header
-        latexTemplate = latexTemplate.replace('{{YOUR NAME}}', fullName);
+        latexTemplate = latexTemplate.replace('{{YOUR NAME}}', () => fullName);
         latexTemplate = latexTemplate.replace(
             '{{YOUR-EMAIL}} $|$ {{YOUR-PHONE}} $|$ {{YOUR-LOCATION}}',
-            contactParts.join(' $|$ ')
+            () => contactParts.join(' $|$ ')
         );
 
         // Replace date
@@ -82,38 +100,38 @@ export async function POST(req: Request) {
             month: 'long',
             day: 'numeric'
         });
-        latexTemplate = latexTemplate.replace('{{DATE}}', escapeLatex(today));
+        latexTemplate = latexTemplate.replace('{{DATE}}', () => escapeLatex(today));
 
         // Replace recipient info
         const hiringManagerName = content.jobInfo.hiringManagerName || 'Hiring Manager';
-        latexTemplate = latexTemplate.replace('{{HIRING_MANAGER_NAME}}', escapeLatex(hiringManagerName));
-        latexTemplate = latexTemplate.replace('{{COMPANY_NAME}}', escapeLatex(content.jobInfo.company));
-        latexTemplate = latexTemplate.replace('{{COMPANY_ADDRESS}}', content.jobInfo.companyAddress ? escapeLatex(content.jobInfo.companyAddress) : '');
+        latexTemplate = latexTemplate.replace('{{HIRING_MANAGER_NAME}}', () => escapeLatex(hiringManagerName));
+        latexTemplate = latexTemplate.replace('{{COMPANY_NAME}}', () => escapeLatex(content.jobInfo.company));
+        latexTemplate = latexTemplate.replace('{{COMPANY_ADDRESS}}', () => content.jobInfo.companyAddress ? escapeLatex(content.jobInfo.companyAddress) : '');
 
         // Replace salutation
         const salutation = content.jobInfo.hiringManagerName
             ? `${escapeLatex(content.jobInfo.hiringManagerName)}`
             : 'Hiring Manager';
-        latexTemplate = latexTemplate.replace('{{SALUTATION}}', salutation);
+        latexTemplate = latexTemplate.replace('{{SALUTATION}}', () => salutation);
 
         // Replace paragraphs
-        latexTemplate = latexTemplate.replace('{{OPENING_PARAGRAPH}}', escapeLatex(content.letterContent.openingParagraph));
+        latexTemplate = latexTemplate.replace('{{OPENING_PARAGRAPH}}', () => escapeLatex(content.letterContent.openingParagraph));
 
         const bodyContent = content.letterContent.bodyParagraphs
             .map(para => escapeLatex(para))
             .join('\n\n');
-        latexTemplate = latexTemplate.replace('{{BODY_PARAGRAPHS}}', bodyContent);
+        latexTemplate = latexTemplate.replace('{{BODY_PARAGRAPHS}}', () => bodyContent);
 
-        latexTemplate = latexTemplate.replace('{{CLOSING_PARAGRAPH}}', escapeLatex(content.letterContent.closingParagraph));
+        latexTemplate = latexTemplate.replace('{{CLOSING_PARAGRAPH}}', () => escapeLatex(content.letterContent.closingParagraph));
 
         // Replace signature name
-        latexTemplate = latexTemplate.replace('{{YOUR NAME}}', fullName);
+        latexTemplate = latexTemplate.replace('{{YOUR NAME}}', () => fullName);
 
         // Compile via remote LaTeX service (same as resume exports)
         const uniqueId = Date.now().toString(36) + Math.random().toString(36).slice(2);
         const compileResponse = await fetch(`${LATEX_SERVICE_URL}/compile`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: latexServiceHeaders(),
             body: JSON.stringify({
                 latex: latexTemplate,
                 filename: `coverletter-${uniqueId}`,
@@ -124,10 +142,7 @@ export async function POST(req: Request) {
             const errorData = await compileResponse.json().catch(() => ({}));
             const log = errorData.log ?? '';
             console.error('LaTeX service error', { status: compileResponse.status, error: errorData.error, log });
-            return NextResponse.json(
-                { error: 'LaTeX compilation failed', log: log || errorData.error || compileResponse.statusText },
-                { status: 500 }
-            );
+            return NextResponse.json({ error: 'LaTeX compilation failed' }, { status: 500 });
         }
 
         const { pdfBase64 } = await compileResponse.json();
@@ -153,7 +168,7 @@ export async function POST(req: Request) {
     } catch (error) {
         console.error('Jake cover letter export error:', error);
         return NextResponse.json(
-            { error: 'Failed to export cover letter', details: error instanceof Error ? error.message : String(error) },
+            { error: 'Failed to export cover letter' },
             { status: 500 }
         );
     }
