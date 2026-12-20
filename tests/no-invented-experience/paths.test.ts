@@ -477,9 +477,7 @@ describe("paths that do not call a model", () => {
     expect(src).not.toMatch(/openrouter|chat\/completions/i);
   });
 
-  it("documents a dormant Convex resume agent whose instructions are empty", () => {
-    const src = read("convex/dopeAgents.ts");
-    expect(src).toContain("name: 'Resume agent'");
-    expect(src).toContain("instructions: ``");
+  it("has no dormant Convex resume agent (convex/dopeAgents.ts was removed)", () => {
+    expect(fs.existsSync(path.join(root, "convex/dopeAgents.ts"))).toBe(false);
   });
 });
