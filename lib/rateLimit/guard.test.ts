@@ -91,6 +91,20 @@ describe("enforceAiRateLimit", () => {
     expect(body.error).toBe("Too many requests. Please try again later.");
   });
 
+  it("limits by IP when Convex rejects the session token (a forged cookie must not switch the limiter off)", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    convexAuthNextjsToken.mockResolvedValue("forged.jwt.token");
+    mutation
+      .mockRejectedValueOnce(new Error("Could not verify OIDC token claim"))
+      .mockResolvedValueOnce({ ok: false, retryAfter: 60_000 });
+    const response = await enforceAiRateLimit(request("203.0.113.77"), "ai");
+    expect(setAuth).toHaveBeenCalledWith("forged.jwt.token");
+    expect(clearAuth).toHaveBeenCalled();
+    expect(mutation).toHaveBeenCalledTimes(2);
+    expect(response?.status).toBe(429);
+    warn.mockRestore();
+  });
+
   it("fails open when the Convex function is missing and does not log the IP", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     mutation.mockRejectedValue(new Error("Could not find public function"));

@@ -95,7 +95,9 @@ export async function agentTailor(deps: AgentTailorDeps, args: AgentTailorArgs):
 
   // Check the monthly document quota BEFORE spending a model call.
   const can = await deps.canGenerate();
-  if (!can.allowed) throw new Error(`Limit reached: you've used ${can.used} of ${can.limit} documents this month.`);
+  if (!can.allowed) {
+    throw new AgentError(403, "limit_reached", `Limit reached: you've used ${can.used} of ${can.limit} documents this month.`, "Upgrade your plan or wait for next month.");
+  }
   const settings = await deps.settings();
   await deps.spendAi();
 

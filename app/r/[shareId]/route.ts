@@ -10,7 +10,9 @@ export async function GET(
   const { shareId } = await params;
   if (!convexUrl) return new Response("Not configured", { status: 500 });
 
-  const shared = await new ConvexHttpClient(convexUrl).query(api.resumeShares.getShared, { shareId });
+  const serverSecret = process.env.RESUME_EXPORT_SECRET;
+  if (!serverSecret) return new Response("Not configured", { status: 500 });
+  const shared = await new ConvexHttpClient(convexUrl).query(api.resumeShares.getShared, { shareId, serverSecret });
   if (!shared) return new Response("Resume not found", { status: 404 });
 
   const file = await fetch(shared.url);

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { convexAuthNextjsToken } from '@convex-dev/auth/nextjs/server';
+import { requireSignedIn } from '@/lib/security/session';
 import { extractResumeContent } from '@/lib/resume/extractFromPdf';
 import { enforceAiRateLimit } from '@/lib/rateLimit/guard';
 
@@ -15,10 +15,9 @@ export const maxDuration = 300;
  */
 export async function POST(request: NextRequest) {
   try {
-    const token = await convexAuthNextjsToken();
-    if (!token) {
-      return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
-    }
+    // A present cookie is not proof of a session: Convex checks the token.
+    const unauthorized = await requireSignedIn();
+    if (unauthorized) return unauthorized;
 
     const limited = await enforceAiRateLimit(request, "ai");
     if (limited) return limited;

@@ -5,7 +5,7 @@ import { resolveCheckout } from "@/lib/billing/catalog";
 import { billingCaller } from "@/lib/billing/caller";
 import { hasLifetime } from "@/convex/plans";
 import { lifetimeCheckoutNote, planSwitch } from "@/lib/billing/lifetime";
-import { customerForCaller, hadSubscriptionByEmail, stripeOrError } from "@/lib/billing/stripe";
+import { customerForCaller, hadSubscriptionByEmail, liveSubscriptionByEmail, stripeOrError } from "@/lib/billing/stripe";
 
 const LIVE_STATUSES = new Set(["active", "trialing", "past_due"]);
 
@@ -61,6 +61,12 @@ export async function POST(request: NextRequest) {
 
     if (entry.mode === "subscription" && liveInStripe) {
       return NextResponse.json({ portalUrl: await switchPlanUrl(stripe, customer.id, history.data, entry.priceId, `${baseUrl}/app`) });
+    }
+    if (entry.mode === "subscription" && (await liveSubscriptionByEmail(stripe, caller.email, customer.id, LIVE_STATUSES))) {
+      return NextResponse.json(
+        { error: "This email already has a running JobKompass subscription. Contact support so we can connect it to your account." },
+        { status: 409 },
+      );
     }
 
     // Shown above the pay button when buying Lifetime with a running subscription: that

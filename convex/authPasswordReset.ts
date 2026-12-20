@@ -12,8 +12,9 @@ import { consumeOrFailOpen } from "./rateLimit";
  * Calls the Resend REST API with fetch so the Convex bundle needs no extra dependency.
  *
  * Throttled per address (bucket "passwordReset" in convex/rateLimitConfig.ts, keyed by a
- * hash of the lowercased address): past the limit the request looks the same to the caller
- * but no email goes out, so nobody can flood an inbox or run up the Resend bill.
+ * hash of the lowercased address) by the Password provider's authorize wrapper in
+ * convex/auth.ts, BEFORE Convex Auth replaces the account's code: throttling here, after the
+ * old code is already gone, would let anyone lock a victim out of reset by spending the limit.
  */
 export const ResendOTPPasswordReset = Resend({
   id: "resend-otp-password-reset",
@@ -27,11 +28,8 @@ export const ResendOTPPasswordReset = Resend({
   // Convex Auth 0.0.100 passes its sign-in action ctx as a second argument (signIn.js
   // handleEmailAndPhoneProvider); @auth/core's type only declares the first.
   async sendVerificationRequest({ identifier: email, provider, token }, ctx?: unknown) {
+    void ctx;
     if (!provider.apiKey) throw new Error("Password reset email is not configured");
-    if (!(await mayEmailResetCode(ctx, email))) {
-      console.warn("[Auth] Password reset email not sent: hourly limit for this address reached");
-      return;
-    }
     const from = process.env.AUTH_RESEND_FROM || "JobKompass <noreply@myjobkompass.com>";
     const res = await fetch("https://api.resend.com/emails", {
       method: "POST",
@@ -55,7 +53,7 @@ export async function passwordResetLimitKey(email: string): Promise<string> {
 }
 
 /** False when this address has had its reset emails for the hour. Fails open if the limiter is missing. */
-async function mayEmailResetCode(ctx: unknown, email: string): Promise<boolean> {
+export async function mayEmailResetCode(ctx: unknown, email: string): Promise<boolean> {
   if (!ctx || typeof (ctx as { runMutation?: unknown }).runMutation !== "function") {
     console.warn("[Auth] No action ctx in sendVerificationRequest; password reset email not rate limited");
     return true;

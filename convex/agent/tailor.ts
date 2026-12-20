@@ -19,6 +19,7 @@ import { pointQuestionsAt, scorecardFor, storedToAnswers, QUESTIONS_RULE } from 
 import type { TailorStore } from "../../lib/resume/tailorCore";
 import { exportResumePdf } from "./resumePdf";
 import { agentTailor } from "./tailorFlow";
+import { AgentError } from "./auth";
 
 function requireModelKey(): void {
   if (!process.env.OPENROUTER_API_KEY) {
@@ -30,7 +31,7 @@ function requireModelKey(): void {
 
 async function spendAi(ctx: any, userId: string): Promise<void> {
   const limit = await consumeOrFailOpen(ctx, "ai", userId);
-  if (!limit.ok) throw new Error(`Rate limited: ${RATE_LIMIT_FRIENDLY}`);
+  if (!limit.ok) throw new AgentError(429, "rate_limited", `Rate limited: ${RATE_LIMIT_FRIENDLY}`, "Slow down; limits are per account.");
 }
 
 /**
@@ -64,7 +65,7 @@ export const modelQuestions = internalAction({
 });
 
 /** Internal-function storage for the shared tailor pipeline (lib/resume/tailorCore.ts). */
-function agentStore(ctx: any, userId: string, rank: () => Promise<number>): TailorStore {
+function agentStore(ctx: any, userId: string, rank: () => Promise<number>, reservation?: { id?: Id<"documentUsage">; saved: boolean }): TailorStore {
   return {
     async saveAnswers(resumeId, answers) {
       await ctx.runMutation(internal.documents.saveBulletAnswersInternal, { userId, resumeId, answers });
@@ -73,7 +74,15 @@ function agentStore(ctx: any, userId: string, rank: () => Promise<number>): Tail
       return new Uint8Array(await exportResumePdf(content, templateId, await rank()));
     },
     storePdf: (pdf) => ctx.storage.store(new Blob([pdf], { type: "application/pdf" })),
-    insertResume: (row) => ctx.runMutation(internal.agent.fns.resumesInsertGenerated, { userId, ...row }),
+    insertResume: async (row) => {
+      const id = await ctx.runMutation(internal.agent.fns.resumesInsertGenerated, {
+        userId,
+        ...row,
+        ...(reservation?.id ? { reservationId: reservation.id } : {}),
+      });
+      if (reservation) reservation.saved = true;
+      return id;
+    },
     async setTailorMeta(meta) {
       await ctx.runMutation(internal.documents.setResumeTailorMetaInternal, { userId, ...meta });
     },
@@ -128,7 +137,13 @@ export const resumesTailor = internalAction({
     requireModelKey();
     let rank: number | undefined;
     const settingsOnce = async () => ctx.runQuery(internal.agent.fns.tailorSettings, { userId: args.userId });
-    const out = await agentTailor(
+    // Hold a document slot before any model spend, so parallel tailors at the limit cannot
+    // all run the AI; the save confirms the hold, a failure releases it.
+    const held = await ctx.runMutation(internal.agent.fns.reserveDocumentInternal, { userId: args.userId, kind: "resume" });
+    const reservation = { id: held.reservationId as Id<"documentUsage"> | undefined, saved: false };
+    let out: Awaited<ReturnType<typeof agentTailor>>;
+    try {
+    out = await agentTailor(
       {
         // Ownership: both queries throw "... not found" for another user's record.
         getResume: (id) => ctx.runQuery(internal.agent.fns.resumesGet, { userId: args.userId, id }),
@@ -138,9 +153,9 @@ export const resumesTailor = internalAction({
           rank = s.rank;
           return s;
         },
-        canGenerate: () => ctx.runQuery(internal.agent.fns.resumesCanGenerate, { userId: args.userId }),
+        canGenerate: async () => held,
         spendAi: () => spendAi(ctx, args.userId),
-        store: agentStore(ctx, args.userId, async () => rank ?? (await settingsOnce()).rank),
+        store: agentStore(ctx, args.userId, async () => rank ?? (await settingsOnce()).rank, reservation),
         setJobResumeUsed: async (id, resumeUsed) => {
           await ctx.runMutation(internal.agent.fns.jobsUpdate, { userId: args.userId, id, resumeUsed });
         },
@@ -154,6 +169,11 @@ export const resumesTailor = internalAction({
         preferences: args.preferences,
       }
     );
+    } finally {
+      if (!reservation.saved && reservation.id) {
+        await ctx.runMutation(internal.agent.fns.releaseDocumentInternal, { userId: args.userId, reservationId: reservation.id }).catch(() => undefined);
+      }
+    }
     const { result, job, baseRow } = out;
 
     return {

@@ -24,6 +24,7 @@ import { CODE_TTL_MS, RESEND_WAIT_MS, checkCode, codeFrom, hashCode, isValidEmai
 import { sendMail } from "./mail";
 import { consumeOrFailOpen } from "./rateLimit";
 import { signOutSessions } from "./authSessions";
+import { hasLiveSession } from "./authSessions";
 
 export type RequestResult =
   | { status: "sent"; email: string; expiresAt: number; resendAt: number }
@@ -70,7 +71,7 @@ export const begin = internalMutation({
   handler: async (ctx, args): Promise<RequestResult | { status: "go"; to: string; expiresAt: number; resendAt: number }> => {
     const userId = await getAuthUserId(ctx);
     const user = userId ? await ctx.db.get(userId) : null;
-    if (!userId || !user) return { status: "signedOut" };
+    if (!userId || !user || !(await hasLiveSession(ctx))) return { status: "signedOut" };
     const current = normalizeEmail(String((user as any).email ?? ""));
     const verified = typeof (user as any).emailVerificationTime === "number";
     const target = args.email === undefined ? current : normalizeEmail(args.email);
@@ -129,7 +130,7 @@ export const finish = internalMutation({
   handler: async (ctx, args): Promise<ConfirmResult & { oldEmail?: string }> => {
     const userId = await getAuthUserId(ctx);
     const user = userId ? await ctx.db.get(userId) : null;
-    if (!userId || !user) return { status: "signedOut" };
+    if (!userId || !user || !(await hasLiveSession(ctx))) return { status: "signedOut" };
     const pending = await pendingFor(ctx, userId);
     const check = checkCode(pending, args.codeHash, Date.now());
     if (!pending || check.status === "none") return { status: "none" };

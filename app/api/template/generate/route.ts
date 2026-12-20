@@ -16,6 +16,7 @@ import { canUseResumeTemplate } from '@/lib/templates';
 import type { PlanRank } from '@/convex/plans';
 import type { Id } from '@/convex/_generated/dataModel';
 import { unwrapToolResult } from '@/lib/chat/toolTrace';
+import { requireSignedIn } from '@/lib/security/session';
 
 // Runs through OpenRouter (OPENROUTER_API_KEY); the agent keeps its OpenAI model name.
 configureAgentsForOpenRouter();
@@ -33,6 +34,9 @@ const GenerateRequestSchema = z.object({
 });
 
 export async function POST(request: NextRequest) {
+  // Verified by Convex, not just present: a forged cookie gets a 401 before any work.
+  const unauthorized = await requireSignedIn();
+  if (unauthorized) return unauthorized;
   const limited = await enforceAiRateLimit(request, "ai");
   if (limited) return limited;
 

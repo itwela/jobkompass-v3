@@ -9,6 +9,7 @@ import { consumeOrFailOpen } from "../rateLimit";
 import { QUESTIONS_RULE } from "./resumeQuestions";
 import { AMBIGUOUS, INVALID } from "./resumeMove";
 import { internal } from "../_generated/api";
+import { isDocumentLimitError } from "../documentCount";
 import {
   INVALID_ACTIVITY,
   automaticRow,
@@ -147,6 +148,9 @@ async function buildArgs(route: AgentRoute, request: Request): Promise<Record<st
 
 function errorResponse(err: unknown): Response {
   { const agentErr = agentErrorData(err); if (agentErr) return fail(agentErr.status, agentErr.code, agentErr.message, agentErr.hint); }
+  if (isDocumentLimitError(err)) {
+    return fail(403, "limit_reached", "You've reached your document limit for this month.", "Upgrade your plan or wait for next month.");
+  }
   const message = err instanceof Error ? err.message : String(err);
   const isArgError = message.includes("ArgumentValidationError") || message.includes("Validator");
   if (message.includes(AMBIGUOUS)) return fail(409, "ambiguous", message.slice(message.indexOf(AMBIGUOUS)), "Pass the id instead of the name.");
@@ -167,6 +171,7 @@ const RENDER_PATHS = new Set([
   "POST /agent/resumes/generate",
   "PATCH /agent/resumes/content",
   "POST /agent/coverletters/generate",
+  "POST /agent/resumes/tailor",
 ]);
 
 function makeHandler(route: AgentRoute) {

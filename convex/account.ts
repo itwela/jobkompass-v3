@@ -21,6 +21,7 @@ import { EMAIL_CHANGE_MAIL } from "../lib/legal/copy";
 import { OPERATOR } from "../lib/legal/types";
 import { sendMail } from "./mail";
 import { forgetLimits } from "./rateLimit";
+import { isServerSecret } from "./serverSecret";
 import {
   EMAIL_TABLES,
   emailSpellings,
@@ -228,8 +229,7 @@ export const exportMessages = query({
 });
 
 function assertServerSecret(secret: string) {
-  const expected = process.env.RESUME_EXPORT_SECRET;
-  if (!expected || secret !== expected) throw new ConvexError("Not allowed");
+  if (!isServerSecret(secret)) throw new ConvexError("Not allowed");
 }
 
 /** Sign-in records and the account row. One transaction: after it, no session of theirs works. */

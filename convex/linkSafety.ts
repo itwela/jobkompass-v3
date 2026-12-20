@@ -47,8 +47,9 @@ export function checkedLink(raw: string | undefined): string | undefined {
     throw new UnsafeLinkError();
   }
   if ((parsed.protocol !== "http:" && parsed.protocol !== "https:") || !parsed.hostname) throw new UnsafeLinkError();
-  // Typed without a scheme, it must at least look like a web address ("N/A" is not one).
-  if (candidate !== trimmed && !parsed.hostname.includes(".")) throw new UnsafeLinkError();
+  // Typed without a scheme, it must at least look like a web address. Placeholder text
+  // ("N/A", "none") is not dangerous, only not a link: store no link rather than fail the save.
+  if (candidate !== trimmed && !parsed.hostname.includes(".")) return "";
   return candidate;
 }
 

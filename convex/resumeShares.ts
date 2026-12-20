@@ -3,6 +3,7 @@ import { mutation, query } from "./_generated/server";
 import type { MutationCtx } from "./_generated/server";
 import type { Doc } from "./_generated/dataModel";
 import { getAuthUserId } from "@convex-dev/auth/server";
+import { isServerSecret } from "./serverSecret";
 
 const BASE64URL = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 
@@ -55,10 +56,15 @@ export const shareResume = mutation({
   },
 });
 
-/** Public lookup for /r/<shareId>. Only resumes with a shareId are reachable. */
+/**
+ * Lookup for /r/<shareId>, which streams the PDF itself. Server-only (`serverSecret`): the
+ * storage URL returned here never expires, so a browser that could call this directly would
+ * keep the file after sharing is turned off. Only resumes with a shareId are reachable.
+ */
 export const getShared = query({
-  args: { shareId: v.string() },
-  handler: async (ctx, { shareId }) => {
+  args: { shareId: v.string(), serverSecret: v.optional(v.string()) },
+  handler: async (ctx, { shareId, serverSecret }) => {
+    if (!isServerSecret(serverSecret)) return null;
     if (!shareId || shareId.length > MAX_SHARE_ID) return null;
     const resume = await ctx.db
       .query("resumes")

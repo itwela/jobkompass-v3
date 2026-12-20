@@ -112,6 +112,8 @@ export const generateMine = action({
   handler: async (ctx, { name, ...identity }): Promise<{ id: string; key: string; name: string; identity: KeyIdentity | null; note: string }> => {
     const userId: string | null = await ctx.runQuery(api.auth.getConvexUserId, {});
     if (!userId) throw new Error("Not authenticated");
+    // A signed-out session's token still verifies until it expires; it must not mint a key.
+    if (!(await ctx.runQuery(internal.authSessions.callerHasLiveSession, {}))) throw new Error("Not authenticated");
     return mintKey(ctx, userId, name, identity);
   },
 });

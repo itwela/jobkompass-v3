@@ -5,6 +5,7 @@ import { ConvexHttpClient } from 'convex/browser';
 import { api } from '@/convex/_generated/api';
 import { isValidResumeTemplateId } from '@/lib/templates';
 import type { Id } from '@/convex/_generated/dataModel';
+import { requireSignedIn } from '@/lib/security/session';
 
 export const maxDuration = 300;
 
@@ -23,6 +24,9 @@ export const maxDuration = 300;
  */
 export async function POST(req: Request) {
   try {
+    // Verified by Convex, not just present: a forged cookie gets a 401 before any work.
+    const unauthorized = await requireSignedIn();
+    if (unauthorized) return unauthorized;
     const { resumeId, templateId } = (await req.json()) as {
       resumeId?: string;
       templateId?: string;
@@ -72,7 +76,11 @@ export async function POST(req: Request) {
       );
     }
 
-    const origin = new URL(req.url).origin;
+    // The export secret goes with this request: send it only to the app's own configured
+    // address in production, never to an origin taken from the incoming request.
+    const origin = process.env.NODE_ENV === 'production' && process.env.NEXT_PUBLIC_APP_URL
+      ? process.env.NEXT_PUBLIC_APP_URL.replace(/\/+$/, '')
+      : new URL(req.url).origin;
     const exportRes = await fetch(`${origin}/api/resume/export/${templateId}`, {
       method: 'POST',
       headers: {

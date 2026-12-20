@@ -87,3 +87,29 @@ export async function hadSubscriptionByEmail(stripe: Stripe, email: string | und
   }
   return false;
 }
+
+/**
+ * Whether another customer with this address has a subscription that is still running: an
+ * older customer made before customers carried metadata.userId, whose webhook row is missing.
+ * Checkout refuses then, rather than sell the same person a second subscription. It never
+ * gives the caller access to that customer.
+ */
+export async function liveSubscriptionByEmail(
+  stripe: Stripe,
+  email: string | undefined,
+  skipCustomerId: string,
+  liveStatuses: ReadonlySet<string>,
+): Promise<boolean> {
+  if (!email) return false;
+  try {
+    const customers = await stripe.customers.list({ email, limit: 5 });
+    for (const c of customers.data) {
+      if (c.id === skipCustomerId) continue;
+      const subs = await stripe.subscriptions.list({ customer: c.id, status: "all", limit: 10 });
+      if (subs.data.some((sub) => liveStatuses.has(sub.status))) return true;
+    }
+  } catch (e) {
+    console.error("[Billing] Live-subscription lookup by email failed:", e);
+  }
+  return false;
+}

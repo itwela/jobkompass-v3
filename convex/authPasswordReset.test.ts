@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const { consumeOrFailOpen } = vi.hoisted(() => ({ consumeOrFailOpen: vi.fn() }));
 vi.mock("./rateLimit", () => ({ consumeOrFailOpen }));
 
-import { ResendOTPPasswordReset, passwordResetLimitKey } from "./authPasswordReset";
+import { ResendOTPPasswordReset, mayEmailResetCode, passwordResetLimitKey } from "./authPasswordReset";
 
 type Send = (params: any, ctx?: unknown) => Promise<void>;
 const send = (ResendOTPPasswordReset as any).options.sendVerificationRequest as Send;
@@ -28,17 +28,21 @@ describe("password reset email throttle", () => {
     expect(key).not.toContain("person");
   });
 
-  it("sends while under the limit", async () => {
+  it("allows a reset while under the limit", async () => {
     consumeOrFailOpen.mockResolvedValue({ ok: true, retryAfter: 0 });
-    await send(params("person@example.com"), actionCtx);
+    await expect(mayEmailResetCode(actionCtx, "person@example.com")).resolves.toBe(true);
     expect(consumeOrFailOpen).toHaveBeenCalledWith(actionCtx, "passwordReset", await passwordResetLimitKey("person@example.com"));
-    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it("sends nothing past the limit and returns exactly like a send", async () => {
+  it("refuses past the limit (checked by the authorize wrapper before any code is replaced)", async () => {
     consumeOrFailOpen.mockResolvedValue({ ok: false, retryAfter: 60_000 });
-    await expect(send(params("person@example.com"), actionCtx)).resolves.toBeUndefined();
-    expect(fetchMock).not.toHaveBeenCalled();
+    await expect(mayEmailResetCode(actionCtx, "person@example.com")).resolves.toBe(false);
+  });
+
+  it("the email sender itself no longer spends the limit", async () => {
+    await send(params("person@example.com"), actionCtx);
+    expect(consumeOrFailOpen).not.toHaveBeenCalled();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it("still sends when no action ctx is passed (fail open, logged)", async () => {

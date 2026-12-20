@@ -5,9 +5,9 @@ import { query, internalQuery, mutation, type MutationCtx } from "./_generated/s
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { ConvexError, v } from "convex/values";
 import { Id } from "./_generated/dataModel";
-import { ResendOTPPasswordReset } from "./authPasswordReset";
+import { mayEmailResetCode, ResendOTPPasswordReset } from "./authPasswordReset";
 import { decideLink, takeoverCleanup, EMAIL_TAKEN_MESSAGE } from "./authLinking";
-import { deleteAuthAccount, signOutSessions } from "./authSessions";
+import { lockPasswordAccount, signOutSessions } from "./authSessions";
 import { planRankForUser } from "./usage";
 import { canUseResumeTemplate, isValidResumeTemplateId, resolveResumeTemplateId } from "../lib/templates";
 import type { PlanRank } from "./plans";
@@ -41,8 +41,14 @@ async function stripUnprovenAccess(db: MutationCtx["db"], user: any, email: stri
     email,
     accounts: accounts.map((a) => ({ id: a._id, provider: a.provider, emailVerified: a.emailVerified ?? null })),
   });
-  for (const id of plan.removeAccountIds) await deleteAuthAccount(db, id as Id<"authAccounts">);
-  if (plan.signOutEverywhere) await signOutSessions(db, userId);
+  // Password sign-ins are locked, not deleted, so a real owner can reset back into theirs.
+  for (const id of plan.removeAccountIds) await lockPasswordAccount(db, id as Id<"authAccounts">);
+  if (plan.signOutEverywhere) {
+    await signOutSessions(db, userId);
+    // An email change the stranger started must not complete after the owner arrives.
+    const pendingChanges = await db.query("emailChanges").withIndex("by_user", (q) => q.eq("userId", userId)).collect();
+    for (const row of pendingChanges) await db.delete(row._id);
+  }
   if (plan.revokeKeys) {
     const now = Date.now();
     const keyOwners = [...new Set([String(user.convex_user_id || userId), String(userId)])];
@@ -54,7 +60,7 @@ async function stripUnprovenAccess(db: MutationCtx["db"], user: any, email: stri
     }
   }
   if (plan.removeAccountIds.length || plan.signOutEverywhere) {
-    console.log(`[Auth] Google linked into unverified account ${userId}: removed ${plan.removeAccountIds.length} password sign-in(s), signed out all sessions, revoked keys`);
+    console.log(`[Auth] Google linked into unverified account ${userId}: locked ${plan.removeAccountIds.length} password sign-in(s), signed out all sessions, revoked keys`);
   }
 }
 
@@ -84,6 +90,14 @@ function passwordProvider() {
   const inner = options?.authorize;
   if (options && typeof inner === "function") {
     options.authorize = async (params, ctx) => {
+      // Throttle reset requests before Convex Auth deletes the current code and makes a new
+      // one. Past the limit nothing changes, and the caller sees the same answer as a send.
+      if (params?.flow === "reset" && typeof params?.email === "string") {
+        if (!(await mayEmailResetCode(ctx, params.email))) {
+          console.warn("[Auth] Password reset not started: hourly limit for this address reached");
+          return null;
+        }
+      }
       try {
         return await inner(params, ctx);
       } catch (error) {

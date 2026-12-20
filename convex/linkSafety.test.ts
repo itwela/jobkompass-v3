@@ -30,10 +30,14 @@ describe("checkedLink", () => {
       "/relative/path",
       "//evil.example.com",
       "https://",
-      "N/A",
     ]) {
       expect(() => checkedLink(bad), bad).toThrow(/http/);
     }
+  });
+
+  it("stores no link for placeholder text instead of failing the save", () => {
+    expect(checkedLink("N/A")).toBe("");
+    expect(checkedLink("none")).toBe("");
   });
 
   it("leaves an update without a link alone", () => {

@@ -33,7 +33,7 @@ export const RATE_LIMITS = {
   /** Agent API calls that render a PDF (LaTeX compile + storage). Keyed by user id. */
   agentRender: { kind: "token bucket", rate: 30, period: HOUR, capacity: 6 },
   /** File upload URLs handed to a signed-in browser. Keyed by user id. */
-  upload: { kind: "token bucket", rate: 60, period: HOUR, capacity: 20 },
+  upload: { kind: "token bucket", rate: 600, period: HOUR, capacity: 60 },
   /** Password-reset emails. Keyed by a hash of the address. */
   passwordReset: { kind: "fixed window", rate: 6, period: HOUR },
 } satisfies Record<string, RateLimitConfig>;

@@ -3,6 +3,7 @@ import { action, internalAction, mutation, query, internalQuery, internalMutatio
 import type { Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
 import { getAuthUserId } from "@convex-dev/auth/server";
+import { hasLiveSession } from "./authSessions";
 import {
   hasLegacyKeyShape,
   isLegacyStoredKey,
@@ -48,7 +49,7 @@ export const storeNew = internalMutation({
   args: { stored: v.string() },
   handler: async (ctx, args) => {
     const convexUserId = await currentConvexUserId(ctx);
-    if (!convexUserId) throw new Error("Not authenticated");
+    if (!convexUserId || !(await hasLiveSession(ctx))) throw new Error("Not authenticated");
 
     // Revoke any existing keys for this user
     const existingKeys = await ctx.db

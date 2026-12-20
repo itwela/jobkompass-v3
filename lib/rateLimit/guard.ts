@@ -39,17 +39,28 @@ export async function enforceAiRateLimit(
     return null;
   }
 
+  const args = { bucket, anonymousKey: anonymousKeyFromHeaders(request.headers), serverSecret };
   try {
     const client = new ConvexHttpClient(convexUrl);
     const token = await convexAuthNextjsToken().catch(() => null);
-    if (token) client.setAuth(token);
-    else client.clearAuth();
-
-    const result = await client.mutation(consumeRef, {
-      bucket,
-      anonymousKey: anonymousKeyFromHeaders(request.headers),
-      serverSecret,
-    });
+    let result: ConsumeResult;
+    if (token) {
+      client.setAuth(token);
+      try {
+        result = await client.mutation(consumeRef, args);
+      } catch (authError) {
+        // The cookie only proves a token is present, not that it is valid: Convex rejects a
+        // forged or expired one. Fall back to the IP bucket instead of failing open, or a
+        // fake cookie would switch the limiter off.
+        const name = authError instanceof Error ? authError.name : "Error";
+        console.warn(`Rate limiter: session token rejected (${name}); limiting by IP.`);
+        client.clearAuth();
+        result = await client.mutation(consumeRef, args);
+      }
+    } else {
+      client.clearAuth();
+      result = await client.mutation(consumeRef, args);
+    }
     if (result?.ok !== false) return null;
 
     const seconds = retryAfterSeconds(result.retryAfter);

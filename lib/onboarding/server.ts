@@ -3,6 +3,7 @@ import { convexAuthNextjsToken } from "@convex-dev/auth/nextjs/server";
 import { generateResumeLatex } from "@/lib/resume/generators";
 import type { ResumeContent } from "@/lib/resume/types";
 import { latexServiceHeaders } from "@/lib/security/latexService";
+import { api } from "@/convex/_generated/api";
 
 /** A Convex client acting as the signed-in caller, or null when nobody is signed in. */
 export async function convexForCaller(): Promise<ConvexHttpClient | null> {
@@ -11,7 +12,10 @@ export async function convexForCaller(): Promise<ConvexHttpClient | null> {
   if (!url || !token) return null;
   const client = new ConvexHttpClient(url);
   client.setAuth(token);
-  return client;
+  // The cookie only proves a token is present. Convex verifies it: a forged or expired
+  // token throws here, and an unknown user comes back null.
+  const user = await client.query(api.auth.currentUser, {}).catch(() => null);
+  return user ? client : null;
 }
 
 function latexServiceUrl(): string | null {
