@@ -76,6 +76,11 @@ export async function POST(
       }
       const convexClient = new ConvexHttpClient(convexUrl);
       convexClient.setAuth(convexToken);
+      // Verified by Convex (live session, real user), not just a cookie that is present.
+      const sessionUser = await convexClient.query(api.auth.currentUser, {}).catch(() => null);
+      if (!sessionUser) {
+        return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+      }
       // Resolved from the session, never from the body.
       callerRank = coerceRank(await convexClient.query(api.usage.currentPlanRank, {}));
       // Each call is a LaTeX compile: browser callers spend the signed-in render budget.

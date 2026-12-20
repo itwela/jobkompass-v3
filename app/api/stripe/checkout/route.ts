@@ -62,7 +62,11 @@ export async function POST(request: NextRequest) {
     if (entry.mode === "subscription" && liveInStripe) {
       return NextResponse.json({ portalUrl: await switchPlanUrl(stripe, customer.id, history.data, entry.priceId, `${baseUrl}/app`) });
     }
-    if (entry.mode === "subscription" && (await liveSubscriptionByEmail(stripe, caller.email, customer.id, LIVE_STATUSES))) {
+    const otherLive = entry.mode === "subscription" ? await liveSubscriptionByEmail(stripe, caller.email, customer.id, LIVE_STATUSES) : false;
+    if (otherLive === "unknown") {
+      return NextResponse.json({ error: "We couldn't check your billing history. Try again in a minute." }, { status: 503 });
+    }
+    if (otherLive) {
       return NextResponse.json(
         { error: "This email already has a running JobKompass subscription. Contact support so we can connect it to your account." },
         { status: 409 },

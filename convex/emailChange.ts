@@ -191,7 +191,7 @@ export const confirm = action({
 export const cancel = mutation({
   args: {},
   handler: async (ctx) => {
-    const userId = await getAuthUserId(ctx);
+    const userId = (await hasLiveSession(ctx)) ? await getAuthUserId(ctx) : null;
     const pending = userId ? await pendingFor(ctx, userId) : null;
     if (pending) await ctx.db.delete(pending._id);
     return { cancelled: !!pending };

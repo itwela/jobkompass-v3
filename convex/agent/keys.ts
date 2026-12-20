@@ -10,6 +10,7 @@ import {
 import { api, internal } from "../_generated/api";
 import { getAuthUserId } from "@convex-dev/auth/server";
 import type { ActionCtx, QueryCtx, MutationCtx } from "../_generated/server";
+import { hasLiveSession } from "../authSessions";
 import {
   KEY_NOT_FOUND,
   assertCanMintKeys,
@@ -90,13 +91,14 @@ async function mintKey(
   ctx: ActionCtx,
   userId: string,
   name: string | undefined,
-  raw: KeyIdentity
+  raw: KeyIdentity,
+  requireLiveSession = false
 ): Promise<{ id: string; key: string; name: string; identity: KeyIdentity | null; note: string }> {
   const key = newPlaintextKey();
   const keyHash = await sha256Hex(key);
   const identity = cleanKeyIdentity(raw);
   const cleanName = name?.trim() || "cli";
-  const id: string = await ctx.runMutation(internal.agent.keys.insert, { userId, name: cleanName, keyHash, ...identity });
+  const id: string = await ctx.runMutation(internal.agent.keys.insert, { userId, name: cleanName, keyHash, requireLiveSession, ...identity });
   return { id, key, name: cleanName, identity: isScoped(identity) ? identity : null, note: SAVE_NOTE };
 }
 
@@ -112,9 +114,8 @@ export const generateMine = action({
   handler: async (ctx, { name, ...identity }): Promise<{ id: string; key: string; name: string; identity: KeyIdentity | null; note: string }> => {
     const userId: string | null = await ctx.runQuery(api.auth.getConvexUserId, {});
     if (!userId) throw new Error("Not authenticated");
-    // A signed-out session's token still verifies until it expires; it must not mint a key.
-    if (!(await ctx.runQuery(internal.authSessions.callerHasLiveSession, {}))) throw new Error("Not authenticated");
-    return mintKey(ctx, userId, name, identity);
+    // Browser path: the insert re-checks that this session still exists.
+    return mintKey(ctx, userId, name, identity, true);
   },
 });
 
@@ -170,8 +171,11 @@ export const MAX_ACTIVE_KEYS = 25;
 export const KEY_LIMIT = "Key limit reached";
 
 export const insert = internalMutation({
-  args: { userId: v.string(), name: v.string(), keyHash: v.string(), ...identityArgs },
-  handler: async (ctx, args) => {
+  args: { userId: v.string(), name: v.string(), keyHash: v.string(), requireLiveSession: v.optional(v.boolean()), ...identityArgs },
+  handler: async (ctx, { requireLiveSession, ...args }) => {
+    // Browser-minted keys: the session is checked in the same transaction as the insert, so a
+    // sign-out (or Google-link cleanup) between check and insert cannot be raced.
+    if (requireLiveSession && !(await hasLiveSession(ctx))) throw new Error("Not authenticated");
     const rows = await ctx.db
       .query("agentApiKeys")
       .withIndex("by_user", (q) => q.eq("userId", args.userId))

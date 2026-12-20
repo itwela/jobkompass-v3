@@ -6,7 +6,7 @@
  * for it. With the refresh tokens gone the client cannot get a new access token; an
  * access token already issued stays valid until it expires (Convex Auth's JWTs last 1 hour).
  */
-import { getAuthSessionId } from "@convex-dev/auth/server";
+import { getAuthSessionId, getAuthUserId } from "@convex-dev/auth/server";
 import type { Id } from "./_generated/dataModel";
 import { internalQuery, type MutationCtx, type QueryCtx } from "./_generated/server";
 
@@ -71,10 +71,10 @@ export async function lockPasswordAccount(db: Db, accountId: Id<"authAccounts">)
  * anything that mints lasting access (API keys, an email change) checks this as well.
  */
 export async function hasLiveSession(ctx: QueryCtx | MutationCtx): Promise<boolean> {
-  const sessionId = await getAuthSessionId(ctx);
-  if (!sessionId) return false;
+  const [sessionId, userId] = await Promise.all([getAuthSessionId(ctx), getAuthUserId(ctx)]);
+  if (!sessionId || !userId) return false;
   const session = await ctx.db.get(sessionId);
-  return !!session && (typeof session.expirationTime !== "number" || session.expirationTime > Date.now());
+  return !!session && session.userId === userId && typeof session.expirationTime === "number" && session.expirationTime > Date.now();
 }
 
 /** For actions: auth carries over to ctx.runQuery. */

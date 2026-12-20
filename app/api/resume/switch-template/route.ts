@@ -78,9 +78,12 @@ export async function POST(req: Request) {
 
     // The export secret goes with this request: send it only to the app's own configured
     // address in production, never to an origin taken from the incoming request.
-    const origin = process.env.NODE_ENV === 'production' && process.env.NEXT_PUBLIC_APP_URL
-      ? process.env.NEXT_PUBLIC_APP_URL.replace(/\/+$/, '')
-      : new URL(req.url).origin;
+    const configuredOrigin = process.env.NEXT_PUBLIC_APP_URL?.replace(/\/+$/, '');
+    if (process.env.NODE_ENV === 'production' && !configuredOrigin) {
+      console.error('switch-template: NEXT_PUBLIC_APP_URL is not set; refusing to forward the export secret.');
+      return NextResponse.json({ error: 'Export not configured' }, { status: 500 });
+    }
+    const origin = process.env.NODE_ENV === 'production' ? configuredOrigin! : new URL(req.url).origin;
     const exportRes = await fetch(`${origin}/api/resume/export/${templateId}`, {
       method: 'POST',
       headers: {

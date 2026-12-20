@@ -99,17 +99,21 @@ export async function liveSubscriptionByEmail(
   email: string | undefined,
   skipCustomerId: string,
   liveStatuses: ReadonlySet<string>,
-): Promise<boolean> {
+): Promise<boolean | "unknown"> {
   if (!email) return false;
   try {
-    const customers = await stripe.customers.list({ email, limit: 5 });
+    const customers = await stripe.customers.list({ email, limit: 100 });
     for (const c of customers.data) {
       if (c.id === skipCustomerId) continue;
-      const subs = await stripe.subscriptions.list({ customer: c.id, status: "all", limit: 10 });
-      if (subs.data.some((sub) => liveStatuses.has(sub.status))) return true;
+      for (const status of liveStatuses) {
+        const subs = await stripe.subscriptions.list({ customer: c.id, status: status as Stripe.SubscriptionListParams.Status, limit: 1 });
+        if (subs.data.length > 0) return true;
+      }
     }
+    return false;
   } catch (e) {
+    // Unknown is not "none": the caller refuses checkout rather than risk a second subscription.
     console.error("[Billing] Live-subscription lookup by email failed:", e);
+    return "unknown";
   }
-  return false;
 }

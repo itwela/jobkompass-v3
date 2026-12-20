@@ -7,7 +7,7 @@ import { ConvexError, v } from "convex/values";
 import { Id } from "./_generated/dataModel";
 import { mayEmailResetCode, ResendOTPPasswordReset } from "./authPasswordReset";
 import { decideLink, takeoverCleanup, EMAIL_TAKEN_MESSAGE } from "./authLinking";
-import { lockPasswordAccount, signOutSessions } from "./authSessions";
+import { hasLiveSession, lockPasswordAccount, signOutSessions } from "./authSessions";
 import { planRankForUser } from "./usage";
 import { canUseResumeTemplate, isValidResumeTemplateId, resolveResumeTemplateId } from "../lib/templates";
 import type { PlanRank } from "./plans";
@@ -178,6 +178,9 @@ export const currentUser = query({
 
     const userId = await getAuthUserId(ctx);
     const user = userId ? await ctx.db.get(userId) : null;
+    // A token outlives sign-out by up to an hour: no user row, or no live session row,
+    // means signed out. Server routes use this query as their "is this a real session" check.
+    if (!user || !(await hasLiveSession(ctx))) return null;
 
     // Ensure convex_user_id is set
     const convexUserId = (user as any)?.convex_user_id || userId;
