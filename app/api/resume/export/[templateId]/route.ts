@@ -78,8 +78,8 @@ export async function POST(
       convexClient.setAuth(convexToken);
       // Resolved from the session, never from the body.
       callerRank = coerceRank(await convexClient.query(api.usage.currentPlanRank, {}));
-      // Each call is a LaTeX compile: browser callers share the signed-in AI budget.
-      const limited = await enforceAiRateLimit(req as NextRequest, 'ai');
+      // Each call is a LaTeX compile: browser callers spend the signed-in render budget.
+      const limited = await enforceAiRateLimit(req as NextRequest, 'render');
       if (limited) return limited;
     }
 

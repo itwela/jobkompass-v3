@@ -22,6 +22,12 @@ export const RATE_LIMITS = {
   emailAgent: { kind: "token bucket", rate: 40, period: HOUR, capacity: 8 },
   /** Email change and verification codes. Keyed by user id: caps how many emails one account can trigger. */
   emailCode: { kind: "fixed window", rate: 5, period: HOUR },
+  /**
+   * PDF renders a signed-in browser asks for (resume editor autosave, template switch, cover
+   * letter export). No model call, only a compile, so far looser than `ai`: autosave fires
+   * every few seconds of editing.
+   */
+  render: { kind: "token bucket", rate: 600, period: HOUR, capacity: 60 },
   /** Every agent API (/agent/*) call. Keyed by user id. Generous: CLI scripts batch. */
   agent: { kind: "token bucket", rate: 600, period: HOUR, capacity: 60 },
   /** Agent API calls that render a PDF (LaTeX compile + storage). Keyed by user id. */
@@ -29,7 +35,7 @@ export const RATE_LIMITS = {
   /** File upload URLs handed to a signed-in browser. Keyed by user id. */
   upload: { kind: "token bucket", rate: 60, period: HOUR, capacity: 20 },
   /** Password-reset emails. Keyed by a hash of the address. */
-  passwordReset: { kind: "fixed window", rate: 3, period: HOUR },
+  passwordReset: { kind: "fixed window", rate: 6, period: HOUR },
 } satisfies Record<string, RateLimitConfig>;
 
 export type BucketName = keyof typeof RATE_LIMITS;
@@ -77,7 +83,7 @@ export function isQueueTicket(value: unknown): value is string {
 }
 
 /** Buckets a Next route may ask for. The mutation picks the real bucket from auth. */
-export type ClientBucket = "ai" | "freeResume";
+export type ClientBucket = "ai" | "freeResume" | "render";
 
 export const RATE_LIMIT_FRIENDLY =
   "Too many AI requests. Try again in a few minutes.";
@@ -109,7 +115,7 @@ export function resolvePublicConsume(input: {
     return { bucket: "freeResume", key: anonymousKey };
   }
   const userKey = sanitizeUserKey(input.userId);
-  if (userKey) return { bucket: "ai", key: userKey };
+  if (userKey) return { bucket: input.bucket === "render" ? "render" : "ai", key: userKey };
   return { bucket: "anonymousAi", key: anonymousKey };
 }
 

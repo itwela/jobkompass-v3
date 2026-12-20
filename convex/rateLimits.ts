@@ -16,7 +16,7 @@ import { assertServerSecret } from "./serverSecret";
  */
 export const consume = mutation({
   args: {
-    bucket: v.union(v.literal("ai"), v.literal("freeResume")),
+    bucket: v.union(v.literal("ai"), v.literal("freeResume"), v.literal("render")),
     anonymousKey: v.optional(v.string()),
     serverSecret: v.string(),
   },

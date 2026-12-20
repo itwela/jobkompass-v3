@@ -50,7 +50,7 @@ export async function POST(req: NextRequest) {
             if (!user) {
                 return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
             }
-            const limited = await enforceAiRateLimit(req, 'ai');
+            const limited = await enforceAiRateLimit(req, 'render');
             if (limited) return limited;
         }
 

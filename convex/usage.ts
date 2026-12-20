@@ -1,10 +1,11 @@
-import { query, mutation, type QueryCtx } from "./_generated/server";
+import { query, mutation, internalMutation, type QueryCtx } from "./_generated/server";
 import type { Id } from "./_generated/dataModel";
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { v } from "convex/values";
 import { jobLimitFor, planRank, PLAN_SPECS } from "./plans";
 import {
   checkDocumentQuota,
+  expireReservationRow,
   documentUsageFor,
   ownerKeysFor,
   releaseReservation,
@@ -218,5 +219,13 @@ export const canAddJob = query({
     }
 
     return { allowed: true, used, limit, planId, planLabel, subscriptionStatus: status };
+  },
+});
+
+/** Scheduled by every reservation: removes it if it was never confirmed (convex/documentUsage.ts). */
+export const expireReservation = internalMutation({
+  args: { reservationId: v.id("documentUsage") },
+  handler: async (ctx, { reservationId }) => {
+    await expireReservationRow(ctx, reservationId);
   },
 });

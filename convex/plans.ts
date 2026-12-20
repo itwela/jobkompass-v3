@@ -72,9 +72,10 @@ const ACTIVE_STATUSES = new Set(["active", "trialing"]);
  * - `past_due` counts as live for this long after `currentPeriodEnd`: a failed card retry
  *   should not kill someone's access for the days Stripe spends retrying, but it must not
  *   stay paid forever either.
- * - Any subscription row whose period ended longer ago than this is not live, whatever its
- *   status says: Stripe moves the period forward on every renewal, so a row this stale
- *   means a missed or never-sent webhook, not a paying customer.
+ * - A `trialing` row whose period ended longer ago than this is not live: the trial either
+ *   converted (a webhook would have said so) or lapsed.
+ * - An `active` row is trusted whatever its period says. A missed renewal webhook must not
+ *   demote a paying customer; cancellation arrives as its own status change.
  */
 export const SUBSCRIPTION_GRACE_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -94,10 +95,11 @@ export function hasLiveSubscription(sub: PlanSubscriptionLike | null | undefined
   const status = (sub?.status ?? "").toLowerCase();
   const end = periodEndOf(sub);
   const graceOver = end !== null && now > end + SUBSCRIPTION_GRACE_MS;
-  if (graceOver) return false;
   // An empty status on a paid plan is honored: older subscription rows were
   // written without one.
-  if (status === "" || ACTIVE_STATUSES.has(status)) return true;
+  if (status === "" || status === "active") return true;
+  if (graceOver) return false;
+  if (ACTIVE_STATUSES.has(status)) return true;
   // past_due: only within the grace. A row with no period end gets none.
   return status === "past_due" && end !== null;
 }

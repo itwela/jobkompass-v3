@@ -64,6 +64,8 @@ http.route({
         keyRecord = await ctx.runQuery(internal.extensionApiKeys.lookupByKey, { key: stored });
         if (!keyRecord && hasLegacyKeyShape(apiKey)) {
           keyRecord = await ctx.runMutation(internal.extensionApiKeys.lookupLegacyAndMigrate, { presented: apiKey, stored });
+          // A concurrent first request may have just migrated this row to the hash.
+          if (!keyRecord) keyRecord = await ctx.runQuery(internal.extensionApiKeys.lookupByKey, { key: stored });
         }
       }
       if (!keyRecord) {
@@ -128,9 +130,11 @@ http.route({
       );
     } catch (error: any) {
       console.error("Extension saveJob error:", error);
-
-      const message = error.message || "Failed to save job listing";
-      const errorStatus = message.includes("Job limit") ? 429 : 500;
+      // The job-limit message is meant for the user; anything else stays in the logs.
+      const raw = String(error?.message ?? "");
+      const isJobLimit = raw.includes("Job limit");
+      const message = isJobLimit ? raw.slice(raw.indexOf("Job limit")) : "Failed to save job listing";
+      const errorStatus = isJobLimit ? 429 : 500;
 
       return new Response(
         JSON.stringify({ success: false, error: message }),

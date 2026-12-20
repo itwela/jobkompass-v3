@@ -27,10 +27,10 @@ describe("rate limit config", () => {
     expect(RATE_LIMITS.extension.rate).toBeLessThanOrEqual(15);
     expect(RATE_LIMITS.emailAgent.rate).toBeLessThanOrEqual(40);
     expect(RATE_LIMITS.emailCode).toMatchObject({ kind: "fixed window", rate: 5, period: HOUR });
-    expect(RATE_LIMITS.passwordReset).toMatchObject({ kind: "fixed window", rate: 3, period: HOUR });
+    expect(RATE_LIMITS.passwordReset).toMatchObject({ kind: "fixed window", rate: 6, period: HOUR });
     expect(RATE_LIMITS.agentRender.rate).toBeLessThanOrEqual(30);
     expect(Object.keys(RATE_LIMITS).sort()).toEqual(
-      ["agent", "agentRender", "ai", "anonymousAi", "emailAgent", "emailCode", "extension", "freeResume", "passwordReset", "upload"].sort(),
+      ["agent", "agentRender", "ai", "render", "anonymousAi", "emailAgent", "emailCode", "extension", "freeResume", "passwordReset", "upload"].sort(),
     );
   });
 

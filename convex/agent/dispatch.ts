@@ -1,6 +1,6 @@
 import type { HttpRouter } from "convex/server";
 import { httpAction } from "../_generated/server";
-import { AgentError, authenticate, type AuthedKey } from "./auth";
+import { AgentError, agentErrorData, authenticate, type AuthedKey } from "./auth";
 import { KEY_FORBIDDEN } from "./keyIdentity";
 import { KEY_LIMIT } from "./keys";
 import { agentRoutes, type AgentRoute, type ParamSpec } from "./routes";
@@ -146,7 +146,7 @@ async function buildArgs(route: AgentRoute, request: Request): Promise<Record<st
 }
 
 function errorResponse(err: unknown): Response {
-  if (err instanceof AgentError) return fail(err.status, err.code, err.message, err.hint);
+  { const agentErr = agentErrorData(err); if (agentErr) return fail(agentErr.status, agentErr.code, agentErr.message, agentErr.hint); }
   const message = err instanceof Error ? err.message : String(err);
   const isArgError = message.includes("ArgumentValidationError") || message.includes("Validator");
   if (message.includes(AMBIGUOUS)) return fail(409, "ambiguous", message.slice(message.indexOf(AMBIGUOUS)), "Pass the id instead of the name.");
@@ -184,7 +184,9 @@ function makeHandler(route: AgentRoute) {
       const limit = await consumeOrFailOpen(ctx, bucket, userId);
       if (!limit.ok) {
         const retry = Math.max(1, Math.ceil((limit.retryAfter || 1000) / 1000));
-        return fail(429, "rate_limited", `Too many requests. Try again in ${retry}s.`, "Slow down; limits are per account.");
+        const limitedResponse = fail(429, "rate_limited", `Too many requests. Try again in ${retry}s.`, "Slow down; limits are per account.");
+        limitedResponse.headers.set("Retry-After", String(retry));
+        return limitedResponse;
       }
     }
     // The key's identity wins over anything the request says about itself.
@@ -236,7 +238,7 @@ export function registerAgentRoutes(http: HttpRouter): void {
         const key = await authenticate(ctx, request);
         return ok(pingBody(key));
       } catch (err) {
-        if (err instanceof AgentError) return fail(err.status, err.code, err.message, err.hint);
+        { const agentErr = agentErrorData(err); if (agentErr) return fail(agentErr.status, agentErr.code, agentErr.message, agentErr.hint); }
         throw err;
       }
     }),
@@ -257,7 +259,7 @@ export function registerAgentRoutes(http: HttpRouter): void {
           workflows: { resumeQuestions: RESUME_QUESTIONS_WORKFLOW },
         });
       } catch (err) {
-        if (err instanceof AgentError) return fail(err.status, err.code, err.message, err.hint);
+        { const agentErr = agentErrorData(err); if (agentErr) return fail(agentErr.status, agentErr.code, agentErr.message, agentErr.hint); }
         throw err;
       }
     }),

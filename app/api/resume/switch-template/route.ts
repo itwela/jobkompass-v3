@@ -1,4 +1,5 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
+import { enforceAiRateLimit } from '@/lib/rateLimit/guard';
 import { convexAuthNextjsToken } from '@convex-dev/auth/nextjs/server';
 import { ConvexHttpClient } from 'convex/browser';
 import { api } from '@/convex/_generated/api';
@@ -47,6 +48,8 @@ export async function POST(req: Request) {
     }
     const convex = new ConvexHttpClient(convexUrl);
     convex.setAuth(convexToken);
+    const limited = await enforceAiRateLimit(req as NextRequest, 'render');
+    if (limited) return limited;
 
     // Ownership is enforced by getResume itself.
     const resume = await convex.query(api.documents.getResume, {

@@ -483,8 +483,11 @@ const jakeCoverLetterTemplatePath = path.join(process.cwd(), 'templates/coverlet
             savedResumeId = await convexClient.mutation(api.documents.saveGeneratedResumeWithFile, { ...counted, tailoring });
           } catch (e) {
             if (isDocumentLimitError(e)) throw e;
-            // A deployment without the optional `tailoring` field rejects the argument;
-            // the resume still saves, and the tool result carries the summary.
+            // Only retry when the deployment rejected the `tailoring` argument itself. Any other
+            // failure (network, timeout) may have committed the first save; retrying it would
+            // save the resume twice and charge the quota twice.
+            const msg = e instanceof Error ? e.message : String(e);
+            if (!/ArgumentValidationError|extra field|Object contains extra field/i.test(msg)) throw e;
             console.warn(`[${toolExecutionId}] [RESUME_TOOL] saving without tailoring field`, e instanceof Error ? e.message.slice(0, 160) : e);
             savedResumeId = await convexClient.mutation(api.documents.saveGeneratedResumeWithFile, counted);
           }

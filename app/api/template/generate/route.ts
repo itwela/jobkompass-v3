@@ -15,6 +15,7 @@ import { isDocumentLimitError } from '@/convex/documentCount';
 import { canUseResumeTemplate } from '@/lib/templates';
 import type { PlanRank } from '@/convex/plans';
 import type { Id } from '@/convex/_generated/dataModel';
+import { unwrapToolResult } from '@/lib/chat/toolTrace';
 
 // Runs through OpenRouter (OPENROUTER_API_KEY); the agent keeps its OpenAI model name.
 configureAgentsForOpenRouter();
@@ -447,17 +448,23 @@ ${resumePreferences.length > 0 && templateType === 'resume' ? `\nRESUME PREFEREN
     // Check if the tool result indicates success
     const generationToolCall = toolCalls.find((call: {name: string, result?: any}) => call.name === generationToolName);
     
-    if (generationToolCall?.result && typeof generationToolCall.result === 'object' && 'success' in generationToolCall.result) {
-      if (!generationToolCall.result.success) {
-        return NextResponse.json(
-          {
-            success: false,
-            error: generationToolCall.result.error || 'Failed to generate document',
-            message: generationToolCall.result.message || 'Document generation failed',
-          },
-          { status: 500 }
-        );
-      }
+    // The SDK wraps tool output ({type, text} with JSON inside), so unwrap before reading it.
+    // Only an explicit success counts: a save that failed (limit reached, storage error) must
+    // not be reported to My Jobs as a ready document.
+    // The model may retry the tool; any successful call means the document was saved.
+    const generationResults = toolCalls.filter((c) => c.name === generationToolName).map((c) => unwrapToolResult(c.result));
+    const toolResult = generationResults.find((r) => r.success === true) ?? generationResults[generationResults.length - 1] ?? unwrapToolResult(generationToolCall?.result);
+    if (toolResult.success !== true) {
+      const limitReached = toolResult.limitReached === true || /limit/i.test(String(toolResult.error ?? ''));
+      return NextResponse.json(
+        {
+          success: false,
+          error: limitReached ? 'Document limit reached' : 'Failed to generate document',
+          message: typeof toolResult.message === 'string' ? toolResult.message : 'Document generation failed',
+          ...(limitReached ? { limitReached: true } : {}),
+        },
+        { status: limitReached ? 403 : 500 }
+      );
     }
 
     return NextResponse.json({

@@ -19,6 +19,7 @@
 import { ConvexError } from "convex/values";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
+import { internal } from "./_generated/api";
 import { effectivePlanId, planLimits } from "./plans";
 import {
   DOCUMENT_LIMIT_CODE,
@@ -137,6 +138,21 @@ function isLivePending(row: Doc<"documentUsage"> | null, keys: string[], now: nu
   return !!row && keys.includes(row.userId) && typeof row.pendingUntil === "number" && row.pendingUntil > now;
 }
 
+/**
+ * Deletes a hold once it can no longer be confirmed, so a crashed generation stops showing as
+ * used in reactive queries (an expiry that is only checked against Date.now() never re-runs them).
+ */
+async function scheduleExpiry(ctx: MutationCtx, reservationId: Id<"documentUsage">) {
+  if (!ctx.scheduler) return; // unit-test contexts
+  await ctx.scheduler.runAfter(RESERVATION_MS + 60_000, internal.usage.expireReservation, { reservationId });
+}
+
+/** The hold is still pending and past its deadline: drop it. Confirmed rows are kept. */
+export async function expireReservationRow(ctx: MutationCtx, reservationId: Id<"documentUsage">, now = Date.now()) {
+  const row = await ctx.db.get(reservationId);
+  if (row && typeof row.pendingUntil === "number" && row.pendingUntil <= now) await ctx.db.delete(reservationId);
+}
+
 export type Reservation = QuotaCheck & { reservationId?: Id<"documentUsage">; free?: boolean };
 
 /**
@@ -161,6 +177,7 @@ export async function reserveDocumentSlot(
     pendingUntil: now + RESERVATION_MS,
     ...(documentId ? { documentId } : {}),
   });
+  await scheduleExpiry(ctx, reservationId);
   return { allowed: true, used: usage.used, limit, planId, reservationId };
 }
 
@@ -246,6 +263,7 @@ export async function reserveRerun(ctx: MutationCtx, userId: string, resume: Doc
         free: true,
         documentId: resume._id,
       });
+      await scheduleExpiry(ctx, reservationId);
       return { allowed: true, free: true, used: usage.used, limit, planId, reservationId };
     }
   }

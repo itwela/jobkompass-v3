@@ -180,11 +180,17 @@ describe("time-bound subscriptions", () => {
     expect(hasLiveSubscription({ planId: "premium", status: "active", currentPeriodEnd: now - 6 * DAY }, now)).toBe(true);
   });
 
-  it("drops any subscription whose period ended more than 7 days ago (missed webhook)", () => {
-    for (const status of ["active", "trialing", "past_due", ""]) {
+  it("drops trialing and past_due rows whose period ended more than 7 days ago", () => {
+    for (const status of ["trialing", "past_due"]) {
       expect(hasLiveSubscription({ planId: "premium", status, currentPeriodEnd: now - 8 * DAY }, now)).toBe(false);
     }
-    expect(hasLiveSubscription({ planId: "pro-annual", status: "active", currentPeriodEnd: now - 7 * DAY - 1 }, now)).toBe(false);
+    expect(hasLiveSubscription({ planId: "pro-annual", status: "trialing", currentPeriodEnd: now - 7 * DAY - 1 }, now)).toBe(false);
+  });
+
+  it("trusts an active row even when its stored period is stale (a missed renewal webhook must not demote a payer)", () => {
+    for (const status of ["active", ""]) {
+      expect(hasLiveSubscription({ planId: "premium", status, currentPeriodEnd: now - 30 * DAY }, now)).toBe(true);
+    }
   });
 
   it("honors past_due only within 7 days of the period end", () => {
@@ -203,12 +209,12 @@ describe("time-bound subscriptions", () => {
   it("never time-bounds Lifetime", () => {
     const stale = now - 400 * DAY;
     expect(effectivePlanId({ planId: "lifetime", status: "active", currentPeriodEnd: stale })).toBe("lifetime");
-    // A stale Premium row over a Lifetime purchase falls back to Lifetime, not Free.
-    expect(effectivePlanId({ planId: "premium", status: "active", currentPeriodEnd: stale, lifetimePurchasedAt: 1 })).toBe("lifetime");
+    // A lapsed Premium trial over a Lifetime purchase falls back to Lifetime, not Free.
+    expect(effectivePlanId({ planId: "premium", status: "trialing", currentPeriodEnd: stale, lifetimePurchasedAt: 1 })).toBe("lifetime");
   });
 
-  it("demotes a stale paid row to free everywhere", () => {
-    const row = { planId: "premium", status: "active", currentPeriodEnd: Date.now() - 30 * DAY };
+  it("demotes a lapsed past_due row to free everywhere", () => {
+    const row = { planId: "premium", status: "past_due", currentPeriodEnd: Date.now() - 30 * DAY };
     expect(planRank(row)).toBe(RANK_FREE);
     expect(planLimits(row)).toMatchObject({ documentsPerMonth: 2, jobsLimit: 10 });
     expect(meetsTier(row, RANK_LIFETIME)).toBe(false);
