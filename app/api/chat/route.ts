@@ -455,6 +455,8 @@ export async function POST(request: NextRequest) {
     const isContextLengthExceeded = 
       error?.code === 'context_length_exceeded' || 
       error?.message?.includes('context window') ||
+      // OpenRouter's wording: "This endpoint's maximum context length is N tokens."
+      error?.message?.includes('maximum context length') ||
       error?.message?.includes('context_length_exceeded');
     
     if (isContextLengthExceeded) {

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { RunContext } from "@openai/agents";
 import { getFunctionName } from "convex/server";
 import { managementTools } from "@/app/ai/tools/manage";
-import { createGetUserJobsTool } from "@/app/ai/tools/file";
+import { createGetUserJobsTool, createGetUserResumesTool } from "@/app/ai/tools/file";
 import { traceSteps } from "@/lib/chat/toolTrace";
 
 type Call = { kind: "query" | "mutation"; fn: string; args: Record<string, unknown> };
@@ -135,5 +135,23 @@ describe("getUserJobs", () => {
     expect(out.jobs[0]).toMatchObject({ id: "b", added: "2026-11-20", status: "Applied" });
     expect(out.jobs[0]).not.toHaveProperty("description");
     expect(traceSteps([{ name: "getUserJobs", result: out }])[0].text).toBe("Read My Jobs · 2 jobs");
+  });
+  it("lists resumes as rows without their content, so a big library fits in one turn", async () => {
+    const big = { experience: [{ bullets: ["x".repeat(20000)] }] };
+    const { client } = fakeConvex({
+      "documents:listResumes": Array.from({ length: 60 }, (_, i) => ({
+        _id: `r${i}`, name: `Resume ${i}`, template: "jake", content: big,
+        tailoring: { marks: ["y".repeat(5000)] }, createdAt: Date.UTC(2026, 11, 1), updatedAt: Date.UTC(2026, 11, 20),
+      })),
+    });
+    const t = createGetUserResumesTool(client);
+    const raw = await t.invoke(new RunContext(), "{}");
+    const out = (typeof raw === "string" ? JSON.parse(raw) : raw) as Record<string, any>;
+    expect(out.count).toBe(60);
+    expect(out.resumes[0]).toMatchObject({ id: "r0", name: "Resume 0", template: "jake", updated: "2026-12-20" });
+    expect(out.resumes[0]).not.toHaveProperty("content");
+    expect(out.resumes[0]).not.toHaveProperty("tailoring");
+    expect(JSON.stringify(out).length).toBeLessThan(20000);
+    expect(traceSteps([{ name: "getUserResumes", result: out }])[0].text).toBe("Read My Documents · 60 resumes");
   });
 });

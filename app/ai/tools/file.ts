@@ -929,17 +929,33 @@ const createGetUserResumesTool = (convexClient: ConvexHttpClient) =>
   tool({
     name: "getUserResumes",
     description:
-      "Fetch all resumes from the user's library to understand what resumes they have available. Use this when the user asks about their resumes or wants help with resume selection.",
+      "List the resumes in the user's library as compact rows: id, name, label, tags, template, folder, dates, and which base resume and job a tailored resume came from. Most recently updated first. Use getResumeById for one resume's full content.",
     parameters: z.object({}),
     execute: async () => {
       try {
-        const resumes = await convexClient.query(api.documents.listResumes);
-        
+        const resumes = ((await convexClient.query(api.documents.listResumes)) ?? []) as Array<Record<string, any>>;
+        // Rows only, never content: a user with dozens of resumes would otherwise send
+        // hundreds of thousands of tokens and the model rejects the whole turn.
+        const day = (ms: unknown) => (typeof ms === "number" ? new Date(ms).toISOString().slice(0, 10) : undefined);
+        const rows = resumes.map((r) => ({
+          id: r._id,
+          name: r.name,
+          label: r.label,
+          tags: r.tags,
+          template: r.template,
+          folderId: r.folderId,
+          favorite: r.isFavorite,
+          uploadedFile: r.fileName,
+          tailoredFrom: r.tailoredFrom,
+          created: day(r.createdAt ?? r._creationTime),
+          updated: day(r.updatedAt),
+        }));
+
         return {
           success: true,
-          message: `Found ${resumes?.length || 0} resume(s) in the user's library.`,
-          resumes: resumes || [],
-          count: resumes?.length || 0,
+          message: `Found ${rows.length} resume(s) in the user's library, most recently updated first. Use getResumeById for one resume's content.`,
+          resumes: rows,
+          count: rows.length,
         };
       } catch (error) {
         console.error("Failed to fetch resumes via tool:", error);
