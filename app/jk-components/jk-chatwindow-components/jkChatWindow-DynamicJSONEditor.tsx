@@ -8,7 +8,7 @@
  * replaceResumeFile — so "Saved" always means the stored PDF matches the editor.
  * Saves run automatically a moment after you stop typing (and on ⌘S / leaving).
  */
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { Loader2, Lock, X } from "lucide-react";
 import { api } from "@/convex/_generated/api";
@@ -82,8 +82,10 @@ export default function JkCW_DynamicJSONEditor({ resumeId, onClose }: DynamicJSO
     const dirtyRef = useRef(false);
     const savingRef = useRef<Promise<boolean> | null>(null);
     const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-    contentRef.current = content;
-    templateRef.current = template;
+    useLayoutEffect(() => {
+        contentRef.current = content;
+        templateRef.current = template;
+    }, [content, template]);
 
     // Load once from the stored resume.
     useEffect(() => {

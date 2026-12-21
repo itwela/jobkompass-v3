@@ -118,6 +118,34 @@ interface ResumeContentEditorProps {
     contentRef?: React.MutableRefObject<any>;
 }
 
+// AI Button Component - Shows "coming soon" toast
+const AiButton = ({ position = "top-right" }: { position?: "top-left" | "top-center" | "top-right" | "bottom-left" | "bottom-center" | "bottom-right" }) => {
+    const handleClick = (e: React.MouseEvent) => {
+        e.preventDefault();
+        e.stopPropagation();
+        toast.info("AI Enhancement", {
+            description: "This feature is coming soon! Stay tuned for AI-powered content enhancement.",
+            duration: 3000,
+            position: position,
+        });
+    };
+
+    return (
+        <button
+            type="button"
+            onClick={handleClick}
+            className={cn(
+                "p-1.5 rounded-md transition-all",
+                "text-muted-foreground hover:text-bar-1 hover:bg-bar-1/10",
+                "focus:outline-none focus:ring-2 focus:ring-bar-1/20"
+            )}
+            title="Enhance with AI (Coming Soon)"
+        >
+            <Sparkles className="h-4 w-4" />
+        </button>
+    );
+};
+
 export default function JkCW_ResumeContentEditor({ 
     resumeId, 
     onClose, 
@@ -135,34 +163,6 @@ export default function JkCW_ResumeContentEditor({
     const [technicalSkillsText, setTechnicalSkillsText] = useState("");
     const [additionalSkillsText, setAdditionalSkillsText] = useState("");
     const [coreCompetenciesText, setCoreCompetenciesText] = useState("");
-
-    // AI Button Component - Shows "coming soon" toast
-    const AiButton = ({ position = "top-right" }: { position?: "top-left" | "top-center" | "top-right" | "bottom-left" | "bottom-center" | "bottom-right" }) => {
-        const handleClick = (e: React.MouseEvent) => {
-            e.preventDefault();
-            e.stopPropagation();
-            toast.info("AI Enhancement", {
-                description: "This feature is coming soon! Stay tuned for AI-powered content enhancement.",
-                duration: 3000,
-                position: position,
-            });
-        };
-
-        return (
-            <button
-                type="button"
-                onClick={handleClick}
-                className={cn(
-                    "p-1.5 rounded-md transition-all",
-                    "text-muted-foreground hover:text-bar-1 hover:bg-bar-1/10",
-                    "focus:outline-none focus:ring-2 focus:ring-bar-1/20"
-                )}
-                title="Enhance with AI (Coming Soon)"
-            >
-                <Sparkles className="h-4 w-4" />
-            </button>
-        );
-    };
 
     // Track if we've loaded initial content
     const hasLoadedRef = React.useRef(false);
@@ -350,7 +350,7 @@ export default function JkCW_ResumeContentEditor({
     // Search functionality - expand sections that contain matching content
     // Using a ref to access content without adding it as a dependency
     const contentForSearch = React.useRef(content);
-    contentForSearch.current = content;
+    React.useLayoutEffect(() => { contentForSearch.current = content; }, [content]);
     
     const handleSearch = React.useCallback((query: string) => {
         if (!query.trim()) return;

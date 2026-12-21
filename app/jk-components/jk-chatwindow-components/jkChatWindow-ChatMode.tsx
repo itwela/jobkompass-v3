@@ -9,7 +9,7 @@
 import { useJobKompassChatWindow } from "@/providers/jkChatWindowProvider";
 import { useAuth } from "@/providers/jkAuthProvider";
 import { useJobs } from "@/providers/jkJobsProvider";
-import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback } from 'react';
 import ReactMarkdown from 'react-markdown';
 import { useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
@@ -400,7 +400,7 @@ export default function JkCW_ChatMode() {
 
     // The composer sends through this event (it lives in a separate component).
     const sendRef = useRef(sendMessage)
-    sendRef.current = sendMessage
+    useLayoutEffect(() => { sendRef.current = sendMessage })
     useEffect(() => {
         const handler = () => { void sendRef.current() }
         window.addEventListener('jk:sendChat', handler as EventListener)
