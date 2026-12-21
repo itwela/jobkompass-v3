@@ -961,7 +961,7 @@ const createGetUserJobsTool = (convexClient: ConvexHttpClient) =>
   tool({
     name: "getUserJobs",
     description:
-      "Fetch all job applications from the user's job tracker to understand what jobs they're tracking. Use this when the user asks about their job applications or wants help with job management.",
+      "Fetch the user's job tracker (My Jobs) as compact rows: id, company, title, status, dateApplied, added date, pay, link, notes. Filter by status, e.g. status Applied for 'my applied jobs'. For 'last N applied' order by dateApplied, falling back to the added date. Use getJobById for a job's full posting text.",
     parameters: z.object({
       status: z
         .enum(["Interested", "Applied", "Callback", "Interviewing", "Offered", "Rejected"])
@@ -980,13 +980,32 @@ const createGetUserJobsTool = (convexClient: ConvexHttpClient) =>
           ? jobs?.filter((job: any) => job.status === status)
           : jobs;
         
+        // Compact rows, most recently added first. Full posting text comes from getJobById.
+        const day = (ms: unknown) => (typeof ms === "number" ? new Date(ms).toISOString().slice(0, 10) : undefined);
+        const rows = [...(filteredJobs ?? [])]
+          .sort((a: any, b: any) => (b.createdAt ?? b._creationTime ?? 0) - (a.createdAt ?? a._creationTime ?? 0))
+          .map((job: any) => ({
+            id: job._id,
+            company: job.company,
+            title: job.title,
+            status: job.status,
+            dateApplied: job.dateApplied,
+            added: day(job.createdAt ?? job._creationTime),
+            updated: day(job.updatedAt),
+            compensation: job.compensation,
+            link: job.link,
+            notes: job.notes,
+            interviewed: job.interviewed,
+            resumeUsed: job.resumeUsed,
+            coverLetterUsed: job.coverLetterUsed,
+          }));
         return {
           success: true,
           message: status 
-            ? `Found ${filteredJobs?.length || 0} job(s) with status "${status}".`
-            : `Found ${filteredJobs?.length || 0} job(s) in the user's tracker.`,
-          jobs: filteredJobs || [],
-          count: filteredJobs?.length || 0,
+            ? `Found ${rows.length} job(s) with status "${status}", most recently added first. dateApplied is set by the user and can be missing; "added" is when the job was saved.`
+            : `Found ${rows.length} job(s) in the user's tracker, most recently added first.`,
+          jobs: rows,
+          count: rows.length,
         };
       } catch (error) {
         console.error("Failed to fetch jobs via tool:", error);

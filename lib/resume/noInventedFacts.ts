@@ -112,6 +112,13 @@ export function chatTurnNamesInventedFact(source: unknown, text: string, options
 }
 
 const DOCUMENT_TOOLS = new Set(["createResumeJakeTemplate", "createCoverLetterJakeTemplate"]);
+/** Chat tools that change a record (app/ai/tools/manage.ts and the tracker adds). Their replies confirm an action. */
+const RECORD_ACTION_TOOLS = new Set([
+  "addJobToTracker", "addResourceToLibrary", "updateJob", "deleteJob", "renameDocument", "duplicateDocument",
+  "deleteDocument", "setBaseResume", "createDocumentFolder", "moveDocumentsToFolder", "saveEmailTemplate",
+  "updateEmailTemplate", "deleteEmailTemplate", "updateResource", "deleteResource", "createInterviewPrep",
+  "updateInterviewPrep", "deleteInterviewPrep",
+]);
 const WRITE_VERB = /\b(write|rewrite|re-write|draft|tailor|create|make|generate|build|improve|edit|update|fix|rephrase|reword|polish|optimi[sz]e|strengthen|add|punch up|redo)\b/i;
 const DOCUMENT_NOUN = /\b(resume|résumé|resumes|cv|cover ?letter|bullet|bullets|summary|headline|bio|objective|linkedin|work history|experience section)\b/i;
 
@@ -123,6 +130,8 @@ const DOCUMENT_NOUN = /\b(resume|résumé|resumes|cv|cover ?letter|bullet|bullet
  */
 export function turnWritesDocument(input: { message: string; reply: string; toolNames: string[] }): boolean {
   if (input.toolNames.some((name) => DOCUMENT_TOOLS.has(name))) return true;
+  // "Rename my resume to X" names a document but writes none: the reply confirms an action.
+  if (input.toolNames.some((name) => RECORD_ACTION_TOOLS.has(name))) return false;
   const trimmed = input.reply.trim();
   const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/);
   const candidate = fenced ? fenced[1].trim() : trimmed;

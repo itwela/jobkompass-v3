@@ -15,6 +15,7 @@ import { z } from 'zod';
 import { jobKompassDescription, resumeBestPractices, jobKompassInstructions, jobKompassInstructionsMinimal } from '@/app/ai/constants/file';
 import { createAddToResourcesTool, createAddToJobsTool, createResumeJakeTemplateTool, createCoverLetterJakeTemplateTool, createGetUserResumesTool, createGetUserJobsTool, createGetResumeByIdTool, createGetJobByIdTool, createGetUserResumePreferencesTool, createGetUserUsageTool, type ChatTurnContext } from '@/app/ai/tools/file';
 import { unwrapToolResult } from '@/lib/chat/toolTrace';
+import { managementTools } from '@/app/ai/tools/manage';
 import { documentLimitFromToolCalls, documentLimitMessage, stopOnDocumentLimit } from '@/lib/chat/documentLimit';
 import { convexAuthNextjsToken } from "@convex-dev/auth/nextjs/server";
 import { ConvexHttpClient } from "convex/browser";
@@ -145,6 +146,8 @@ export async function POST(request: NextRequest) {
       createGetResumeByIdTool(convexClient, factGuard, turn),
       createGetJobByIdTool(convexClient, turn),
       createGetUserResumePreferencesTool(convexClient),
+      // Jobs, documents, folders, email templates, links and interview prep.
+      ...managementTools(convexClient),
     ];
 
     // OpenAI's hosted web search only exists on the Responses API, so web search is a

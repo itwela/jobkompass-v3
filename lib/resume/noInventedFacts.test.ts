@@ -441,6 +441,11 @@ describe("chat turns that write no document", () => {
     expect(turnWritesDocument({ message: "go", reply: JSON.stringify({ experience: [] }), toolNames: [] })).toBe(true);
   });
 
+  it("treats a rename or status change as an action, not writing", () => {
+    expect(turnWritesDocument({ message: "rename my resume to Itwela Ibomu - US Foods", reply: 'Renamed the resume to "Itwela Ibomu - US Foods".', toolNames: ["getUserResumes", "renameDocument"] })).toBe(false);
+    expect(turnWritesDocument({ message: "update Whoop to Interviewing", reply: "Done.", toolNames: ["updateJob"] })).toBe(false);
+  });
+
   it("returns a tracker answer exactly as written", () => {
     expect(scrubCandidateClaims(pet, trackerReply)).toBe(trackerReply);
     expect(scrubCandidateClaims(pet, "You applied to Whoop on Oct 7.")).toBe("You applied to Whoop on Oct 7.");
