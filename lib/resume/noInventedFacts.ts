@@ -111,6 +111,72 @@ export function chatTurnNamesInventedFact(source: unknown, text: string, options
   );
 }
 
+const DOCUMENT_TOOLS = new Set(["createResumeJakeTemplate", "createCoverLetterJakeTemplate"]);
+const WRITE_VERB = /\b(write|rewrite|re-write|draft|tailor|create|make|generate|build|improve|edit|update|fix|rephrase|reword|polish|optimi[sz]e|strengthen|add|punch up|redo)\b/i;
+const DOCUMENT_NOUN = /\b(resume|résumé|resumes|cv|cover ?letter|bullet|bullets|summary|headline|bio|objective|linkedin|work history|experience section)\b/i;
+
+/**
+ * True when a chat turn writes resume or cover-letter text: a document tool ran,
+ * the reply is a JSON payload, or the user asked for that kind of text. Those turns
+ * keep the full guard. Other turns (reading the tracker, questions, small talk)
+ * are only checked for claims about the candidate's own history.
+ */
+export function turnWritesDocument(input: { message: string; reply: string; toolNames: string[] }): boolean {
+  if (input.toolNames.some((name) => DOCUMENT_TOOLS.has(name))) return true;
+  const trimmed = input.reply.trim();
+  const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/);
+  const candidate = fenced ? fenced[1].trim() : trimmed;
+  if (candidate.startsWith("{") || candidate.startsWith("[")) {
+    try {
+      const parsed = JSON.parse(candidate);
+      if (parsed && typeof parsed === "object") return true;
+    } catch {
+      // Not JSON: a normal reply.
+    }
+  }
+  return WRITE_VERB.test(input.message) && DOCUMENT_NOUN.test(input.message);
+}
+
+/** A sentence stating what the candidate did, holds or earned (as "I" or "you"). */
+const CANDIDATE_CLAIM = [
+  /\b(i|you|we)(?:'ve|'d| have| had| also| previously| once)?\s+(worked|work at|work for|led|managed|supervised|built|earned|held|graduated|studied|served|interned|spent|ran|founded|launched|increased|reduced|cut|grew|drove|delivered|obtained|received|completed|trained|taught|volunteered|was employed|were employed)\b/i,
+  /\b(i|we)(?:'m| am| have|'ve)\s+(a |an |the )?(certified|licensed|registered|credentialed|got|earned|held)\b/i,
+  /\bi (?:have|hold|'ve got|got)\b/i,
+  /\b(my|your) (experience|background|history|tenure|time|years|role|roles|job|jobs|degree|credentials?|certifications?|licen[cs]es?|employer|employers|career)\b(?! (tracker|search|board|list|applications?|documents?|folder))/i,
+  /\byears? (of experience|at|as|in the)\b/i,
+  /\b(certified|licensed) (in|as)\b/i,
+];
+
+function isCandidateClaim(sentence: string): boolean {
+  return CANDIDATE_CLAIM.some((pattern) => pattern.test(sentence));
+}
+
+/**
+ * Guard for a chat turn that writes no document. Keeps the reply and its line breaks,
+ * and drops only sentences that claim candidate experience the resume does not have.
+ * A tracker answer ("Nucor, AI Solutions Engineer, applied Nov 20") stays as it is.
+ */
+export function scrubCandidateClaims(source: unknown, text: string, options: CheckOptions = {}): string {
+  const lines = text.split("\n");
+  let dropped = false;
+  const kept = lines.map((line) => {
+    if (!line.trim()) return line;
+    const sentences = splitSentences(line);
+    const keep = sentences.filter((sentence) => {
+      if (!isCandidateClaim(sentence)) return true;
+      const ok = checkNoInventedExperience(source, sentence, options).length === 0;
+      if (!ok) dropped = true;
+      return ok;
+    });
+    if (keep.length === sentences.length) return line;
+    const lead = line.match(/^\s*/)?.[0] ?? "";
+    return keep.length ? `${lead}${keep.join(" ")}` : null;
+  });
+  if (!dropped) return text;
+  const result = kept.filter((line): line is string => line !== null).join("\n").trim();
+  return result || CHAT_FALLBACK;
+}
+
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }

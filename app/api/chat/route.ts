@@ -23,7 +23,7 @@ import { configureAgentsForOpenRouter, openRouterWebSearchTool } from '@/lib/ai/
 import { logAiProviderError } from '@/lib/ai/openrouter';
 import { mcpTools } from '@/app/lib/mcp-tools';
 import { enforceAiRateLimit } from '@/lib/rateLimit/guard';
-import { chatTurnNamesInventedFact, guardChatTurn, resumeJsonFromText, scrubInventedExperience, type FactGuard } from '@/lib/resume/noInventedFacts';
+import { chatTurnNamesInventedFact, EMPTY_CANDIDATE, guardChatTurn, resumeJsonFromText, scrubCandidateClaims, scrubInventedExperience, turnWritesDocument, type FactGuard } from '@/lib/resume/noInventedFacts';
 import { requireSignedIn } from "@/lib/security/session";
 
 // A resume turn runs the shared resume writer (up to a few minutes on a slow model).
@@ -329,7 +329,15 @@ export async function POST(request: NextRequest) {
     // The job being applied to is the target, not a claimed employer: naming it is allowed.
     // Its posting text is still never evidence about the candidate.
     const target = turn.job ? { applicationTarget: { company: turn.job.company, role: turn.job.title } } : {};
-    if (factGuard.source) {
+    // The full guard is for turns that write resume or cover-letter text. Any other turn
+    // (listing tracker jobs, answering a question) only loses sentences that claim
+    // experience the resume does not have; company names, titles and dates stay.
+    const writesDocument = turnWritesDocument({ message, reply: fullMessage, toolNames: toolCalls.map((call) => call.name) });
+    // (A document tool call always makes writesDocument true, so tool arguments are
+    // scrubbed in the full-guard branches below.)
+    if (!writesDocument) {
+      fullMessage = scrubCandidateClaims(factGuard.source ?? EMPTY_CANDIDATE, fullMessage, target);
+    } else if (factGuard.source) {
       const trimmed = fullMessage.trim();
       let parsed: unknown = null;
       const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/);

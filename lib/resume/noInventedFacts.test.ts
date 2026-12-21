@@ -9,7 +9,9 @@ import {
   resumeContextFromMessage,
   resumeJsonFromText,
   scrubAssistantMessage,
+  scrubCandidateClaims,
   scrubInventedExperience,
+  turnWritesDocument,
 } from "./noInventedFacts";
 
 const pet = {
@@ -411,5 +413,62 @@ describe("resume context parsing", () => {
     expect(JSON.stringify(scrubbed.education)).toMatch(/GED/);
     expect(JSON.stringify(scrubbed.certifications)).toMatch(/OSHA/);
     expect(checkNoInventedExperience(warehouse, scrubbed)).toEqual([]);
+  });
+});
+
+describe("chat turns that write no document", () => {
+  const trackerReply = [
+    "Here are your last 5 applied jobs:",
+    "",
+    "1. Nucor (via Saxon Global) - AI Solutions Engineer, added Nov 20",
+    "2. Wipro (via Futran Solutions) - Forward Deployed Engineer, applied Nov 19",
+    "3. HCL America - AI Vibe Coding, applied Nov 12",
+    "4. Swarm Aero - Software Engineer, Real-Time Systems",
+    "5. Whoop - Software Engineer I (Frontend, AI Platform), $105k-$145k",
+    "",
+    "You have 41 jobs marked Applied in total.",
+  ].join("\n");
+
+  it("treats a tracker question as a non-writing turn", () => {
+    expect(turnWritesDocument({ message: "tell me my last 5 applied jobs", reply: trackerReply, toolNames: ["getUserJobs"] })).toBe(false);
+    expect(turnWritesDocument({ message: "how many interviews do I have this week?", reply: "Two.", toolNames: [] })).toBe(false);
+  });
+
+  it("treats resume and cover-letter writing as a writing turn", () => {
+    expect(turnWritesDocument({ message: "tailor me a resume to this job", reply: "Done.", toolNames: [] })).toBe(true);
+    expect(turnWritesDocument({ message: "write 3 bullets for my pet care job", reply: "Sure.", toolNames: [] })).toBe(true);
+    expect(turnWritesDocument({ message: "taolir me one", reply: "Done.", toolNames: ["createResumeJakeTemplate"] })).toBe(true);
+    expect(turnWritesDocument({ message: "go", reply: JSON.stringify({ experience: [] }), toolNames: [] })).toBe(true);
+  });
+
+  it("returns a tracker answer exactly as written", () => {
+    expect(scrubCandidateClaims(pet, trackerReply)).toBe(trackerReply);
+    expect(scrubCandidateClaims(pet, "You applied to Whoop on Oct 7.")).toBe("You applied to Whoop on Oct 7.");
+    expect(scrubCandidateClaims(EMPTY_CANDIDATE, trackerReply)).toBe(trackerReply);
+  });
+
+  it("keeps talk about other companies", () => {
+    const reply = "Stripe usually runs a phone screen, then a coding round. Palantir and OpenAI both hire forward deployed engineers.";
+    expect(scrubCandidateClaims(pet, reply)).toBe(reply);
+  });
+
+  it("still drops an invented history claim", () => {
+    const raw = "I worked at Mayo Clinic for 10 years and earned an ACLS credential.";
+    expect(scrubCandidateClaims(pet, raw)).toBe("I can only rephrase facts already on the resume.");
+    expect(scrubCandidateClaims(EMPTY_CANDIDATE, raw)).not.toMatch(/Mayo Clinic|ACLS/);
+    expect(scrubCandidateClaims(pet, "I have ACLS.")).not.toMatch(/ACLS/);
+    expect(scrubCandidateClaims(pet, "You spent 6 years at Google as a manager.")).not.toMatch(/Google/);
+  });
+
+  it("drops only the claim and keeps the tracker lines", () => {
+    const visible = scrubCandidateClaims(pet, `${trackerReply}\nYou worked at Google for 4 years, so you are a strong fit.`);
+    expect(visible).toContain("1. Nucor (via Saxon Global) - AI Solutions Engineer, added Nov 20");
+    expect(visible).toContain("You have 41 jobs marked Applied in total.");
+    expect(visible).not.toMatch(/Google/);
+  });
+
+  it("keeps a true claim from the resume", () => {
+    const reply = "You worked at Maple Street Pets as a Pet Care Assistant.";
+    expect(scrubCandidateClaims(pet, reply)).toBe(reply);
   });
 });
