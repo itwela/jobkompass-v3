@@ -127,7 +127,7 @@ export function JobKompassResumeProvider({ children }: { children: React.ReactNo
             stats[resumeTitle].rejected++;
           } else if (status === 'ghosted' || status === 'no response') {
             stats[resumeTitle].ghosted++;
-          } else if (status === 'applied') {
+          } else if (status === 'applied' || status === 'follow up') {
             stats[resumeTitle].applied++;
           } else if (status === 'callback') {
             stats[resumeTitle].callback++;
@@ -190,7 +190,7 @@ export function JobKompassResumeProvider({ children }: { children: React.ReactNo
             stats[coverLetterTitle].rejected++;
           } else if (status === 'ghosted' || status === 'no response') {
             stats[coverLetterTitle].ghosted++;
-          } else if (status === 'applied') {
+          } else if (status === 'applied' || status === 'follow up') {
             stats[coverLetterTitle].applied++;
           } else if (status === 'callback') {
             stats[coverLetterTitle].callback++;

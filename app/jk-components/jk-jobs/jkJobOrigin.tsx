@@ -19,7 +19,7 @@ export type JobAgent = {
   actions: { at: number; actionType: string; ok: boolean }[]
 }
 
-const ACTION_LABEL: Record<string, string> = { "jobs.create": "Added this job", "jobs.update": "Updated details" }
+const ACTION_LABEL: Record<string, string> = { "jobs.create": "Added this job", "jobs.update": "Updated details", "jobs.followups": "Logged a follow-up" }
 
 const when = (ms: number) =>
   new Date(ms).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })

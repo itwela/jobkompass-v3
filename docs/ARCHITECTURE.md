@@ -86,7 +86,7 @@ Defined in `convex/schema.ts`.
 | Group | Tables |
 | --- | --- |
 | Users and auth | `users`, plus the tables Convex Auth adds (`authTables`) |
-| Jobs | `jobs` |
+| Jobs | `jobs`, `jobFollowUps` |
 | Documents | `resumes`, `resumeIRs`, `coverLetters`, `documentFolders`, `emailTemplates` |
 | Chat | `threads`, `messages` |
 | Interview prep | `interviewPreps` |
@@ -108,7 +108,7 @@ One file per area in `convex/`:
 | File | Area |
 | --- | --- |
 | `auth.ts`, `authLinking.ts`, `authPasswordReset.ts` | Sign-in, account linking, password reset |
-| `jobs.ts`, `jobStatusHistory.ts` | Jobs and their status history |
+| `jobs.ts`, `jobStatusHistory.ts`, `jobFollowUps.ts`, `jobFollowUpLog.ts` | Jobs, their status history and their follow-up log |
 | `documents.ts`, `documentFolders.ts`, `baseResume.ts`, `documentCount.ts`, `resumeShares.ts` | Resumes, cover letters, folders, the base resume, share links |
 | `threads.ts` | Chat threads and messages |
 | `interviewPreps.ts`, `performanceInsights.ts`, `resources.ts` | Their screens |
@@ -259,7 +259,7 @@ The agent API is a set of Convex HTTP routes registered by `convex/agent/dispatc
 - **Ownership.** Functions in `convex/agent/fns.ts` take the user id that auth resolved, never one from the request, and check that each row belongs to that user.
 - **Errors.** `AgentError` carries a status, a code, a message and a hint for the caller.
 
-Resources: jobs, resumes, cover letters, email templates, resources, interview preps, and read access to chat threads.
+Resources: jobs (with a follow-up log per job), resumes, cover letters, email templates, resources, interview preps, and read access to chat threads.
 
 The CLI in `cli/` maps commands to these routes. It prints JSON when stdout is piped, never prompts, and requires `--yes` for destructive commands. Its default base URL is the live Convex site URL. `JK_BASE_URL` overrides it.
 

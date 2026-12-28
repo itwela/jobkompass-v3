@@ -18,6 +18,7 @@ import JkDocPreview from "@/app/jk-components/jkDocPreview";
 import JkPageHeader from "@/app/jk-components/jkPageHeader";
 import JkResumePage from "@/app/jk-components/jk-onboarding/jkResumePage";
 import { JkJobLogo } from "@/app/jk-components/jk-jobs/jkJobBits";
+import { JkFollowUpList, type JkFollowUp } from "@/app/jk-components/jk-jobs/jkFollowUps";
 import type { ResumeContent } from "@/lib/resume/types";
 import { JkSeesFinding } from "@/app/jk-components/jk-chatwindow-components/jkChatWindow-PerformanceMode";
 import { JkJobsPhoneList } from "@/app/jk-components/jk-chatwindow-components/jkJobsGrid";
@@ -33,8 +34,13 @@ const SAMPLE_FINDINGS = [
 const SAMPLE_JOBS = [
   { _id: "a", title: "GTM AI Solutions Engineer", company: "Stripe", status: "Interviewing", link: "https://stripe.com/jobs/1", compensation: "$120k" },
   { _id: "b", title: "Forward Deployed Engineer (Remote, US Time Zones)", company: "Speedy Labs", status: "Interested" },
+  { _id: "d", title: "Solutions Engineer", company: "Vercel", status: "Follow Up", link: "https://vercel.com/careers", compensation: "$180k" },
   { _id: "c", title: "Frontend Engineer", company: "Evil Martians", status: "Applied", link: "https://evilmartians.com/jobs", compensation: "$150k" },
 ] as any[];
+const SAMPLE_FOLLOW_UPS: JkFollowUp[] = [
+  { id: "1", channel: "email", recipient: "jane.doe@example.com", followUpNumber: 1, totalFollowUps: 2, sentAt: Date.UTC(2026, 11, 14, 17), subject: "Following up on the Solutions Engineer role", summary: "Asked if the team had looked at the application and offered two times to talk this week.", body: "Hi Jane,\n\nI applied for the Solutions Engineer role on December 7 and wanted to check in. I'm free Thursday after 2pm or any time Friday if a short call would help.\n\nThanks,\nJordan" },
+  { id: "2", channel: "linkedin", recipient: "Marcus Lee", followUpNumber: 2, sentAt: Date.UTC(2026, 11, 21, 17), summary: "Short note to the hiring manager with a link to the demo project." },
+];
 
 const SAMPLE_RESUME = {
   personalInfo: { firstName: "Jordan", lastName: "Avery", email: "jordan@example.com", phone: "(555) 014-2870", location: "Atlanta, GA", linkedin: "linkedin.com/in/jordan-avery", summary: "Software developer who builds internal tools for logistics teams, from the driver app API to the dispatch dashboard." },
@@ -49,7 +55,7 @@ const SAMPLE_RESUME = {
 } as unknown as ResumeContent;
 
 const COUNTS = [
-  { status: "Interested", count: 150 }, { status: "Applied", count: 38 }, { status: "Callback", count: 3 },
+  { status: "Interested", count: 150 }, { status: "Applied", count: 38 }, { status: "Follow Up", count: 9 }, { status: "Callback", count: 3 },
   { status: "Interviewing", count: 2 }, { status: "Offered", count: 4 }, { status: "Rejected", count: 12 }, { status: "Ghosted", count: 27 },
 ];
 const SWATCHES = ["bg-background", "bg-card", "bg-muted", "bg-accent", "bg-border", "bg-input", "bg-border-strong", "bg-primary", "bg-brand", "bg-plan", "bg-bar-1", "bg-bar-2", "bg-bar-3", "bg-bar-4", "bg-ok", "bg-warn", "bg-destructive"];
@@ -170,7 +176,11 @@ export default function KitPage() {
       </section>
       <section id="phone-jobs" className="max-w-[420px] space-y-4">
         <JkEyebrow>Phone job rows and tab bar</JkEyebrow>
-        <JkJobsPhoneList jobs={SAMPLE_JOBS} total={3} selectionMode={false} selectedIds={[]} onOpen={() => {}} onToggle={() => {}} />
+        <JkJobsPhoneList jobs={SAMPLE_JOBS} total={SAMPLE_JOBS.length} selectionMode={false} selectedIds={[]} onOpen={() => {}} onToggle={() => {}} />
+      </section>
+      <section id="follow-ups" className="max-w-[776px] space-y-4">
+        <JkEyebrow>Job details: follow-ups</JkEyebrow>
+        <div className="rounded-3xl border border-input bg-background p-5 md:bg-popover md:px-8"><JkFollowUpList items={SAMPLE_FOLLOW_UPS} /></div>
       </section>
       <section id="rate" className="space-y-4">
         <JkEyebrow>Interview rate block at column widths</JkEyebrow>

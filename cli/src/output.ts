@@ -110,6 +110,31 @@ export function renderKeys(keys: KeyRow[]): string {
   );
 }
 
+type FollowUpRow = {
+  id: string; channel: string; recipient: string; followUpNumber: number; totalFollowUps?: number;
+  sentAt: number; subject?: string; summary: string; body?: string;
+};
+
+function isFollowUpList(data: unknown): data is FollowUpRow[] {
+  return Array.isArray(data) && data.length > 0 && data.every((f) => f && typeof f === "object" && typeof f.followUpNumber === "number" && typeof f.channel === "string" && typeof f.sentAt === "number");
+}
+
+/** Pretty `jk jobs followups list`: one row per message. The body is left to --json; its length says it is there. */
+export function renderFollowUps(rows: FollowUpRow[]): string {
+  const oneLine = (s?: string) => (s ?? "").replace(/\s+/g, " ").trim();
+  return renderPretty(
+    rows.map((f) => ({
+      number: f.totalFollowUps ? `${f.followUpNumber} of ${f.totalFollowUps}` : `#${f.followUpNumber}`,
+      sent: new Date(f.sentAt).toISOString().replace("T", " ").slice(0, 16),
+      channel: f.channel,
+      recipient: f.recipient,
+      subject: oneLine(f.subject),
+      summary: oneLine(f.summary),
+      body: f.body ? `${f.body.length} chars (--json)` : "",
+    }))
+  );
+}
+
 /** The model as shown in tables: "unknown model" when none was recorded. */
 export function modelLabel(model: unknown): string {
   return typeof model === "string" && model.trim() && model !== "unknown" ? model : "unknown model";
@@ -156,6 +181,7 @@ export function formatOutput(data: unknown, machine: boolean, itemNoun?: string)
   if (isActivityPage(data)) return renderActivityPage(data);
   if (isActivitySummary(data)) return renderActivitySummary(data);
   if (isKeyList(data)) return renderKeys(data);
+  if (isFollowUpList(data)) return renderFollowUps(data);
   if (data && typeof data === "object" && !Array.isArray(data)) {
     const { notice, ...rest } = data as Record<string, unknown>;
     if (typeof notice === "string" && notice) return `Notice: ${notice}\n\n${renderPretty(rest)}`;

@@ -164,7 +164,7 @@ const documentsTables = {
     company: v.string(),
     title: v.string(),
     link: v.string(),
-    status: v.string(), // e.g., "Interested", "Applied", "Callback", "Interviewing", "Rejected", "Offered"
+    status: v.string(), // e.g., "Interested", "Applied", "Follow Up", "Callback", "Interviewing", "Rejected", "Offered"
     compensation: v.optional(v.string()), // e.g., "$100k-$150k", "€60k", "Competitive"
     keywords: v.optional(v.array(v.string())),
     skills: v.optional(v.array(v.string())),
@@ -190,6 +190,23 @@ const documentsTables = {
     source: v.optional(jobSourceValidator),
   }).index("by_user", ["userId"])
     .index("by_username", ["username"]),
+
+  // Follow-ups sent on a job (convex/jobFollowUps.ts), one row per message. A separate table,
+  // so logging one never rewrites the job. Checked by convex/jobFollowUpLog.ts before insert.
+  jobFollowUps: defineTable({
+    userId: v.string(), // convex_user_id, same owner as the job
+    jobId: v.id("jobs"),
+    sentAt: v.number(), // ms since epoch
+    channel: v.union(v.literal("email"), v.literal("linkedin")),
+    recipient: v.string(), // name, email address or LinkedIn handle
+    followUpNumber: v.number(), // 1, 2, ...
+    totalFollowUps: v.optional(v.number()), // how many are planned, for "1 of 2"
+    subject: v.optional(v.string()),
+    summary: v.string(),
+    body: v.optional(v.string()), // the full message, when the agent sends it
+    loggedBy: v.optional(v.string()), // agent name, from the key or X-Agent-Name
+  }).index("by_job", ["jobId"])
+    .index("by_user", ["userId"]),
 
   // Chrome extension API keys for saving job listings
   extensionApiKeys: defineTable({

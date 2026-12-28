@@ -49,6 +49,21 @@ describe("performance stats", () => {
     expect(s.undatedApplied).toBe(1);
   });
 
+  it("counts Follow Up as applied to and still waiting", () => {
+    const f = { status: "Follow Up", dateApplied: "2026-11-04", createdAt: day(2026, 11, 3), resumeUsed: "Base resume" };
+    expect(normalizeJob(f)).toMatchObject({ key: "followup", applied: true, interviewed: false, offered: false });
+    const before = computePerformance(jobs, [], [], "all", NOW);
+    const s = computePerformance([...jobs, f], [], [], "all", NOW);
+    const waiting = (x: typeof s) => x.sankey.outcomes.find((o) => o.key === "waiting")!.count;
+    expect(waiting(s)).toBe(waiting(before) + 1);
+    expect(s.appliedTotal).toBe(before.appliedTotal + 1);
+    expect(s.sankey.outcomes.reduce((a, o) => a + o.count, 0)).toBe(s.sankey.applied);
+    expect(insightFacts([...jobs, f], NOW).openWithBaseResume).toBe(2);
+    // With no dateApplied, the first move past Interested is when it was applied to.
+    const at = day(2026, 11, 5);
+    expect(normalizeJob({ status: "Follow Up", createdAt: 1, statusHistory: [{ status: "Interested", at: 1 }, { status: "Follow Up", at }] }).appliedAt).toBe(at);
+  });
+
   it("weeks: 12, last is current, interviews only from history", () => {
     const s = computePerformance(jobs, [], [], "all", NOW);
     expect(s.weeks).toHaveLength(12);

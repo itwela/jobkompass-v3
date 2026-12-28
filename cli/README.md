@@ -23,6 +23,29 @@ Run your JobKompass job search from the terminal — or let an AI agent (Claude 
     jk resumes list
     jk resources add --title "Salary guide" --url "https://..."
 
+## Job statuses and follow-ups
+`--status` takes `Interested`, `Applied`, `Follow Up`, `Callback`, `Interviewing`, `Offered`, `Rejected` or `Ghosted`.
+Quote the one with a space: `--status "Follow Up"`.
+
+Keep a log of the follow-ups you send on a job. It shows in the job's details in the app.
+
+    jk jobs list --status "Follow Up"
+    jk jobs followups add --id <jobId> --channel email --recipient jane@acme.com --number 1 --total 2 \
+      --subject "Checking in on the Engineer role" --summary "Asked for an update, offered two call times" --body-file ./message.txt
+    jk jobs followups list --id <jobId>     # oldest first; also in `followUps` on jk jobs get
+
+| Flag | |
+|---|---|
+| `--id`, `--channel`, `--recipient`, `--number`, `--summary` | Required. Channel is `email` or `linkedin`; number is 1, 2, ... |
+| `--total <n>` | How many are planned, so the app shows "1 of 2" |
+| `--sent-at <date>` | ISO date, datetime (UTC unless it has an offset) or epoch ms. Default: now |
+| `--subject <s>` | Email subject |
+| `--body <text>` or `--body-file <path>` | The full message |
+
+`add` only records: it sends nothing and doesn't change the job's status (`jk jobs update --id <id> --status "Follow Up"`).
+Every call adds an entry, so don't repeat one that succeeded. Limits: recipient 300 characters, subject 500, summary
+2,000, body 20,000, and 100 entries per job. Deleting a job deletes its log.
+
 ## Folders
 Resumes and cover letters can be filed into the same folders you see in Documents (one folder per document).
 Moving only changes the folder: content is never touched and nothing is deleted.
@@ -69,7 +92,7 @@ Log something you did outside JobKompass (an email through Gmail, a Slack messag
     jk activity log --type email_sent --target jane@acme.com --summary "Follow-up on Staff Engineer application" \
       --latency-ms 820 --input-tokens 1200 --output-tokens 300 [--status error --error "SMTP 550"] [--body-hash <sha256>]
 
-Never send the message itself. Summaries are cut to 280 chars and targets to 200, and obvious secrets (bearer tokens,
+Never send the message itself to `jk activity log` (a follow-up on a job can keep it: `jk jobs followups add --body`). Summaries are cut to 280 chars and targets to 200, and obvious secrets (bearer tokens,
 API keys, long hex/base64 strings, `password=...`) are replaced with `[redacted]`. Fields named `body`, `content`,
 `token` or `password` are rejected; pass `--body-hash` (sha256 hex of what you sent) if you need a fingerprint.
 

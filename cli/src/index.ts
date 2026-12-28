@@ -1,6 +1,6 @@
 import { Command } from "commander";
 import { readFileSync } from "node:fs";
-import { commands, parseList, type CommandSpec, type OptSpec } from "./commands";
+import { commands, flagKey, parseList, type CommandSpec, type OptSpec } from "./commands";
 import { apiRequest, CliError } from "./client";
 import { emit } from "./output";
 import { UNSCOPED_KEY_NOTICE, agentHeaders, clientHeaders, keyIdentityBody, keyModelWarning, type AgentFlags } from "./agent";
@@ -66,6 +66,19 @@ function coerceOpt(spec: OptSpec, raw: unknown): unknown {
   }
 }
 
+/** What the user passed for an option: the flag's value, or the text of its "--x-file <path>". */
+function rawValue(opt: OptSpec, options: Record<string, unknown>): unknown {
+  const value = options[flagKey(opt.flag)];
+  const file = opt.fileFlag ? options[flagKey(opt.fileFlag)] : undefined;
+  if (file === undefined) return value;
+  if (value !== undefined) fatal("invalid_option", `Pass ${opt.flag.split(" ")[0]} or ${opt.fileFlag!.split(" ")[0]}, not both`, undefined, 1);
+  try {
+    return readFileSync(String(file), "utf8");
+  } catch {
+    return fatal("invalid_option", `Could not read '${String(file)}' for ${opt.fileFlag!.split(" ")[0]}`, undefined, 1);
+  }
+}
+
 function fatal(code: string, message: string, hint: string | undefined, exitCode: number): never {
   const err = { ok: false, error: { code, message, ...(hint ? { hint } : {}) } };
   if (process.stderr.isTTY) {
@@ -77,16 +90,18 @@ function fatal(code: string, message: string, hint: string | undefined, exitCode
 }
 
 function register(spec: CommandSpec): void {
-  const [noun, verb] = spec.name.split(" ");
-  let parent = program.commands.find((c) => c.name() === noun);
-  if (!parent) {
-    parent = program.command(noun).description(`${noun} commands`);
+  const path = spec.name.split(" ");
+  const verb = path.pop()!;
+  let parent = program;
+  for (const [i, noun] of path.entries()) {
+    parent = parent.commands.find((c) => c.name() === noun) ?? parent.command(noun).description(`${path.slice(0, i + 1).join(" ")} commands`);
   }
   const cmd = parent.command(verb).description(spec.desc);
   for (const opt of spec.opts) {
     const desc = opt.desc ?? "";
     if (opt.required) cmd.requiredOption(opt.flag, desc, opt.default);
     else cmd.option(opt.flag, desc, opt.default);
+    if (opt.fileFlag) cmd.option(opt.fileFlag, `Read ${opt.flag.split(" ")[0]} from a text file`);
   }
   if (spec.confirm) cmd.option("--yes", "Confirm this destructive action");
   cmd.action(async (options: Record<string, unknown>) => {
@@ -95,9 +110,7 @@ function register(spec: CommandSpec): void {
     }
     const payload: Record<string, unknown> = {};
     for (const opt of spec.opts) {
-      // commander camelCases flags: "--date <date>" -> options.date
-      const flagName = opt.flag.split(" ")[0].replace(/^--/, "").replace(/-([a-z])/g, (_, c) => c.toUpperCase());
-      const value = coerceOpt(opt, options[flagName]);
+      const value = coerceOpt(opt, rawValue(opt, options));
       if (value !== undefined) payload[opt.api] = value;
     }
     if (spec.identityBody) {

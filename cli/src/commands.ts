@@ -4,11 +4,13 @@ export type OptSpec = {
   type: "str" | "num" | "bool" | "json" | "date" | "list"; // list: comma-separated -> string[]
   required?: boolean;
   default?: string;        // commander-level default (pre-coercion)
+  /** Second flag that reads this value from a UTF-8 text file, e.g. "--body-file <path>". */
+  fileFlag?: string;
   desc?: string;
 };
 
 export type CommandSpec = {
-  /** "noun verb" — registrar nests under the noun. */
+  /** "noun verb" or "noun group verb": the registrar nests under each word before the last. */
   name: string;
   desc: string;
   method: "GET" | "POST" | "PATCH" | "DELETE";
@@ -22,10 +24,17 @@ export type CommandSpec = {
   identityBody?: boolean;
 };
 
+/** The key commander stores a flag's value under: "--body-file <path>" -> "bodyFile". */
+export function flagKey(flag: string): string {
+  return flag.split(" ")[0].replace(/^--/, "").replace(/-([a-z])/g, (_, c) => c.toUpperCase());
+}
+
 /** "--ids a, b,,c" -> ["a","b","c"] (trimmed, empties and duplicates dropped). */
 export function parseList(raw: string): string[] {
   return [...new Set(raw.split(",").map((s) => s.trim()).filter(Boolean))];
 }
+
+const JOB_STATUS_DESC = "Interested|Applied|Follow Up|Callback|Interviewing|Offered|Rejected|Ghosted";
 
 const jobWriteOpts: OptSpec[] = [
   { flag: "--compensation <c>", api: "compensation", type: "str" },
@@ -83,15 +92,15 @@ const activityFilterOpts: OptSpec[] = [
 export const commands: CommandSpec[] = [
   // jobs
   { name: "jobs list", desc: "List jobs (newest updated first)", method: "GET", path: "/agent/jobs",
-    opts: [{ flag: "--status <status>", api: "status", type: "str", desc: "Interested|Applied|Callback|Interviewing|Rejected|Offered" }] },
-  { name: "jobs get", desc: "Get one job", method: "GET", path: "/agent/jobs/get",
+    opts: [{ flag: "--status <status>", api: "status", type: "str", desc: JOB_STATUS_DESC }] },
+  { name: "jobs get", desc: "Get one job, with its follow-ups", method: "GET", path: "/agent/jobs/get",
     opts: [{ flag: "--id <id>", api: "id", type: "str", required: true }] },
   { name: "jobs add", desc: "Add a job", method: "POST", path: "/agent/jobs",
     opts: [
       { flag: "--company <name>", api: "company", type: "str", required: true },
       { flag: "--title <title>", api: "title", type: "str", required: true },
       { flag: "--link <url>", api: "link", type: "str", required: true },
-      { flag: "--status <status>", api: "status", type: "str", default: "Interested" },
+      { flag: "--status <status>", api: "status", type: "str", default: "Interested", desc: JOB_STATUS_DESC },
       ...jobWriteOpts,
     ] },
   { name: "jobs update", desc: "Update a job", method: "PATCH", path: "/agent/jobs",
@@ -100,11 +109,25 @@ export const commands: CommandSpec[] = [
       { flag: "--company <name>", api: "company", type: "str" },
       { flag: "--title <title>", api: "title", type: "str" },
       { flag: "--link <url>", api: "link", type: "str" },
-      { flag: "--status <status>", api: "status", type: "str" },
+      { flag: "--status <status>", api: "status", type: "str", desc: JOB_STATUS_DESC },
       ...jobWriteOpts,
     ] },
-  { name: "jobs delete", desc: "Delete a job", method: "DELETE", path: "/agent/jobs", confirm: true,
+  { name: "jobs delete", desc: "Delete a job and its follow-up log", method: "DELETE", path: "/agent/jobs", confirm: true,
     opts: [{ flag: "--id <id>", api: "id", type: "str", required: true }] },
+  { name: "jobs followups add", desc: "Log a follow-up that was sent on a job (sends nothing)", method: "POST", path: "/agent/jobs/followups",
+    opts: [
+      { flag: "--id <jobId>", api: "jobId", type: "str", required: true },
+      { flag: "--channel <channel>", api: "channel", type: "str", required: true, desc: "email|linkedin" },
+      { flag: "--recipient <r>", api: "recipient", type: "str", required: true, desc: "Name, email address or LinkedIn handle" },
+      { flag: "--number <n>", api: "followUpNumber", type: "num", required: true, desc: "Which follow-up this was: 1, 2, ..." },
+      { flag: "--total <n>", api: "totalFollowUps", type: "num", desc: "How many are planned" },
+      { flag: "--sent-at <date>", api: "sentAt", type: "str", desc: "ISO date/datetime (UTC unless it has an offset) or epoch ms (default now)" },
+      { flag: "--subject <s>", api: "subject", type: "str" },
+      { flag: "--summary <text>", api: "summary", type: "str", required: true, desc: "Short summary of what was said" },
+      { flag: "--body <text>", api: "body", type: "str", fileFlag: "--body-file <path>", desc: "The full message" },
+    ] },
+  { name: "jobs followups list", desc: "List a job's follow-ups, oldest first", method: "GET", path: "/agent/jobs/followups",
+    opts: [{ flag: "--id <jobId>", api: "jobId", type: "str", required: true }] },
 
   // resumes
   { name: "resumes list", desc: "List resumes (metadata)", method: "GET", path: "/agent/resumes", opts: [] },

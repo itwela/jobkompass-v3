@@ -1,4 +1,5 @@
 import { internal } from "../_generated/api";
+import { FOLLOW_UP_CHANNELS, FOLLOW_UP_LIMITS } from "../jobFollowUpLog";
 
 export type ParamType = "string" | "number" | "boolean" | "json";
 
@@ -36,6 +37,9 @@ const activityFilterParams: ParamSpec[] = [
   { name: "from", type: "string", description: "ISO date/datetime or epoch ms (inclusive)" },
   { name: "to", type: "string", description: "ISO date/datetime or epoch ms (inclusive)" },
 ];
+
+/** Free text on the server: these are the names the app shows, not a closed list. */
+const JOB_STATUS_DOC = "Interested|Applied|Follow Up|Callback|Interviewing|Offered|Rejected|Ghosted";
 
 const jobWriteParams: ParamSpec[] = [
   { name: "compensation", type: "string" },
@@ -76,13 +80,13 @@ export const agentRoutes: AgentRoute[] = [
   // ---- jobs ----
   {
     method: "GET", path: "/agent/jobs", fn: internal.agent.fns.jobsList, kind: "query",
-    params: [{ name: "status", type: "string", description: "Filter, e.g. Applied, Interested" }],
+    params: [{ name: "status", type: "string", description: `Filter, one of ${JOB_STATUS_DOC}` }],
     description: "List jobs (most recently updated first)",
   },
   {
-    method: "GET", path: "/agent/jobs/get", fn: internal.agent.fns.jobsGet, kind: "query",
+    method: "GET", path: "/agent/jobs/get", fn: internal.agent.fns.jobsGetWithFollowUps, kind: "query",
     params: [{ name: "id", type: "string", required: true }],
-    description: "Get one job",
+    description: "Get one job, with its follow-up log in followUps (oldest first)",
   },
   {
     method: "POST", path: "/agent/jobs", fn: internal.agent.fns.jobsAdd, kind: "mutation",
@@ -90,7 +94,7 @@ export const agentRoutes: AgentRoute[] = [
       { name: "company", type: "string", required: true },
       { name: "title", type: "string", required: true },
       { name: "link", type: "string", required: true },
-      { name: "status", type: "string", required: true, description: "Interested|Applied|Callback|Interviewing|Rejected|Offered" },
+      { name: "status", type: "string", required: true, description: JOB_STATUS_DOC },
       ...jobWriteParams,
       { name: "sourceKind", type: "string", description: "Where the job came from: gmail|outlook|email|web|extension. Optional: read from the link when left out (a Gmail/Outlook message link = email)" },
       { name: "sourceInbox", type: "string", description: "Email jobs: the inbox it arrived in, e.g. you@gmail.com" },
@@ -106,7 +110,7 @@ export const agentRoutes: AgentRoute[] = [
       { name: "company", type: "string" },
       { name: "title", type: "string" },
       { name: "link", type: "string" },
-      { name: "status", type: "string" },
+      { name: "status", type: "string", description: JOB_STATUS_DOC },
       ...jobWriteParams,
     ],
     description: "Update a job",
@@ -114,7 +118,29 @@ export const agentRoutes: AgentRoute[] = [
   {
     method: "DELETE", path: "/agent/jobs", fn: internal.agent.fns.jobsRemove, kind: "mutation",
     params: [{ name: "id", type: "string", required: true }],
-    description: "Delete a job",
+    description: "Delete a job (and its follow-up log)",
+  },
+  {
+    // No rejectSecretFields here: it forbids a param named "body", and this log keeps the message on purpose.
+    method: "POST", path: "/agent/jobs/followups", fn: internal.agent.fns.jobsFollowUpsAdd, kind: "mutation", injectIdentity: true,
+    params: [
+      { name: "jobId", type: "string", required: true },
+      { name: "channel", type: "string", required: true, enum: [...FOLLOW_UP_CHANNELS] },
+      { name: "recipient", type: "string", required: true, description: `Name, email address or LinkedIn handle. Max ${FOLLOW_UP_LIMITS.recipient} characters` },
+      { name: "followUpNumber", type: "number", required: true, description: "Which follow-up this was: 1, 2, ..." },
+      { name: "totalFollowUps", type: "number", description: "How many are planned, so the app can show 1 of 2" },
+      { name: "sentAt", type: "string", description: "Epoch ms or ISO date/datetime (UTC unless it has an offset). Default: now" },
+      { name: "subject", type: "string", description: `Email subject. Max ${FOLLOW_UP_LIMITS.subject} characters` },
+      { name: "summary", type: "string", required: true, description: `Short summary of what was said. Max ${FOLLOW_UP_LIMITS.summary} characters` },
+      { name: "body", type: "string", description: `The full message. Max ${FOLLOW_UP_LIMITS.body} characters` },
+    ],
+    description:
+      "Log a follow-up that was sent on a job. Sends nothing and leaves the job's status alone (use PATCH /agent/jobs for that). Each call adds an entry, so don't repeat one that succeeded. Returns the entry",
+  },
+  {
+    method: "GET", path: "/agent/jobs/followups", fn: internal.agent.fns.jobsFollowUpsList, kind: "query",
+    params: [{ name: "jobId", type: "string", required: true }],
+    description: "List a job's follow-ups, oldest first",
   },
 
   // ---- resumes ----

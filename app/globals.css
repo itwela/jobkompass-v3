@@ -71,6 +71,8 @@
   --color-paper-foreground: var(--paper-foreground);
   --color-status-interested: var(--status-interested);
   --color-status-applied: var(--status-applied);
+  --color-status-followup: var(--status-followup);
+  --color-status-followup-ink: var(--status-followup-ink);
   --color-status-callback: var(--status-callback);
   --color-status-interviewing: var(--status-interviewing);
   --color-status-offered: var(--status-offered);
@@ -200,6 +202,8 @@ input[data-quiet-focus]:focus-visible {
   --sidebar-ring: #219BE4;
   --status-interested: var(--bar-3);
   --status-applied: var(--warn);
+  --status-followup: var(--bar-1);
+  --status-followup-ink: var(--bar-1);
   --status-callback: var(--bar-4);
   --status-interviewing: var(--bar-2);
   --status-offered: var(--ok);
@@ -282,6 +286,9 @@ input[data-quiet-focus]:focus-visible {
   --sidebar-ring: #219BE4;
   --status-interested: var(--bar-3);
   --status-applied: var(--warn);
+  --status-followup: var(--bar-1);
+  /* The logo purple is too dark for text and glyphs on the night surfaces: lifted toward the cream. */
+  --status-followup-ink: color-mix(in srgb, var(--bar-1) 60%, var(--foreground));
   --status-callback: var(--bar-4);
   --status-interviewing: var(--bar-2);
   --status-offered: var(--ok);

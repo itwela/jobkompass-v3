@@ -194,7 +194,7 @@ export function computePerformance(
     outcomes: [
       { key: "offered", label: "Offered", count: count((j) => j.key === "offered") },
       { key: "interviewing", label: "Interviewing", count: count((j) => j.key === "interviewing" || j.key === "callback") },
-      { key: "waiting", label: "Still waiting", count: count((j) => j.key === "applied" || j.key === "interested") },
+      { key: "waiting", label: "Still waiting", count: count((j) => j.key === "applied" || j.key === "followup" || j.key === "interested") },
       { key: "rejected", label: "Rejected", count: count((j) => j.key === "rejected") },
       { key: "ghosted", label: "Ghosted", count: count((j) => j.key === "ghosted") },
     ],
@@ -262,7 +262,7 @@ export function insightFacts(rawJobs: PerfJob[], now = Date.now()) {
     tailoredResume: group((j) => j.tailored === true),
     baseResume: group((j) => j.tailored === false),
     noResumeRecorded: group((j) => j.tailored === null),
-    openWithBaseResume: applied.filter((j) => j.tailored === false && (j.key === "applied" || j.key === "callback")).length,
+    openWithBaseResume: applied.filter((j) => j.tailored === false && (j.key === "applied" || j.key === "followup" || j.key === "callback")).length,
     byWeekday: byWeekday.filter((d) => d.applications > 0),
     appliedLast30Days: last30,
     appliedWithoutDate: applied.filter((j) => j.appliedAt === null).length,
