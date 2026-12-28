@@ -10,7 +10,7 @@ import type { ConvexHttpClient } from "convex/browser";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 
-const JOB_STATUSES = ["Interested", "Applied", "Callback", "Interviewing", "Offered", "Rejected"] as const;
+const JOB_STATUSES = ["Interested", "Applied", "Follow Up", "Callback", "Interviewing", "Offered", "Rejected"] as const;
 
 type Result = Record<string, unknown> & { success: boolean; message: string };
 
@@ -51,7 +51,7 @@ export const createUpdateJobTool = (convex: ConvexHttpClient) =>
   tool({
     name: "updateJob",
     description:
-      "Change a job in the user's tracker: move its status (Interested, Applied, Callback, Interviewing, Offered, Rejected), set the date applied, or edit company, title, link, pay, notes, or which resume/cover letter was used. Get the job id from getUserJobs or getJobById first. Only the fields you pass change. When a job moves to Applied and no date is given, pass today's date as dateApplied (YYYY-MM-DD).",
+      "Change a job in the user's tracker: move its status (Interested, Applied, Follow Up, Callback, Interviewing, Offered, Rejected), set the date applied, or edit company, title, link, pay, notes, or which resume/cover letter was used. Get the job id from getUserJobs or getJobById first. Only the fields you pass change. Follow Up means applied, being followed up, no reply yet. When a job moves to Applied and no date is given, pass today's date as dateApplied (YYYY-MM-DD).",
     parameters: z.object({
       jobId: z.string().describe("The job's id."),
       status: z.enum(JOB_STATUSES).optional().nullable(),

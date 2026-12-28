@@ -54,6 +54,8 @@ import type * as freeResumeStats from "../freeResumeStats.js";
 import type * as http from "../http.js";
 import type * as inputSanitizer from "../inputSanitizer.js";
 import type * as interviewPreps from "../interviewPreps.js";
+import type * as jobFollowUpLog from "../jobFollowUpLog.js";
+import type * as jobFollowUps from "../jobFollowUps.js";
 import type * as jobLeads from "../jobLeads.js";
 import type * as jobSourceValidator from "../jobSourceValidator.js";
 import type * as jobStatusHistory from "../jobStatusHistory.js";
@@ -128,6 +130,8 @@ declare const fullApi: ApiFromModules<{
   http: typeof http;
   inputSanitizer: typeof inputSanitizer;
   interviewPreps: typeof interviewPreps;
+  jobFollowUpLog: typeof jobFollowUpLog;
+  jobFollowUps: typeof jobFollowUps;
   jobLeads: typeof jobLeads;
   jobSourceValidator: typeof jobSourceValidator;
   jobStatusHistory: typeof jobStatusHistory;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { commands, parseList } from "../src/commands";
+import { commands, flagKey, parseList } from "../src/commands";
 
 const find = (name: string) => commands.find((c) => c.name === name);
 
@@ -56,9 +56,39 @@ describe("resume question commands", () => {
     const names = commands.map((c) => c.name);
     expect(new Set(names).size).toBe(names.length);
     for (const c of commands) {
-      const flags = c.opts.map((o) => o.flag.split(" ")[0]);
+      const flags = c.opts.flatMap((o) => [o.flag, ...(o.fileFlag ? [o.fileFlag] : [])]).map((f) => f.split(" ")[0]);
       expect(new Set(flags).size).toBe(flags.length);
     }
+  });
+});
+
+describe("job status and follow-up commands", () => {
+  it("lists Follow Up wherever a job status is passed", () => {
+    for (const name of ["jobs list", "jobs add", "jobs update"]) {
+      expect(find(name)!.opts.find((o) => o.api === "status")!.desc!.split("|")).toContain("Follow Up");
+    }
+  });
+
+  it("map to the /agent/jobs/followups routes", () => {
+    expect(find("jobs followups add")).toMatchObject({ method: "POST", path: "/agent/jobs/followups" });
+    expect(find("jobs followups list")).toMatchObject({ method: "GET", path: "/agent/jobs/followups" });
+    expect(find("jobs followups list")!.opts).toEqual([{ flag: "--id <jobId>", api: "jobId", type: "str", required: true }]);
+  });
+
+  it("add maps flags to the API params and requires the ones the API requires", () => {
+    const opts = find("jobs followups add")!.opts;
+    expect(Object.fromEntries(opts.map((o) => [o.flag.split(" ")[0], o.api]))).toEqual({
+      "--id": "jobId", "--channel": "channel", "--recipient": "recipient", "--number": "followUpNumber", "--total": "totalFollowUps",
+      "--sent-at": "sentAt", "--subject": "subject", "--summary": "summary", "--body": "body",
+    });
+    expect(opts.filter((o) => o.required).map((o) => o.api)).toEqual(["jobId", "channel", "recipient", "followUpNumber", "summary"]);
+    expect(opts.filter((o) => o.type === "num").map((o) => o.api)).toEqual(["followUpNumber", "totalFollowUps"]);
+    expect(opts.find((o) => o.api === "body")!.fileFlag).toBe("--body-file <path>");
+  });
+
+  it("flagKey matches commander's camelCase", () => {
+    expect(flagKey("--body-file <path>")).toBe("bodyFile");
+    expect(flagKey("--id <id>")).toBe("id");
   });
 });
 

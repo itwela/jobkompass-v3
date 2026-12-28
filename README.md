@@ -37,7 +37,7 @@ JobKompass is a job-search app. You save the postings you care about, and it wri
 
 Each item is a screen or a tool you can open today.
 
-- **My Jobs.** A table of saved postings with a status per job (Interested, Applied, Callback, Interviewing, Offered, Rejected, Ghosted), notes, and the resume and cover letter used.
+- **My Jobs.** A table of saved postings with a status per job (Interested, Applied, Follow Up, Callback, Interviewing, Offered, Rejected, Ghosted), notes, the resume and cover letter used, and a log of the follow-ups an agent has sent.
 - **My Documents.** Resumes and cover letters, with folders and favorites. One resume is marked as the base resume, and tailored copies are written from it.
 - **Resume editor.** Edit a resume section by section with a live PDF preview. There are three templates: Jake, Joseph and Mar. They are defined in [`lib/templates.ts`](lib/templates.ts).
 - **Chat.** Ask for a resume tailored to a saved job. The reply shows what changed, which must-haves from the posting your resume covers, and any questions about your bullets.

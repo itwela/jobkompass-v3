@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { JOB_STATUSES, segmentWidths, statusKey } from "@/lib/jkStatus";
+import { JOB_STATUSES, STATUS_BG, STATUS_TEXT, STATUS_TINT, segmentWidths, statusKey } from "@/lib/jkStatus";
+import { GROUP_ORDER, sortJobs } from "@/app/jk-components/jk-chatwindow-components/jkJobsGrid";
 
 describe("segmentWidths", () => {
   it("returns percentages that sum to 100", () => {
@@ -24,7 +25,24 @@ describe("segmentWidths", () => {
 
 describe("statusKey", () => {
   it("maps every known status to its token", () => {
-    for (const s of JOB_STATUSES) expect(statusKey(s)).toBe(s.toLowerCase());
+    for (const s of JOB_STATUSES) expect(statusKey(s)).toBe(s.toLowerCase().replace(" ", ""));
+  });
+  it("reads Follow Up however it was typed, and keeps other unknowns neutral", () => {
+    for (const s of ["Follow Up", "follow up", "Follow-Up", "followup", " Follow  Up "]) expect(statusKey(s)).toBe("followup");
+    expect(statusKey("follow")).toBe("ghosted");
+  });
+  it("gives every status a fill, a text colour, a tint and a board column", () => {
+    for (const s of JOB_STATUSES) {
+      const k = statusKey(s);
+      expect(STATUS_BG[k]).toBe(`bg-status-${k}`);
+      expect(STATUS_TINT[k]).toBe(`bg-status-${k}/14`);
+      expect(STATUS_TEXT[k]).toBeTruthy();
+    }
+    expect([...GROUP_ORDER].sort()).toEqual([...JOB_STATUSES].sort());
+  });
+  it("sorts Follow Up right after Applied", () => {
+    const jobs = ["Callback", "Follow Up", "Applied", "Interested"].map((status) => ({ status })) as never;
+    expect(sortJobs(jobs, { key: "status", dir: "asc" }).map((j) => j.status)).toEqual(["Interested", "Applied", "Follow Up", "Callback"]);
   });
   it("is case-insensitive and falls back to ghosted for unknown values", () => {
     expect(statusKey("applied")).toBe("applied");

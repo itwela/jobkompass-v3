@@ -25,7 +25,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 import { stepIndex } from "@/lib/jkJobs";
-import { JOB_STATUSES, STATUS_BG, statusKey } from "@/lib/jkStatus";
+import { JOB_STATUSES, STATUS_BG, STATUS_TINT, statusKey } from "@/lib/jkStatus";
 import { toast } from "@/lib/toast";
 import { rateLimitMessageFromResponse } from "@/lib/rateLimit/message";
 import { Id } from "@/convex/_generated/dataModel";
@@ -68,10 +68,6 @@ const isTyping = (t: EventTarget | null) => {
 /** M01 status chips: All + one per non-empty status. */
 function StatusChips({ counts, total, active, onSelect }: { counts: { status: string; count: number }[]; total: number; active: string | null; onSelect: (s: string | null) => void }) {
   const chip = "flex h-9 shrink-0 items-center gap-2 rounded-full px-4 text-[14px] font-medium text-foreground transition-colors";
-  const tint: Record<string, string> = {
-    interested: "bg-status-interested/14", applied: "bg-status-applied/14", callback: "bg-status-callback/14", interviewing: "bg-status-interviewing/14",
-    offered: "bg-status-offered/14", rejected: "bg-status-rejected/14", ghosted: "bg-status-ghosted/14",
-  };
   return (
     <div className="relative -mx-5">
       <div className="no-scrollbar flex gap-2 overflow-x-auto px-5" role="group" aria-label="Filter by status">
@@ -82,7 +78,7 @@ function StatusChips({ counts, total, active, onSelect }: { counts: { status: st
           const k = statusKey(c.status);
           const on = active === c.status;
           return (
-            <button key={c.status} type="button" onClick={() => onSelect(on ? null : c.status)} aria-pressed={on} className={cn(chip, "border-[1.5px]", tint[k], on ? "border-plan" : "border-transparent")}>
+            <button key={c.status} type="button" onClick={() => onSelect(on ? null : c.status)} aria-pressed={on} className={cn(chip, "border-[1.5px]", STATUS_TINT[k], on ? "border-plan" : "border-transparent")}>
               <span aria-hidden className={cn("size-2 rounded-full", STATUS_BG[k])} />
               {c.status} <span className="font-mono text-[12px] font-normal text-muted-foreground">{c.count}</span>
             </button>
@@ -157,6 +153,7 @@ export default function JkCW_MyJobsMode() {
   }, [statusCounts]);
   const total = allJobs.length;
   const applied = statusCounts["Applied"] ?? 0;
+  const followUp = statusCounts["Follow Up"] ?? 0;
   const interviewing = statusCounts["Interviewing"] ?? 0;
   const ctx = { resumes: Array.isArray(resumes) ? resumes.length : 0, letters: Array.isArray(coverLetterList) ? coverLetterList.length : 0, jobs: total };
 
@@ -302,7 +299,7 @@ export default function JkCW_MyJobsMode() {
     <div className="relative flex h-full min-h-0 flex-col">
       <JkAppPageHeader
         title="My Jobs"
-        sub={`${total} saved · ${applied} applied · ${interviewing} interviewing`}
+        sub={`${total} saved · ${applied} applied${followUp ? ` · ${followUp} follow up` : ""} · ${interviewing} interviewing`}
         art="waves"
         actions={desk ? (
           <div className="hidden flex-wrap items-center gap-2.5 md:flex">

@@ -11,7 +11,7 @@
 import { ArrowDown, ArrowUp, Check } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { annualPay, appliedDate } from "@/lib/jkJobs";
-import { JOB_STATUSES, STATUS_BG, STATUS_TEXT, statusKey } from "@/lib/jkStatus";
+import { JOB_STATUSES, STATUS_BG, STATUS_TEXT, STATUS_TINT, statusKey } from "@/lib/jkStatus";
 import type { Job } from "@/providers/jkJobsProvider";
 import type { Id } from "@/convex/_generated/dataModel";
 import { JkStatusGlyph } from "../jkStatusChip";
@@ -164,7 +164,7 @@ export function JkJobsTable({
 }
 
 /** Column order for D04. Empty statuses get no column. */
-export const GROUP_ORDER = ["Interviewing", "Applied", "Callback", "Offered", "Interested", "Rejected", "Ghosted"] as const;
+export const GROUP_ORDER = ["Interviewing", "Applied", "Follow Up", "Callback", "Offered", "Interested", "Rejected", "Ghosted"] as const;
 const CARDS_PER_COLUMN = 4;
 
 function shortDate(job: Job) {
@@ -231,10 +231,7 @@ export function JkJobsGrouped({
         return (
           <section key={col.status} aria-label={`${col.status}, ${col.items.length}`} className="flex min-w-0 flex-col gap-3">
             <header
-              className={cn("jk-enter flex h-[42px] items-center gap-[11px] rounded-[14px] px-3.5", {
-                interested: "bg-status-interested/14", applied: "bg-status-applied/14", callback: "bg-status-callback/14",
-                interviewing: "bg-status-interviewing/14", offered: "bg-status-offered/14", rejected: "bg-status-rejected/14", ghosted: "bg-status-ghosted/14",
-              }[k])}
+              className={cn("jk-enter flex h-[42px] items-center gap-[11px] rounded-[14px] px-3.5", STATUS_TINT[k])}
               style={enter(ci)}
             >
               <span aria-hidden className={cn("h-3.5 w-[3px] rounded-full", STATUS_BG[k])} />

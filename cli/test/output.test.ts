@@ -49,6 +49,24 @@ describe("coverletters move output", () => {
   });
 });
 
+describe("jobs followups list output", () => {
+  const rows = [
+    { id: "f1", jobId: "j1", channel: "email", recipient: "jane@acme.com", followUpNumber: 1, totalFollowUps: 2, sentAt: Date.UTC(2026, 11, 14, 17, 5), subject: "Checking in", summary: "Asked for\nan update", body: "Hi Jane" },
+    { id: "f2", jobId: "j1", channel: "linkedin", recipient: "Marcus Lee", followUpNumber: 2, sentAt: Date.UTC(2026, 11, 21, 17), summary: "Short note" },
+  ];
+
+  it("pretty mode shows one line per message and leaves the body to --json", () => {
+    const lines = formatOutput(rows, false).split("\n");
+    expect(lines).toHaveLength(3);
+    expect(lines[1]).toMatch(/^1 of 2\s+2026-12-14 17:05\s+email\s+jane@acme\.com\s+Checking in\s+Asked for an update\s+7 chars \(--json\)/);
+    expect(lines[2]).toMatch(/^#2\s+2026-12-21 17:00\s+linkedin\s+Marcus Lee/);
+  });
+
+  it("machine mode is the raw JSON", () => {
+    expect(JSON.parse(formatOutput(rows, true))).toEqual(rows);
+  });
+});
+
 describe("renderPretty", () => {
   it("renders array of objects as aligned columns", () => {
     const out = renderPretty([

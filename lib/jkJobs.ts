@@ -24,15 +24,19 @@ export function compTier(compensation: string | null | undefined): 0 | 1 | 2 | 3
   return 4;
 }
 
+/** YYYY-MM-DD in the viewer's own timezone. */
+export function localDay(d: Date): string {
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
 /** YYYY-MM-DD for a stored applied date (ISO, "Nov 5, 2026", …), the raw text when unparseable, null when empty. */
 export function appliedDate(value: string | null | undefined): string | null {
   const raw = (value ?? "").trim();
   if (!raw) return null;
   if (/^\d{4}-\d{2}-\d{2}/.test(raw)) return raw.slice(0, 10);
   const d = new Date(raw);
-  if (Number.isNaN(d.getTime())) return raw;
-  const p = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  return Number.isNaN(d.getTime()) ? raw : localDay(d);
 }
 
 // Job boards and ATS hosts: their favicon is the board's, not the employer's.

@@ -4,6 +4,7 @@
 export const JOB_STATUSES = [
   "Interested",
   "Applied",
+  "Follow Up",
   "Callback",
   "Interviewing",
   "Offered",
@@ -12,15 +13,17 @@ export const JOB_STATUSES = [
 ] as const;
 
 export type JobStatus = (typeof JOB_STATUSES)[number];
-export type StatusKey = Lowercase<JobStatus>;
+type NoSpaces<S extends string> = S extends `${infer A} ${infer B}` ? `${A}${NoSpaces<B>}` : S;
+/** Lower case with no spaces: "Follow Up" is "followup", as in --status-followup. */
+export type StatusKey = NoSpaces<Lowercase<JobStatus>>;
 
 const ALIASES: Record<string, StatusKey> = { offer: "offered", interview: "interviewing" };
 
 /** Token key for a status string. Unknown values read as the neutral "ghosted". */
 export function statusKey(status: string | null | undefined): StatusKey {
-  const s = (status ?? "").trim().toLowerCase();
+  const s = (status ?? "").toLowerCase().replace(/[\s_-]+/g, "");
   if (ALIASES[s]) return ALIASES[s];
-  return (JOB_STATUSES.map((x) => x.toLowerCase()) as string[]).includes(s) ? (s as StatusKey) : "ghosted";
+  return Object.keys(STATUS_BG).includes(s) ? (s as StatusKey) : "ghosted";
 }
 
 export interface StatusCount {
@@ -36,9 +39,21 @@ export function segmentWidths(counts: StatusCount[]): (StatusCount & { width: nu
 }
 
 // Static class names so Tailwind can see them.
+/** 14% wash behind a status: board column headers and the phone filter chips. */
+export const STATUS_TINT: Record<StatusKey, string> = {
+  interested: "bg-status-interested/14",
+  applied: "bg-status-applied/14",
+  followup: "bg-status-followup/14",
+  callback: "bg-status-callback/14",
+  interviewing: "bg-status-interviewing/14",
+  offered: "bg-status-offered/14",
+  rejected: "bg-status-rejected/14",
+  ghosted: "bg-status-ghosted/14",
+};
 export const STATUS_BG: Record<StatusKey, string> = {
   interested: "bg-status-interested",
   applied: "bg-status-applied",
+  followup: "bg-status-followup",
   callback: "bg-status-callback",
   interviewing: "bg-status-interviewing",
   offered: "bg-status-offered",
@@ -48,6 +63,7 @@ export const STATUS_BG: Record<StatusKey, string> = {
 export const STATUS_TEXT: Record<StatusKey, string> = {
   interested: "text-status-interested",
   applied: "text-warn-ink",
+  followup: "text-status-followup-ink",
   callback: "text-status-callback",
   interviewing: "text-status-interviewing",
   offered: "text-status-offered",

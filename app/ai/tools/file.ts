@@ -980,7 +980,7 @@ const createGetUserJobsTool = (convexClient: ConvexHttpClient) =>
       "Fetch the user's job tracker (My Jobs) as compact rows: id, company, title, status, dateApplied, added date, pay, link, notes. Filter by status, e.g. status Applied for 'my applied jobs'. For 'last N applied' order by dateApplied, falling back to the added date. Use getJobById for a job's full posting text.",
     parameters: z.object({
       status: z
-        .enum(["Interested", "Applied", "Callback", "Interviewing", "Offered", "Rejected"])
+        .enum(["Interested", "Applied", "Follow Up", "Callback", "Interviewing", "Offered", "Rejected"])
         .optional()
         .nullable()
         .describe("Filter jobs by status. If not provided, returns all jobs."),
@@ -1053,9 +1053,9 @@ const createAddToJobsTool = (convexClient: ConvexHttpClient) =>
         .nullable()
         .describe("Full URL for the job posting."),
       status: z
-        .enum(["Interested", "Applied", "Callback", "Interviewing", "Offered", "Rejected"])
+        .enum(["Interested", "Applied", "Follow Up", "Callback", "Interviewing", "Offered", "Rejected"])
         .default("Interested")
-        .describe("Job status (Interested, Applied, Callback, Interviewing, Offered, Rejected). Defaults to 'Interested'."),
+        .describe("Job status (Interested, Applied, Follow Up, Callback, Interviewing, Offered, Rejected). Defaults to 'Interested'."),
       compensation: z
         .string()
         .optional()

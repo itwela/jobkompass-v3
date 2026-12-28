@@ -22,7 +22,7 @@ const REQUIRED = [
   "accent", "accent-foreground", "border", "border-strong", "input", "ring",
   "primary", "primary-foreground", "brand", "plan", "plan-text",
   "bar-1", "bar-2", "bar-3", "bar-4", "ok", "warn", "destructive",
-  "status-interested", "status-applied", "status-callback", "status-interviewing",
+  "status-interested", "status-applied", "status-followup", "status-followup-ink", "status-callback", "status-interviewing",
   "status-offered", "status-rejected", "status-ghosted",
   "sidebar", "sidebar-accent", "sidebar-border", "scrim",
 ];
@@ -78,7 +78,7 @@ describe("design tokens", () => {
 
   it("tokens: every new variable is registered as a Tailwind colour", () => {
     const theme = block(css, "@theme inline");
-    const names = ["brand", "plan", "plan-text", "bar-1", "bar-4", "ok", "warn", "subtle-foreground", "border-strong", "status-applied", "scrim"];
+    const names = ["brand", "plan", "plan-text", "bar-1", "bar-4", "ok", "warn", "subtle-foreground", "border-strong", "status-applied", "status-followup", "status-followup-ink", "scrim"];
     expect(names.filter((n) => !theme.includes(`--color-${n}:`))).toEqual([]);
   });
 

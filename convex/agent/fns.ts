@@ -11,11 +11,13 @@ import { internal } from "../_generated/api";
 import { AgentError } from "./auth";
 import { shouldSeedBaseResume } from "../baseResume";
 import { nextStatusHistory } from "../jobStatusHistory";
+import { FollowUpInputError, MAX_FOLLOW_UPS_PER_JOB, parseFollowUp, type FollowUpFields } from "../jobFollowUpLog";
+import { deleteFollowUpsOf, followUpOut, followUpsOf } from "../jobFollowUps";
 import { planRank } from "../plans";
 import { setResumeShared } from "../resumeShares";
 import { foldersWithCounts } from "../documentFolders";
 import { executeCoverLetterMove, executeResumeMove } from "./resumeMove";
-import { INVALID_ACTIVITY, SUMMARY_SCAN_CAP, parseTime, sanitizeExternal, summarize, withoutUndefined } from "./activityLog";
+import { INVALID_ACTIVITY, SUMMARY_SCAN_CAP, UNKNOWN, parseTime, sanitizeExternal, summarize, withoutUndefined } from "./activityLog";
 import { isScoped, keyIdentityOf } from "./keyIdentity";
 import { tailoringValidator } from "../tailoring";
 import { exportResumePdf } from "./resumePdf";
@@ -137,6 +139,15 @@ export const jobsGet = internalQuery({
   handler: async (ctx, { userId, id }) => owned(ctx, id, userId, "Job"),
 });
 
+/** GET /agent/jobs/get: the job plus its follow-up log. jobsGet stays lean for the tailoring paths. */
+export const jobsGetWithFollowUps = internalQuery({
+  args: { userId: v.string(), id: v.id("jobs") },
+  handler: async (ctx, { userId, id }) => {
+    const job = await owned<Doc<"jobs">>(ctx, id, userId, "Job");
+    return { ...job, followUps: await followUpsOf(ctx, id, userId) };
+  },
+});
+
 export const jobsAdd = internalMutation({
   args: {
     userId: v.string(),
@@ -197,6 +208,7 @@ export const jobsRemove = internalMutation({
   args: { userId: v.string(), id: v.id("jobs") },
   handler: async (ctx, { userId, id }) => {
     await owned(ctx, id, userId, "Job");
+    await deleteFollowUpsOf(ctx, id, userId);
     await ctx.db.delete(id);
   },
 });
@@ -1220,6 +1232,50 @@ const activityRowArg = v.object({
   costUsd: v.optional(v.number()),
   bodyHash: v.optional(v.string()),
   ...rowMetaFields,
+});
+
+// ---- job follow-ups (down here because they use identityArg) ----
+
+/** Records one follow-up on the caller's job. Only inserts: the job (status, updatedAt) is left as it is. */
+export const jobsFollowUpsAdd = internalMutation({
+  args: {
+    userId: v.string(),
+    identity: v.optional(identityArg),
+    identityMeta: v.optional(v.object(rowMetaFields)),
+    jobId: v.id("jobs"),
+    channel: v.string(),
+    recipient: v.string(),
+    followUpNumber: v.number(),
+    totalFollowUps: v.optional(v.number()),
+    sentAt: v.optional(v.union(v.number(), v.string())),
+    subject: v.optional(v.string()),
+    summary: v.string(),
+    body: v.optional(v.string()),
+  },
+  handler: async (ctx, { userId, identity, identityMeta: _meta, jobId, ...input }) => {
+    await owned(ctx, jobId, userId, "Job");
+    let fields: FollowUpFields;
+    try {
+      fields = parseFollowUp(input, Date.now());
+    } catch (err) {
+      if (err instanceof FollowUpInputError) throw new AgentError(400, "invalid_param", err.message, "GET /agent/schema describes every route's params.");
+      throw err;
+    }
+    if ((await followUpsOf(ctx, jobId, userId)).length >= MAX_FOLLOW_UPS_PER_JOB) {
+      throw new AgentError(409, "limit_reached", `This job already has ${MAX_FOLLOW_UPS_PER_JOB} follow-ups logged, the most a job can hold.`);
+    }
+    const loggedBy = identity && identity.agentName !== UNKNOWN ? identity.agentName : undefined;
+    const id = await ctx.db.insert("jobFollowUps", { ...fields, userId, jobId, ...(loggedBy ? { loggedBy } : {}) });
+    return followUpOut((await ctx.db.get(id))!);
+  },
+});
+
+export const jobsFollowUpsList = internalQuery({
+  args: { userId: v.string(), jobId: v.id("jobs") },
+  handler: async (ctx, { userId, jobId }) => {
+    await owned(ctx, jobId, userId, "Job");
+    return await followUpsOf(ctx, jobId, userId);
+  },
 });
 
 /** Automatic log row written by dispatch.ts after a write route (sanitized there by automaticRow). */

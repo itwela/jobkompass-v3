@@ -12,7 +12,7 @@ import { ChevronDown, ChevronLeft } from "lucide-react";
 import { useMutation } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { cn } from "@/lib/utils";
-import { appliedDate } from "@/lib/jkJobs";
+import { appliedDate, localDay } from "@/lib/jkJobs";
 import { JOB_STATUSES } from "@/lib/jkStatus";
 import { useJobs, type Job } from "@/providers/jkJobsProvider";
 import { useJobKompassResume } from "@/providers/jkResumeProvider";
@@ -22,6 +22,7 @@ import { toast } from "@/lib/toast";
 import { jkFieldCls } from "../jkField";
 import { JkStatusGlyph } from "../jkStatusChip";
 import { JkJobsDialog, JkMonoLabel } from "../jk-jobs/jkJobBits";
+import JkJobFollowUps from "../jk-jobs/jkFollowUps";
 
 interface Form {
   title: string; company: string; link: string; status: string; dateApplied: string; compensation: string;
@@ -34,7 +35,7 @@ const fromJob = (j: Job): Form => ({
   coverLetterUsed: j.coverLetterUsed ?? "", keywords: j.keywords ?? [], description: j.description ?? "", notes: j.notes ?? "",
 });
 
-const today = () => { const d = new Date(); const p = (n: number) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
+const today = () => localDay(new Date());
 
 /** Native select styled as a field; keeps an unknown current value as an option. */
 function DocSelect({ id, value, options, placeholder, onChange, className }: { id: string; value: string; options: string[]; placeholder: string; onChange: (v: string) => void; className?: string }) {
@@ -256,6 +257,7 @@ export default function JkJobExpanded({ onWriteResume, onPrep }: { onWriteResume
               <JkMonoLabel as="label" htmlFor="jk-job-notes" className="mb-[7px] block font-medium">Notes</JkMonoLabel>
               <textarea id="jk-job-notes" value={f.notes} onChange={(e) => set("notes")(e.target.value)} rows={6} placeholder="Recruiter, call times, anything to remember" className={cn(jkFieldCls, "h-[150px] resize-y py-3 text-[13px] leading-[19.5px]")} />
             </div>
+            <JkJobFollowUps jobId={job._id} className="col-span-2 mt-2" />
           </div>
 
           {/* ── Phone M02: rows that edit in place ── */}
@@ -300,6 +302,7 @@ export default function JkJobExpanded({ onWriteResume, onPrep }: { onWriteResume
             <textarea id="jk-job-notes-m" value={f.notes} onChange={(e) => set("notes")(e.target.value)} rows={4} placeholder="Add a note" className={cn(jkFieldCls, "mt-2.5 rounded-2xl px-4 py-3.5 text-[14px] leading-[21px] text-muted-foreground focus-visible:text-foreground")} />
             <JkMonoLabel as="label" htmlFor="jk-job-desc-m" className="mt-6 block">Description</JkMonoLabel>
             <textarea id="jk-job-desc-m" value={f.description} onChange={(e) => set("description")(e.target.value)} rows={6} className={cn(jkFieldCls, "mt-2.5 rounded-2xl px-4 py-3.5 text-[13.5px] leading-5 text-muted-foreground focus-visible:text-foreground")} />
+            <JkJobFollowUps jobId={job._id} className="mt-6" />
             <div className="mt-6">{deleteBtn}</div>
           </div>
         </>

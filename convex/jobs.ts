@@ -2,6 +2,7 @@ import { v } from "convex/values";
 import { mutation, query, internalMutation } from "./_generated/server";
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { nextStatusHistory } from "./jobStatusHistory";
+import { deleteFollowUpsOf } from "./jobFollowUps";
 import { jobSourceInputValidator } from "./jobSourceValidator";
 import { buildJobSource } from "../lib/jkJobSource";
 import { jobLimitFor, PLAN_SPECS } from "./plans";
@@ -285,6 +286,7 @@ export const remove = mutation({
       throw new Error("Not authorized");
     }
 
+    await deleteFollowUpsOf(ctx, args.id, convexUserId);
     await ctx.db.delete(args.id);
   },
 });

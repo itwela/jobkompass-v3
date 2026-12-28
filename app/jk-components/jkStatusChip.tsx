@@ -10,6 +10,8 @@ export function JkStatusGlyph({ status, className }: { status: string; className
       {k === "ghosted" && <circle cx="8" cy="8" r="6" {...common} strokeDasharray="1.5 3" />}
       {k === "rejected" && (<><circle cx="8" cy="8" r="6" {...common} strokeWidth={1.5} /><path d="M5.8 5.8l4.4 4.4M10.2 5.8l-4.4 4.4" {...common} strokeWidth={1.5} /></>)}
       {k === "offered" && (<><circle cx="8" cy="8" r="6" {...common} /><circle cx="8" cy="8" r="2.2" fill="currentColor" /></>)}
+      {/* The Applied half, sent round again: two arcs chasing each other. */}
+      {k === "followup" && (<><circle cx="8" cy="8" r="6" {...common} opacity={0.3} /><path d="M8 2a6 6 0 0 1 6 6M8 14a6 6 0 0 1-6-6" {...common} /></>)}
       {(k === "interested" || k === "applied" || k === "callback" || k === "interviewing") && (
         <>
           <circle cx="8" cy="8" r="6" {...common} opacity={0.3} />

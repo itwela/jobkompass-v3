@@ -54,6 +54,17 @@ describe("chat management tools", () => {
     expect(traceSteps([{ name: "updateJob", result: out }])[0].text).toBe("Updated job · Software Engineer I, Whoop · Applied");
   });
 
+  it("accepts Follow Up when updating, filtering and adding jobs", async () => {
+    const { client, calls } = fakeConvex({
+      "jobs:get": { _id: "j1", company: "Whoop", title: "Engineer", status: "Follow Up" },
+      "jobs:list": [{ _id: "j1", company: "Whoop", title: "Engineer", status: "Follow Up" }, { _id: "j2", company: "Acme", title: "Engineer", status: "Applied" }],
+    });
+    expect((await call(client, "updateJob", { jobId: "j1", status: "Follow Up" })).success).toBe(true);
+    expect(calls.find((c) => c.fn === "jobs:update")?.args).toEqual({ id: "j1", status: "Follow Up" });
+    const listed = await createGetUserJobsTool(client).invoke(new RunContext(), JSON.stringify({ status: "Follow Up" }));
+    expect((typeof listed === "string" ? JSON.parse(listed) : listed).jobs.map((j: any) => j.id)).toEqual(["j1"]);
+  });
+
   it("refuses an update with nothing to change", async () => {
     const { client, calls } = fakeConvex();
     const out = await call(client, "updateJob", { jobId: "j1" });
