@@ -1,3 +1,4 @@
+import { meteredRoute } from '@/lib/ai/meterRoute';
 import { NextRequest, NextResponse } from 'next/server';
 import { requireSignedIn } from '@/lib/security/session';
 import { extractResumeContent } from '@/lib/resume/extractFromPdf';
@@ -13,7 +14,7 @@ export const maxDuration = 300;
  * Extract structured resume content from a PDF and/or pasted text.
  * Pasted text skips PDF parsing (use for scanned PDFs). Requires authenticated user.
  */
-export async function POST(request: NextRequest) {
+async function handle(request: NextRequest) {
   try {
     // A present cookie is not proof of a session: Convex checks the token.
     const unauthorized = await requireSignedIn();
@@ -74,3 +75,5 @@ export async function POST(request: NextRequest) {
     );
   }
 }
+
+export const POST = meteredRoute({ trigger: "import-resume", surface: "web" }, handle);

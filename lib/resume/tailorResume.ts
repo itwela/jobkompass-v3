@@ -1,3 +1,4 @@
+import { meteredFetch, rejectAnswer } from "../ai/meter";
 import { resumeWriterModels } from "../aiModels";
 import { parseTailoredResumeResponse } from "../emailAgent/draftMessage";
 import { capToSelection, keepSelectedMustHaves, selectBullets, type BulletSelection, type SelectionJob } from "./bulletSelection";
@@ -135,7 +136,7 @@ export async function tailorResume(input: TailorInput): Promise<TailorResult | n
   // nondeterministic, so each model gets a second try before moving on.
   for (const model of resumeWriterModels(!!input.premium)) {
     for (let attempt = 1; attempt <= 2; attempt++) {
-      const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+      const response = await meteredFetch("write-resume", "https://openrouter.ai/api/v1/chat/completions", {
         method: "POST",
         headers: {
           Authorization: `Bearer ${key}`,
@@ -177,12 +178,14 @@ export async function tailorResume(input: TailorInput): Promise<TailorResult | n
             : null;
       if (!rawResume) {
         console.error(`tailorResume: ${model} output was not usable JSON (finish_reason=${data?.choices?.[0]?.finish_reason}, length=${text.length}, attempt ${attempt}/2)`);
+        rejectAnswer(response, "bad-json");
         continue;
       }
       // Every job and project the writer was given must come back: one it drops is lost
       // experience, not a length cut (the selection already made those).
       if (!sameStructure(writerContent, rawResume)) {
         console.error(`tailorResume: ${model} changed the resume's jobs or projects (attempt ${attempt}/2)`);
+        rejectAnswer(response, "dropped-jobs");
         continue;
       }
       const scrubbed = withoutOwnerStatements(scrubInventedExperience(source, rawResume, guardOptions));

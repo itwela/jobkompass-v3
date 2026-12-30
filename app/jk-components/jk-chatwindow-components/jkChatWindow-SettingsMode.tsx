@@ -10,6 +10,7 @@ import { ACCOUNT_COPY, BILLING_COPY } from "@/lib/legal/copy"
 import { useEffect, useMemo, useState } from "react"
 import Image from "next/image"
 import Link from "next/link"
+import { useRouter } from "next/navigation"
 import { useAction, useMutation, useQuery } from "convex/react"
 import { useAuthActions } from "@convex-dev/auth/react"
 import { ChevronLeft, Copy, X } from "lucide-react"
@@ -100,6 +101,9 @@ export function goToSectionWhenMounted(id: string) {
 /** Desktop rail while Settings is open (D13): back, section nav, and the same account menu as the app rail. */
 export function JkSettingsRail() {
   const nav = useJkAppNav()
+  const router = useRouter()
+  const { isAuthenticated } = useAuth()
+  const isAdmin = !!useQuery(api.admin.me, isAuthenticated ? {} : "skip")
   const onActivity = nav.currentId === "/agent-activity"
   const active = useActiveSection(!onActivity)
   return (
@@ -124,6 +128,7 @@ export function JkSettingsRail() {
         ))}
         {/* D27: its own page, last item, right under CLI keys */}
         <JkNavRow label="Agent activity" count={null} tick="var(--bar-1)" active={onActivity} onClick={() => nav.go("/agent-activity")} />
+        {isAdmin && <JkNavRow label="Admin" count={null} tick="var(--bar-3)" active={false} onClick={() => router.push("/admin")} />}
       </nav>
       <div className="mx-[18px] mt-auto shrink-0 border-t border-border pb-[22px] pt-[21px]">
         <JkUserMenu />
@@ -187,6 +192,7 @@ export default function JkCW_SettingsMode() {
   const { signOut } = useAuthActions()
   const { setCurrentThreadId } = useJobKompassChatWindow()
 
+  const isAdmin = !!useQuery(api.admin.me, isAuthenticated ? {} : "skip")
   const updateProfile = useMutation(api.auth.updateUserProfile)
   const resumePreferences = useQuery(api.auth.getResumePreferences, isAuthenticated ? {} : "skip")
   const updateResumePreferences = useMutation(api.auth.updateResumePreferences)
@@ -301,6 +307,7 @@ export default function JkCW_SettingsMode() {
     <div id={SCROLL_ID} className="chat-scroll relative flex h-full flex-col overflow-y-auto">
       <JkDefaultTemplateProbe onChange={setDefaultTemplateState} />
       <JkAppPageHeader title="Settings" sub="Account, plan, and keys" art="cabin" artHeight={170} artPosition="right 30%" live={false} divider={false}
+        actions={isAdmin ? <Button variant="outline" className="h-9 px-5 lg:hidden" asChild><Link href="/admin">Admin</Link></Button> : undefined}
         className="lg:pl-[max(32px,calc((100%-880px)/2))]" />
 
       <div className="mx-auto w-full max-w-[944px] px-5 pb-24 pt-6 lg:px-8 lg:pt-[42px]">

@@ -1,3 +1,5 @@
+import { meteredFetch } from "@/lib/ai/meter";
+import { meteredRoute } from "@/lib/ai/meterRoute";
 import { NextRequest, NextResponse } from "next/server";
 import { enforceAiRateLimit } from "@/lib/rateLimit/guard";
 import { TEMPLATE_GENERATION_MODEL_ID } from "@/lib/aiModels";
@@ -88,7 +90,7 @@ CRITICAL RULES:
 
 Generate exactly 4 proofPoints (the four strongest, most relevant items in the resume; fewer if the resume has fewer), 8-12 flashcards across categories, 3-4 STAR stories, 6-8 requirement matches, 5-6 questions to ask, 3-4 traps/guardrails, and 5-6 checklist items.`;
 
-export async function POST(req: NextRequest) {
+async function handle(req: NextRequest) {
   // Signed-in only: every call spends OpenRouter money.
   const unauthorized = await requireSignedIn();
   if (unauthorized) return unauthorized;
@@ -131,7 +133,7 @@ ${notes || "Not provided"}
 Candidate Resume Content (ONLY use facts from here; do not invent):
 ${resumeContent ? JSON.stringify(resumeContent, null, 2) : "Not provided"}`;
 
-    const response = await fetch(OPENROUTER_CHAT_COMPLETIONS_URL, {
+    const response = await meteredFetch("interview-deck", OPENROUTER_CHAT_COMPLETIONS_URL, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -176,3 +178,5 @@ ${resumeContent ? JSON.stringify(resumeContent, null, 2) : "Not provided"}`;
     );
   }
 }
+
+export const POST = meteredRoute({ trigger: "interview-prep", surface: "web" }, handle);

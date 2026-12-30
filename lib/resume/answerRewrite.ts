@@ -19,6 +19,7 @@
  *
  * Relative imports only: tailorCore.ts, which imports this, is bundled into Convex too.
  */
+import { meteredFetch } from "../ai/meter";
 import { checkNoInventedExperience } from "../../tests/no-invented-experience/checker";
 import { resumeWriterModels } from "../aiModels";
 import { parseTailoredResumeResponse } from "../emailAgent/draftMessage";
@@ -466,7 +467,7 @@ export function parseAnswerRewrites(text: string): Map<string, string> | null {
 const openRouterComplete: CompleteFn = async ({ model, system, user }) => {
   const key = process.env.OPENROUTER_API_KEY;
   if (!key) throw new Error("OpenRouter API key not configured on server");
-  const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+  const response = await meteredFetch("rewrite-bullets", "https://openrouter.ai/api/v1/chat/completions", {
     method: "POST",
     headers: {
       Authorization: `Bearer ${key}`,

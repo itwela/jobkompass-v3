@@ -20,6 +20,8 @@ export interface OwnedTable {
   file?: string;
   /** Left out of the export file (still deleted). */
   noExport?: boolean;
+  /** Keep the row on delete but cut its link to the person: money totals with no one in them. */
+  anonymise?: boolean;
 }
 
 /** Rows keyed by the owner's user id. */
@@ -42,6 +44,8 @@ export const OWNED_TABLES: OwnedTable[] = [
   { table: "extensionApiKeys", index: "by_user", field: "userId", page: 50, secret: ["key"] },
   { table: "agentApiKeys", index: "by_user", field: "userId", page: 50, secret: ["keyHash"] },
   { table: "agentActivityLog", index: "by_user_time", field: "userId", page: 150, secret: ["bodyHash"] },
+  { table: "aiUsage", index: "by_user_at", field: "userId", page: 200, secret: ["keyFp"] },
+  { table: "aiUsageDaily", index: "by_user_day", field: "userId", page: 200, noExport: true, anonymise: true },
   { table: "emailAccounts", index: "by_user", field: "userId", page: 20, secret: ["accessToken", "refreshToken", "historyId"] },
   { table: "jobLeads", index: "by_user", field: "userId", page: 40 },
   { table: "emailChanges", index: "by_user", field: "userId", page: 20, secret: ["codeHash"], noExport: true },
@@ -89,6 +93,9 @@ export const EMAIL_TABLES: EmailTable[] = [
 /** Tables with nothing tied to a person. */
 export const NOT_ACCOUNT_TABLES: Record<string, string> = {
   freeResumeQueue: "hashed IP and a random ticket, deleted after a day",
+  aiKeySnapshots: "what our own OpenRouter keys spent per day",
+  adminKeyNames: "names for our own OpenRouter keys",
+  adminCosts: "the business's running costs",
 };
 
 /** The spellings an address may be stored under: as typed, and lower case. */
@@ -116,6 +123,7 @@ export const EXPORT_NAMES: Record<string, string> = {
   extensionApiKeys: "extensionKeys",
   agentApiKeys: "cliKeys",
   agentActivityLog: "agentActivity",
+  aiUsage: "aiRequests",
   emailAccounts: "connectedInboxes",
   jobLeads: "jobLeads",
 };

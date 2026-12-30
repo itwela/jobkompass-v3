@@ -1,3 +1,4 @@
+import { meteredRoute } from '@/lib/ai/meterRoute';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { convexAuthNextjsToken } from "@convex-dev/auth/nextjs/server";
@@ -33,7 +34,7 @@ const GenerateRequestSchema = z.object({
   promptText: z.string().optional(),
 });
 
-export async function POST(request: NextRequest) {
+async function handle(request: NextRequest) {
   // Verified by Convex, not just present: a forged cookie gets a 401 before any work.
   const unauthorized = await requireSignedIn();
   if (unauthorized) return unauthorized;
@@ -489,3 +490,5 @@ ${resumePreferences.length > 0 && templateType === 'resume' ? `\nRESUME PREFEREN
     );
   }
 }
+
+export const POST = meteredRoute({ trigger: "generate-template", surface: "web", agentStep: "write-document" }, handle);

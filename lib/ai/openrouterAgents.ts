@@ -6,6 +6,7 @@
  * request to OpenRouter's Chat Completions API. Tracing is off because it exports to
  * OpenAI and would need an OpenAI key.
  */
+import { currentAgentStep, meteredFetch } from "./meter";
 import OpenAI from "openai";
 import {
   OpenAIChatCompletionsModel,
@@ -40,7 +41,13 @@ export function openRouterClient(): OpenAI {
     logAiProviderError("agents", undefined, "OPENROUTER_API_KEY is not set");
     throw new Error("OPENROUTER_API_KEY is not set");
   }
-  client = new OpenAI({ apiKey, baseURL: OPENROUTER_BASE_URL, defaultHeaders: openRouterHeaders("JobKompass") });
+  client = new OpenAI({
+    apiKey,
+    baseURL: OPENROUTER_BASE_URL,
+    defaultHeaders: openRouterHeaders("JobKompass"),
+    // Every agent turn passes through the meter, counted under the route that started it.
+    fetch: (input, init) => meteredFetch(currentAgentStep(), input as RequestInfo, init as RequestInit),
+  });
   return client;
 }
 
@@ -86,7 +93,7 @@ export function openRouterWebSearchTool() {
     async execute({ query }) {
       const key = getOpenRouterKey();
       if (!key) return "Web search is unavailable right now.";
-      const response = await fetch(OPENROUTER_CHAT_COMPLETIONS_URL, {
+      const response = await meteredFetch("web-search", OPENROUTER_CHAT_COMPLETIONS_URL, {
         method: "POST",
         headers: {
           Authorization: `Bearer ${key}`,

@@ -15,7 +15,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import type { SankeyData, WeekPoint } from "@/lib/performance/stats";
 
-function useWidth<T extends HTMLElement>() {
+export function useWidth<T extends HTMLElement>() {
   const ref = useRef<T>(null);
   const [w, setW] = useState(0);
   useEffect(() => {
@@ -30,7 +30,7 @@ function useWidth<T extends HTMLElement>() {
 }
 
 /** Monotone cubic through points (no overshoot below the baseline). */
-function smoothPath(pts: [number, number][]): string {
+export function smoothPath(pts: [number, number][]): string {
   const n = pts.length;
   if (n === 0) return "";
   if (n === 1) return `M${pts[0][0]},${pts[0][1]}`;
@@ -137,7 +137,7 @@ const OUTCOME_COLOR: Record<SankeyData["outcomes"][number]["key"], string> = {
   ghosted: "var(--subtle-foreground)",
 };
 
-function ribbon(x0: number, y0a: number, y0b: number, x1: number, y1a: number, y1b: number) {
+export function ribbon(x0: number, y0a: number, y0b: number, x1: number, y1a: number, y1b: number) {
   const mx = (x0 + x1) / 2;
   return `M${x0},${y0a} C${mx},${y0a} ${mx},${y1a} ${x1},${y1a} L${x1},${y1b} C${mx},${y1b} ${mx},${y0b} ${x0},${y0b} Z`;
 }

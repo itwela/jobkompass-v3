@@ -1,5 +1,6 @@
 // lib/emailAgent/draftMessage.ts
 
+import { meteredFetch } from "../ai/meter";
 import { checkNoInventedExperience } from "../../tests/no-invented-experience/checker";
 import { EMPTY_CANDIDATE, scrubInventedExperience, scrubProse } from "../resume/noInventedFacts";
 
@@ -126,7 +127,7 @@ export async function draftReplyMessage(input: {
   };
 
   for (let attempt = 0; attempt < 2; attempt++) {
-    const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+    const response = await meteredFetch("email", "https://openrouter.ai/api/v1/chat/completions", {
       method: "POST",
       headers: {
         Authorization: `Bearer ${openRouterKey}`,
@@ -232,7 +233,7 @@ Respond with ONLY the JSON object, no explanation or markdown.`;
   // Model output is nondeterministic; a malformed-JSON response on the first try
   // often parses fine on a retry.
   for (let attempt = 1; attempt <= 2; attempt++) {
-    const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+    const response = await meteredFetch("email", "https://openrouter.ai/api/v1/chat/completions", {
       method: "POST",
       headers: {
         Authorization: `Bearer ${openRouterKey}`,

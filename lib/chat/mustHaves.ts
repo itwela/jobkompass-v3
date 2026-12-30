@@ -1,4 +1,5 @@
 // Relative imports: this module is also bundled into Convex node actions (agent tailoring).
+import { meteredFetch, rejectAnswer } from "../ai/meter";
 import { DEFAULT_RESUME_EXTRACTION_MODEL_IDS } from "../aiModels";
 import { parseTailoredResumeResponse } from "../emailAgent/draftMessage";
 import { matchMustHave } from "./mustHaveMatch";
@@ -117,7 +118,7 @@ async function extractFromModel(job: MustHaveJob): Promise<string[] | null> {
     process.env.OPENROUTER_RESUME_MODEL_FALLBACK?.trim() || DEFAULT_RESUME_EXTRACTION_MODEL_IDS[1],
   ];
   for (const model of models) {
-    const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+    const res = await meteredFetch("find-must-haves", "https://openrouter.ai/api/v1/chat/completions", {
       method: "POST",
       headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json", "HTTP-Referer": "https://www.myjobkompass.com", "X-Title": "JobKompass Chat" },
       body: JSON.stringify({
@@ -138,6 +139,7 @@ async function extractFromModel(job: MustHaveJob): Promise<string[] | null> {
     const parsed = parseTailoredResumeResponse(String(data?.choices?.[0]?.message?.content ?? "").replace(/<think>[\s\S]*?<\/think>/gi, ""));
     const terms = clean((parsed as { mustHaves?: unknown } | null)?.mustHaves);
     if (terms.length) return terms;
+    rejectAnswer(res, "no-terms");
   }
   return null;
 }

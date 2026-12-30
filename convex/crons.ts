@@ -9,4 +9,7 @@ const crons = cronJobs();
 // finished rows after a day. See convex/freeResumeQueue.ts.
 crons.interval("free resume queue sweep", { hours: 1 }, internal.freeResumeQueue.sweep, {});
 
+// What OpenRouter says our key has spent, for the check on /admin (convex/aiUsage.ts).
+crons.interval("openrouter key reading", { hours: 1 }, internal.aiUsage.readKey, {});
+
 export default crons;

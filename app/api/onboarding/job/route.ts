@@ -1,3 +1,4 @@
+import { meteredRoute } from "@/lib/ai/meterRoute";
 import { NextRequest, NextResponse } from "next/server";
 import { enforceAiRateLimit } from "@/lib/rateLimit/guard";
 import { convexForCaller } from "@/lib/onboarding/server";
@@ -10,7 +11,7 @@ export const maxDuration = 90;
  * description. Answers 422 { code: "unreadable" } when the link can't be read,
  * so the screen can ask for the description instead.
  */
-export async function POST(request: NextRequest) {
+async function handle(request: NextRequest) {
   const limited = await enforceAiRateLimit(request, "ai");
   if (limited) return limited;
 
@@ -22,3 +23,5 @@ export async function POST(request: NextRequest) {
   if (!r.ok) return NextResponse.json(r.code ? { code: r.code, error: r.error } : { error: r.error }, { status: r.status });
   return NextResponse.json({ jobId: r.jobId, ...r.job, link: r.link });
 }
+
+export const POST = meteredRoute({ trigger: "add-job", surface: "web" }, handle);

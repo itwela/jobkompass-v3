@@ -1,3 +1,4 @@
+import { meteredRoute } from '@/lib/ai/meterRoute';
 import { CHAT_PUNCTUATION_RULE, plainPunctuation } from "@/lib/chat/plainPunctuation";
 import { getResumeTemplateById } from '@/lib/templates';
 import {
@@ -101,7 +102,7 @@ const ChatResponseSchema = z.object({
   })).optional(),
 });
 
-export async function POST(request: NextRequest) {
+async function handle(request: NextRequest) {
   // Signed-in only: every call spends OpenRouter money.
   const unauthorized = await requireSignedIn();
   if (unauthorized) return unauthorized;
@@ -526,3 +527,5 @@ export async function GET() {
     );
   }
 }
+
+export const POST = meteredRoute({ trigger: "chat", surface: "web", agentStep: "chat-reply" }, handle);

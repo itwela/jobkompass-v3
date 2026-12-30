@@ -1,3 +1,4 @@
+import { meteredRoute } from '@/lib/ai/meterRoute';
 import {
 	Agent,
 	assistant,
@@ -60,7 +61,7 @@ If you have no structured updates, simply omit the updates block.
 // Runs through OpenRouter (OPENROUTER_API_KEY); the agent keeps its OpenAI model name.
 configureAgentsForOpenRouter();
 
-export async function POST(request: NextRequest) {
+async function handle(request: NextRequest) {
 	// Signed-in only: every call spends OpenRouter money.
 	const unauthorized = await requireSignedIn();
 	if (unauthorized) return unauthorized;
@@ -106,4 +107,4 @@ export async function POST(request: NextRequest) {
 	}
 }
 
-
+export const POST = meteredRoute({ trigger: "resume-assistant", surface: "web", agentStep: "resume-assistant" }, handle);

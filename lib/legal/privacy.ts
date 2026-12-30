@@ -6,6 +6,7 @@ import { OPERATOR, type LegalDoc } from "./types";
  */
 export const PRIVACY: LegalDoc = {
   slug: "privacy",
+  effective: { day: "2026-12-30", label: "December 30, 2026" },
   kicker: "Privacy",
   title: "Privacy policy",
   description: "What JobKompass collects, why, who receives it, and the choices you have.",
@@ -42,6 +43,7 @@ export const PRIVACY: LegalDoc = {
               ["Messages to us", "Name, email, subject and message from the contact form or email", "You"],
               ["Free resume generator", "Name, email, and a record of each use (time, template, size). The resume you submit is used to build the PDF and is not stored on our servers.", "You"],
               ["Keys", "Chrome extension keys and jk tool keys you create, and a log of what each tool key did", "You and your tools"],
+              ["AI use records", "For each AI request: the time, the feature, your plan, whether it came from the website, the Chrome extension or the jk tool (and which of your keys), the model, its length, how long it took, whether it worked and what it cost us. Never the content.", "Our servers, when you use an AI feature"],
               ["Technical data", "IP address in server logs, browser type, pages requested, error reports", "Your browser"],
               ["Cookie-free visit counts, before you answer", "Pages visited, the site that referred you, campaign tags in the link, clicks on a few buttons (sign up, the free resume generator, upgrade and checkout), sign-up and purchase counts, IP address and browser type (no cookies or account link)", "Your browser"],
               ["Full analytics, only if you accept", "Pages visited, where you click, masked recordings of visits to public pages, error reports, the site that referred you, campaign tags in the link, IP address and browser type, linked to your account once signed in", "Your browser"],
@@ -61,6 +63,7 @@ export const PRIVACY: LegalDoc = {
             "To write, tailor and export resumes and cover letters, read job postings, prepare interview material and answer your chat messages.",
             "To take payment and apply the limits of your plan.",
             "To reply when you contact us and to send account messages such as password reset codes.",
+            "To see what our AI features cost to run, who uses them and whether plans cover that cost.",
             "To find and fix errors, prevent abuse and enforce rate limits.",
             "Unless you decline or your browser sends a privacy signal, to count visits and key actions; if you accept analytics, to see which pages and features people use so we can improve them.",
             "If you ask for them, to send occasional job search tips by email. Every such email has an unsubscribe link.",
@@ -145,6 +148,7 @@ export const PRIVACY: LegalDoc = {
           list: [
             "Your account, documents, jobs, notes and chats stay until you delete them or delete your account.",
             "When you delete your account in Settings, your sign-in is removed at once and the rest of your account data is removed straight after, normally within minutes. If you ask us by email instead, we delete it within 30 days. Either way we keep only the records we must keep for tax, payment disputes or legal claims.",
+            "AI use records are kept until you delete your account. After that we keep only daily totals that no longer point to you.",
             "Billing records are kept for as long as tax and accounting rules require.",
             "Free resume generator queue entries are removed after one day. Password reset codes expire after 20 minutes.",
             "Messages sent through the contact form are kept until your request is handled and for our records afterwards, or until you ask us to delete them.",

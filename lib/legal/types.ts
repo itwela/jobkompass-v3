@@ -25,6 +25,8 @@ export interface LegalDoc {
   /** Shown in the card at the top: the plain-language version, a few short points. */
   summary: string[];
   sections: LegalSection[];
+  /** Set when this page changed after the others: the day its text took effect. */
+  effective?: { day: string; label: string };
 }
 
 /** The date the current versions took effect. Change it only when the text changes. */

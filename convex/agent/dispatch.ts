@@ -210,6 +210,7 @@ function makeHandler(route: AgentRoute) {
         args.identityMeta = withoutUndefined(meta);
       }
       if (route.injectCallerKey) args.callerKey = { id: key.keyId, scoped: key.scoped };
+      if (route.injectMeterKey) args.meterKeyId = String(key.keyId);
       args.userId = userId; // every agent fn takes explicit userId and enforces ownership
       result =
         route.kind === "query"

@@ -1,3 +1,4 @@
+import { meteredRoute } from "@/lib/ai/meterRoute";
 import { NextRequest, NextResponse } from "next/server";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -13,7 +14,7 @@ export const maxDuration = 300;
  * Onboarding step 3: tailor the base resume to the saved job, render the PDF,
  * save it to Documents (one AI document) and say what changed.
  */
-export async function POST(request: NextRequest) {
+async function handle(request: NextRequest) {
   const limited = await enforceAiRateLimit(request, "ai");
   if (limited) return limited;
 
@@ -75,3 +76,5 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "The resume could not be written this time. Try again." }, { status: 500 });
   }
 }
+
+export const POST = meteredRoute({ trigger: "tailor-resume", surface: "web" }, handle);

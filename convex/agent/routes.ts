@@ -24,6 +24,8 @@ export type AgentRoute = {
   injectIdentity?: boolean;
   /** dispatch passes the calling key as args.callerKey = {id, scoped}. */
   injectCallerKey?: boolean;
+  /** dispatch passes the calling key's id as args.meterKeyId, so AI spend is tied to it. */
+  injectMeterKey?: boolean;
   /** dispatch rejects bodies carrying FORBIDDEN_FIELDS (body, content, token, password...). */
   rejectSecretFields?: boolean;
 };
@@ -232,7 +234,7 @@ export const agentRoutes: AgentRoute[] = [
       "File resumes into one of your folders. Only folderId changes: never content, never deletes; base and tailored resumes alike. Returns {dryRun,folder:{id,name},moved:[{id,name}],skipped:[{id,name?,reason}],alreadyInFolder:[{id,name}],counts:{moved,skipped,alreadyInFolder,total},hint?}. On a dry run, moved lists what would move",
   },
   {
-    method: "GET", path: "/agent/resumes/questions", fn: internal.agent.fns.resumesQuestions, kind: "action",
+    method: "GET", path: "/agent/resumes/questions", fn: internal.agent.fns.resumesQuestions, kind: "action", injectMeterKey: true,
     params: [
       { name: "id", type: "string", required: true },
       { name: "jobId", type: "string", description: "Saved job to target (defaults to the job a tailored resume came from)" },
@@ -251,7 +253,7 @@ export const agentRoutes: AgentRoute[] = [
       "Save the human's answers as facts on the base resume (bulletAnswers). Every later generate/tailor reuses them. Only save what the human actually said. A tailored resume's indexes are moved to its base's. Must-have questions (bullet \"#term\", from tailor): a yes is saved as a \"#\" confirmation under the job or project the human named, so later tailors can use it in that item's bullets; a yes that names no place is saved as a skill (index -1, item \"skills\") and goes in the skills section only, never in a bullet; a no saves nothing. Returns {savedTo,saved,unresolved,bulletAnswers,confirmed:[{term,section,index,item}],declined:[term]}",
   },
   {
-    method: "POST", path: "/agent/resumes/tailor", fn: internal.agent.tailor.resumesTailor, kind: "action",
+    method: "POST", path: "/agent/resumes/tailor", fn: internal.agent.tailor.resumesTailor, kind: "action", injectMeterKey: true,
     params: [
       { name: "base", type: "string", required: true, description: "Resume to tailor from (usually the base resume); it is not modified" },
       { name: "jobId", type: "string", required: true, description: "Saved job (its company, title and description drive the tailoring)" },
