@@ -1,4 +1,5 @@
 import { meteredRoute } from "@/lib/ai/meterRoute";
+import { trackedStep } from "@/lib/account/trackedStep";
 import { NextRequest, NextResponse } from "next/server";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -77,4 +78,4 @@ async function handle(request: NextRequest) {
   }
 }
 
-export const POST = meteredRoute({ trigger: "tailor-resume", surface: "web" }, handle);
+export const POST = meteredRoute({ trigger: "tailor-resume", surface: "web" }, trackedStep("resume_written", handle));

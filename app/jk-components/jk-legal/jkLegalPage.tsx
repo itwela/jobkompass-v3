@@ -72,7 +72,7 @@ function Block({ block }: { block: LegalBlock }) {
 }
 
 /** Frame for a legal page: header, title block, side list of the other legal pages, footer. */
-export function LegalFrame({ kicker, title, description, path, children, toc, effective = { day: LEGAL_EFFECTIVE, label: LEGAL_EFFECTIVE_LABEL } }: { effective?: LegalDoc["effective"]; kicker: string; title: string; description: string; path: string; children: React.ReactNode; toc?: { id: string; label: string }[] }) {
+export function LegalFrame({ kicker, title, description, path, children, toc, effective = { day: LEGAL_EFFECTIVE, label: LEGAL_EFFECTIVE_LABEL } }: { effective?: LegalDoc["effective"] | null; kicker: string; title: string; description: string; path: string; children: React.ReactNode; toc?: { id: string; label: string }[] }) {
   return (
     <div className="min-h-screen bg-background text-foreground">
       <JkEnter />
@@ -81,7 +81,7 @@ export function LegalFrame({ kicker, title, description, path, children, toc, ef
         <BlogProgress />
         <header className="mast" data-enter>
           <div className="wrap">
-            <div className="crumb mono jk-enter"><time dateTime={effective.day}>Effective {effective.label}</time></div>
+            {effective && <div className="crumb mono jk-enter"><time dateTime={effective.day}>Effective {effective.label}</time></div>}
             <div className="jk-enter" style={at(1)}><span className="kicker"><i className="tdot" aria-hidden />{kicker}</span></div>
             <h1 className="jk-enter" style={at(2)}>{title}</h1>
             <p className="sub jk-enter" style={at(3)}>{description}</p>

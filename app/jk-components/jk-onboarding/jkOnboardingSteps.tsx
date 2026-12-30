@@ -13,15 +13,44 @@ import JkResumePage from "./jkResumePage";
 import JkWaitSteps from "@/app/jk-components/jkWaitSteps";
 import { JOB_FROM_LINK, JOB_FROM_TEXT, RESUME_FROM_PDF, RESUME_FROM_TEXT, TAILOR_RESUME, type WaitPlan } from "@/lib/progress/waitSteps";
 import { JkOnbHeading, JkOnbLabel } from "./jkOnboardingShell";
+import { logStep } from "@/lib/account/logStep";
 import { cn } from "@/lib/utils";
 import type { ResumeContent } from "@/lib/resume/types";
 import type { ResumeChange, ResumeMarks } from "@/lib/onboarding/resumeChanges";
+import { SAMPLE } from "@/lib/onboarding/sample";
 
 export interface OnbBase { content: ResumeContent; fileName: string | null; pages?: number; label?: string }
 export interface OnbJob { jobId: string; company: string; title: string; location?: string; compensation?: string; keywords: string[]; link: string | null }
 export interface OnbResult { resumeId: string; storageId: string; fileName: string; content: ResumeContent; changes: ResumeChange[]; marks: ResumeMarks; job: { title: string; company: string } }
 
 export const primaryBtn = "h-[54px] w-full px-6 text-[16.5px] lg:h-[52px] lg:text-[16px]";
+const secondaryBtn = cn(primaryBtn, "border-input bg-popover hover:bg-accent");
+
+/** The two buttons of a step that can be skipped, and the line that says skipping is fine. */
+function StepActions({ main, onSkip, hint, back, children }: { main: { label: string; onClick: () => void; onMouseDown?: (e: React.MouseEvent) => void; disabled?: boolean; className?: string }; onSkip: () => void; hint: string; back?: () => void; children?: React.ReactNode }) {
+  const { label, className, ...press } = main;
+  return (
+    <>
+      <div className="mt-6 hidden flex-wrap items-center gap-3 lg:flex">
+        <Button {...press} className={cn(primaryBtn, "lg:w-[200px]", className)}>{label}</Button>
+        <Button variant="secondary" onClick={onSkip} className={cn(secondaryBtn, "lg:w-[150px]")}>Skip for now</Button>
+        {back && <button type="button" onClick={back} className="text-[14.5px] xl:ml-3 font-medium text-muted-foreground transition-colors hover:text-foreground">Back</button>}
+      </div>
+      <p className="mt-3.5 hidden text-[13.5px] leading-[19px] text-muted-foreground lg:block">{hint}</p>
+      {children && <div className="hidden lg:block">{children}</div>}
+      <JkOnbMobileBar short>
+        <div className="w-full">
+          <div className="flex gap-2">
+            <Button {...press} className={cn(primaryBtn, "w-auto min-w-0 flex-[190] px-3")}>{label}</Button>
+            <Button variant="secondary" onClick={onSkip} className={cn(secondaryBtn, "w-auto min-w-0 flex-[144] px-3 text-[16px]")}>Skip for now</Button>
+          </div>
+          <p className="mt-2.5 text-center text-[13px] leading-[18px] text-muted-foreground">{hint}</p>
+          {children}
+        </div>
+      </JkOnbMobileBar>
+    </>
+  );
+}
 
 async function postJson<T>(url: string, body: unknown): Promise<{ ok: true; data: T } | { ok: false; error: string; code?: string }> {
   try {
@@ -36,7 +65,7 @@ async function postJson<T>(url: string, body: unknown): Promise<{ ok: true; data
 
 /* ─── Step 1: Add the resume you already have ──────────────────────────────── */
 
-export function JkOnbResumeStep({ base, onBase, onContinue }: { base: OnbBase | null; onBase: (b: OnbBase) => void; onContinue: () => void }) {
+export function JkOnbResumeStep({ base, onBase, onContinue, onSkip, onExample }: { base: OnbBase | null; onBase: (b: OnbBase) => void; onContinue: () => void; onSkip: () => void; onExample: () => void }) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [mode, setMode] = useState<"file" | "paste">("file");
   const [text, setText] = useState("");
@@ -59,12 +88,20 @@ export function JkOnbResumeStep({ base, onBase, onContinue }: { base: OnbBase | 
 
   const pickFile = (file?: File | null) => {
     if (!file) return;
-    if (file.type !== "application/pdf" && !file.name.toLowerCase().endsWith(".pdf")) return setError("Choose a PDF, or paste the text instead.");
-    if (file.size > 5 * 1024 * 1024) return setError("The PDF must be under 5 MB.");
+    if (file.type !== "application/pdf" && !file.name.toLowerCase().endsWith(".pdf")) {
+      logStep("file_refused", /\.docx?$/i.test(file.name) ? "word" : "not_pdf");
+      return setError("Choose a PDF, or paste the text instead.");
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      logStep("file_refused", "too_big");
+      return setError("The PDF must be under 5 MB.");
+    }
     const reader = new FileReader();
     reader.onload = () => void read({ resumePdf: String(reader.result), fileName: file.name }, file.name);
     reader.readAsDataURL(file);
   };
+
+  const choose = () => { logStep("file_picker_opened"); fileRef.current?.click(); };
 
   const submit = async () => {
     if (mode === "paste" && text.trim()) {
@@ -86,7 +123,7 @@ export function JkOnbResumeStep({ base, onBase, onContinue }: { base: OnbBase | 
       <input ref={fileRef} type="file" accept="application/pdf,.pdf" className="hidden" onChange={(e) => { pickFile(e.target.files?.[0]); e.target.value = ""; }} />
 
       {mode === "paste" ? (
-        <div className="mt-11 rounded-[20px] border-[1.5px] border-dashed border-border-strong bg-card lg:mt-[39px]">
+        <div className="mt-7 rounded-[20px] border-[1.5px] border-dashed border-border-strong bg-card">
           <textarea
             autoFocus
             value={text}
@@ -104,7 +141,7 @@ export function JkOnbResumeStep({ base, onBase, onContinue }: { base: OnbBase | 
           onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
           onDragLeave={() => setDragging(false)}
           onDrop={(e) => { e.preventDefault(); setDragging(false); pickFile(e.dataTransfer.files?.[0]); }}
-          className={cn("mt-11 rounded-[20px] border-[1.5px] border-dashed bg-card transition-colors lg:mt-[39px]", dragging ? "border-bar-3" : "border-border-strong")}
+          className={cn("mt-7 rounded-[20px] border-[1.5px] border-dashed bg-card transition-colors", dragging ? "border-bar-3" : "border-border-strong")}
         >
           {base || busy ? (
             <div className="flex items-start gap-[17px] px-[23px] pt-6 lg:gap-5 lg:px-[33px] lg:pt-[27px]">
@@ -116,7 +153,7 @@ export function JkOnbResumeStep({ base, onBase, onContinue }: { base: OnbBase | 
               {busy ? <JkStatusGlyph status="Interested" className="mt-1 size-4" /> : <Check aria-label="Read" className="mt-1 size-4 shrink-0 text-ok" strokeWidth={1.8} />}
             </div>
           ) : (
-            <button type="button" onClick={() => fileRef.current?.click()} className="flex w-full items-start gap-[17px] px-[23px] pt-6 text-left lg:gap-5 lg:px-[33px] lg:pt-[27px]">
+            <button type="button" onClick={choose} className="flex w-full items-start gap-[17px] px-[23px] pt-6 text-left lg:gap-5 lg:px-[33px] lg:pt-[27px]">
               <FileText aria-hidden className="mt-0.5 size-[19px] shrink-0 text-bar-3" strokeWidth={1.6} />
               <span className="min-w-0 flex-1">
                 <span className="block text-[15px] font-medium leading-[18px]">Choose your resume PDF</span>
@@ -125,8 +162,8 @@ export function JkOnbResumeStep({ base, onBase, onContinue }: { base: OnbBase | 
             </button>
           )}
           <div className="mx-[18px] mt-[22px] flex justify-between border-t border-border py-[15px] lg:mx-7 lg:mt-[21px]">
-            <button type="button" disabled={!!busy} onClick={() => fileRef.current?.click()} className={cn(linkCls, "font-medium")}>{base ? "Replace file" : "Choose file"}</button>
-            <button type="button" disabled={!!busy} onClick={() => setMode("paste")} className={linkCls}>
+            <button type="button" disabled={!!busy} onClick={choose} className={cn(linkCls, "font-medium")}>{base ? "Replace file" : "Choose file"}</button>
+            <button type="button" disabled={!!busy} onClick={() => { logStep("paste_chosen"); setMode("paste"); }} className={linkCls}>
               or paste the text<span className="hidden lg:inline"> instead</span>
             </button>
           </div>
@@ -136,38 +173,40 @@ export function JkOnbResumeStep({ base, onBase, onContinue }: { base: OnbBase | 
       {busy && <JkWaitSteps plan={readPlan} className="mt-6" />}
       {error && <div className="mt-4"><JkFormError>{error}</JkFormError></div>}
 
-      {/* Phone: the page sits under the card and runs under the pinned button. */}
-      <div className="lg:hidden">
-        <JkOnbLabel className="mt-6">Your base resume</JkOnbLabel>
-        <div className="mt-[13px] flex justify-center">
-          {base ? <JkResumePage content={base.content} width={200} height={262} /> : <EmptyPage width={200} height={262} />}
+      {!base && !busy && (
+        <div className="mt-5 border-t border-border pt-[18px]">
+          <p className="text-[14.5px] font-medium leading-[18px]">What happens to your resume</p>
+          <ul className="mt-2.5 space-y-1.5 text-[13.5px] leading-[19px] text-muted-foreground">
+            <li>We never sell it or train AI on it.</li>
+            <li>An AI provider reads it to write your documents.</li>
+            <li>You can delete it, or your whole account, anytime.</li>
+          </ul>
+          <button type="button" onClick={onExample} className="mt-4 text-[14.5px] font-medium text-foreground underline decoration-border-strong underline-offset-[5px] transition-colors hover:decoration-foreground">See an example first</button>
         </div>
-      </div>
+      )}
 
-      <Button onClick={submit} disabled={!canContinue} className={cn(primaryBtn, "mt-7 hidden lg:inline-flex lg:w-[200px]")}>Continue</Button>
-      <JkOnbMobileButton onClick={submit} disabled={!canContinue}>Continue</JkOnbMobileButton>
+      {/* Phone: the page sits under the card and runs under the pinned buttons. */}
+      {base && (
+        <div className="lg:hidden">
+          <JkOnbLabel className="mt-6">Your base resume</JkOnbLabel>
+          <div className="mt-[13px] flex justify-center"><JkResumePage content={base.content} width={200} height={262} /></div>
+        </div>
+      )}
+
+      <StepActions main={{ label: "Continue", onClick: submit, disabled: !canContinue }} onSkip={onSkip} hint="It's fine to skip. You can add your resume anytime." />
     </>
   );
 }
 
 /** Phone only: the main action pinned to the bottom, with the page fading out under it (M22-M24). */
-export function JkOnbMobileBar({ children }: { children: React.ReactNode }) {
+export function JkOnbMobileBar({ children, short }: { children: React.ReactNode; /** A lower fade, where the last line above it has to stay readable. */ short?: boolean }) {
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-0 z-20 lg:hidden">
-      <div aria-hidden className="h-[84px] bg-gradient-to-b from-transparent to-background" />
+      <div aria-hidden className={cn("bg-gradient-to-b from-transparent to-background", short ? "h-6" : "h-[84px]")} />
       <div className="pointer-events-auto bg-background px-5 pb-[max(env(safe-area-inset-bottom),38px)]">
         <div className="mx-auto flex max-w-[560px] gap-2">{children}</div>
       </div>
     </div>
-  );
-}
-
-export function JkOnbMobileButton({ onClick, disabled, children, note }: { onClick: () => void; disabled?: boolean; children: React.ReactNode; note?: React.ReactNode }) {
-  const button = <Button onClick={onClick} disabled={disabled} className={primaryBtn}>{children}</Button>;
-  return (
-    <JkOnbMobileBar>
-      {note ? <div className="w-full">{button}{note}</div> : button}
-    </JkOnbMobileBar>
   );
 }
 
@@ -207,7 +246,7 @@ export function FitPage({ children }: { children: (width: number) => React.React
 
 /* ─── Step 2: Paste a job you want ─────────────────────────────────────────── */
 
-export function JkOnbJobStep({ job, onJob, onBack, onWrite }: { job: OnbJob | null; onJob: (j: OnbJob) => void; onBack: () => void; onWrite: () => void }) {
+export function JkOnbJobStep({ job, onJob, onBack, onWrite, onSkip }: { job: OnbJob | null; onJob: (j: OnbJob) => void; onBack: () => void; onWrite: () => void; onSkip: () => void }) {
   const [link, setLink] = useState(job?.link ?? "");
   const [description, setDescription] = useState("");
   const [busy, setBusy] = useState(false);
@@ -245,6 +284,9 @@ export function JkOnbJobStep({ job, onJob, onBack, onWrite }: { job: OnbJob | nu
   };
 
   const write = async () => { if (docs.gate() && (await save())) onWrite(); };
+  // Leaving the link field saves the job and disables this button, which swallowed the press
+  // that caused it. Keeping focus in the field lets the press through; write() saves anyway.
+  const keepFocus = (e: React.MouseEvent) => e.preventDefault();
   const linkSaved = !!job && savedKey === `${link.trim()}|${description.trim()}` && !!link.trim();
 
   return (
@@ -296,12 +338,12 @@ export function JkOnbJobStep({ job, onJob, onBack, onWrite }: { job: OnbJob | nu
         </div>
       )}
 
-      <div className="mt-7 hidden items-center gap-8 lg:flex">
-        <Button onClick={write} disabled={busy} className={cn(primaryBtn, "lg:w-[220px]")}>{busy ? "Saving the job…" : "Write my resume"}</Button>
-        <button type="button" onClick={onBack} className="text-[14.5px] font-medium text-muted-foreground transition-colors hover:text-foreground">Back</button>
-      </div>
-      <JkFreeDocsNote docs={docs} className="mt-3 hidden lg:block" />
-      <JkOnbMobileButton onClick={write} disabled={busy} note={<JkFreeDocsNote docs={docs} className="mt-2.5 text-center" />}>{busy ? "Saving the job…" : "Write my resume"}</JkOnbMobileButton>
+      <StepActions
+        main={{ label: busy ? "Saving the job…" : "Write my resume", onClick: write, onMouseDown: keepFocus, disabled: busy }}
+        onSkip={onSkip} back={onBack} hint="It's fine to skip. You can add a job anytime."
+      >
+        <JkFreeDocsNote docs={docs} className="mt-1.5 max-lg:text-center" />
+      </StepActions>
       <JkFreeDocsUpgrade docs={docs} />
     </>
   );
@@ -452,6 +494,50 @@ export function JkOnbReadyAside({ base, result, job }: { base: OnbBase | null; r
         <FitPage>{(w) => (result ? <JkResumePage content={result.content} marks={result.marks} width={w} /> : base ? <JkResumePage content={base.content} width={w} /> : <EmptyPage width={w} height={(w * 580) / 440} />)}</FitPage>
       </div>
       <p className="mt-[39px] text-[14px] leading-[17px] text-muted-foreground">{result ? "Blue marks the lines that changed." : "Blue will mark the lines that change."}</p>
+    </>
+  );
+}
+
+/* ─── The example, for someone who wants to look before adding their resume ─── */
+
+export function JkOnbExampleStep({ onStart }: { onStart: () => void }) {
+  return (
+    <>
+      <JkOnbHeading lines={["Take a look", "at an example"]} sub={`Jordan is a made-up person. JobKompass rewrote this resume for a ${SAMPLE.job.title} job.`} />
+      <JkOnbLabel className="mt-[26px] lg:mt-[29px]">What changed and why</JkOnbLabel>
+      <ul className="mt-[13px] space-y-5 lg:mt-[15px]">
+        {SAMPLE.changes.map((c) => (
+          <li key={c.title} className="flex gap-[13px] lg:gap-[15px]">
+            <span aria-hidden className="w-[3px] shrink-0 rounded-full bg-bar-3" />
+            <span className="min-w-0">
+              <span className="block text-[14.5px] font-medium leading-[17px] lg:text-[15px] lg:leading-[18px]">{c.title}</span>
+              {c.before && <span className="mt-1.5 block text-[13px] leading-[18px] text-muted-foreground">Before: {c.before}</span>}
+              <span className={cn("mt-1 block text-[13px] leading-[18px]", c.before ? "text-foreground" : "text-muted-foreground")}>{c.before ? `After: ${c.text}` : c.text}</span>
+            </span>
+          </li>
+        ))}
+      </ul>
+
+      {/* Phone: the finished page at full width, so it can be read. */}
+      <div className="lg:hidden">
+        <JkOnbLabel className="mb-[13px] mt-7">{`Written for ${SAMPLE.job.title}, ${SAMPLE.job.company}`}</JkOnbLabel>
+        <FitPage>{(w) => <JkResumePage content={SAMPLE.content} marks={SAMPLE.marks} width={w} />}</FitPage>
+      </div>
+
+      <Button onClick={onStart} className={cn(primaryBtn, "mt-8 hidden lg:inline-flex lg:w-[220px]")}>Add my own resume</Button>
+      <JkOnbMobileBar><Button onClick={onStart} className={primaryBtn}>Add my own resume</Button></JkOnbMobileBar>
+    </>
+  );
+}
+
+export function JkOnbExampleAside() {
+  return (
+    <>
+      <JkOnbLabel>{`Example · ${SAMPLE.job.title}, ${SAMPLE.job.company}`}</JkOnbLabel>
+      <div className="mt-[27px] flex justify-center">
+        <FitPage>{(w) => <JkResumePage content={SAMPLE.content} marks={SAMPLE.marks} width={w} />}</FitPage>
+      </div>
+      <p className="mt-[39px] text-[14px] leading-[17px] text-muted-foreground">Blue marks the lines that changed.</p>
     </>
   );
 }

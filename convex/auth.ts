@@ -11,6 +11,7 @@ import { hasLiveSession, lockPasswordAccount, signOutSessions } from "./authSess
 import { planRankForUser } from "./usage";
 import { canUseResumeTemplate, isValidResumeTemplateId, resolveResumeTemplateId } from "../lib/templates";
 import type { PlanRank } from "./plans";
+import { internal } from "./_generated/api";
 
 /** Where OAuth may send people back to: the live site, or a local dev server. */
 function allowedRedirect(redirectTo: string): string {
@@ -157,13 +158,18 @@ export const { auth, signIn, signOut, store, isAuthenticated } = convexAuth({
       const username = typeof profile.username === "string"
         ? profile.username
         : rawEmail ? rawEmail.split("@")[0].toLowerCase().replace(/[^a-z0-9]/g, "_") : undefined;
-      return await db.insert("users", {
+      const newId = await db.insert("users", {
         email: rawEmail || undefined,
         name: name ?? (rawEmail ? rawEmail.split("@")[0] : undefined),
         username,
         image,
         ...(args.type === "oauth" && profile.emailVerified === true ? { emailVerificationTime: Date.now() } : {}),
       });
+      // Scheduled, so nothing about the log or the emails can stop someone getting an account.
+      await (ctx as unknown as MutationCtx).scheduler.runAfter(0, internal.accountEvents.joined, {
+        userId: newId, method: args.type === "oauth" ? "google" : "password",
+      });
+      return newId;
     },
   },
 });

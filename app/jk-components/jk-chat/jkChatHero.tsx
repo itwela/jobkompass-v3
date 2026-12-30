@@ -5,6 +5,7 @@
  * that changes each visit ("What's the next move, {first name}?"), the composer, four action cards that start real flows, and the context
  * counts. Phone shows three cards and no counts, as M03 does.
  */
+import Link from "next/link";
 import { createPortal } from "react-dom";
 import { useEffect, useMemo, useState } from "react";
 import { Search, X } from "lucide-react";
@@ -109,7 +110,9 @@ export function jkFirstName(name?: string | null) {
 
 export default function JkChatHero({ firstName, fullName, onAction, busy }: { firstName: string; fullName?: string; onAction: (a: JkChatAction) => void; busy?: boolean }) {
   const { allJobs } = useJobs();
-  const { resumeList, coverLetterList } = useJobKompassDocuments();
+  const { resumeList, coverLetterList, isLoading } = useJobKompassDocuments();
+  // Skipping setup has to have a way back: it stays here until there is a resume to work from.
+  const needsSetup = !isLoading && resumeList.length === 0;
   // Picked after mount so the server and the browser never disagree on the text.
   const [greeting, setGreeting] = useState<number | null>(null);
   useEffect(() => setGreeting(pickGreeting()), []);
@@ -154,6 +157,13 @@ export default function JkChatHero({ firstName, fullName, onAction, busy }: { fi
         <p className="jk-enter mt-[6px] hidden text-[16px] leading-[19px] text-muted-foreground sm:block" style={{ "--i": 2 } as React.CSSProperties}>
           Paste a posting, ask for a resume, or pick up a job you already saved.
         </p>
+
+        {needsSetup && (
+          <div className="jk-enter mt-5 flex flex-wrap items-center justify-between gap-x-6 gap-y-3 rounded-[16px] border border-input bg-card px-[18px] py-4 sm:mt-6" style={{ "--i": 2 } as React.CSSProperties}>
+            <p className="min-w-0 max-w-[430px] flex-1 basis-[220px] text-[14.5px] leading-[20px] text-foreground">Add your resume and a job link whenever you want a version written for that job.</p>
+            <Link href="/onboarding" className="inline-flex h-10 shrink-0 items-center rounded-full bg-primary px-5 text-[14px] font-medium text-primary-foreground transition-opacity hover:opacity-90">Finish setup</Link>
+          </div>
+        )}
 
         {/* Desktop: composer, then cards. Phone: cards, then composer (M03). One composer, reordered. */}
         <div className="flex flex-col">

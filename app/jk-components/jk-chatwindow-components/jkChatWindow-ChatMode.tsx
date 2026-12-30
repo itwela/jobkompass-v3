@@ -14,7 +14,8 @@ import ReactMarkdown from 'react-markdown';
 import { useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { Id } from "@/convex/_generated/dataModel";
-import { LogIn, AlertTriangle, MessageSquarePlus, RotateCcw } from "lucide-react";
+import Link from "next/link";
+import { AlertTriangle, MessageSquarePlus, RotateCcw } from "lucide-react";
 import JkSlideModalGlass from "../jkSlideModalGlass";
 import JkUpgradeModal from "../jkUpgradeModal";
 import { Button } from "@/components/ui/button";
@@ -474,11 +475,12 @@ export default function JkCW_ChatMode() {
     if (!isAuthenticated) {
         return (
             <div className="flex h-full flex-col items-center justify-center px-6 text-center">
-                <h2 className="text-[28px] font-medium tracking-[-0.5px] text-foreground">Sign in to chat</h2>
-                <p className="mt-2 max-w-md text-[15px] text-muted-foreground">Your resumes and saved jobs come with you into every conversation.</p>
-                <Button className="mt-6 h-11 px-6" onClick={() => window.dispatchEvent(new CustomEvent('jk:openSignIn'))}>
-                    <LogIn className="size-4" /> Sign in
-                </Button>
+                <h2 className="text-[32px] font-medium leading-[38px] tracking-[-0.7px] text-foreground lg:text-[40px] lg:leading-[46px] lg:tracking-[-0.9px]">Your resume,<br />written for one job</h2>
+                <p className="mt-3 max-w-[440px] text-[15.5px] leading-6 text-muted-foreground">Add your resume once and paste a job link. JobKompass writes a version for that job, and you can edit everything.</p>
+                <Button asChild className="mt-8 h-[52px] px-8 text-[16px]"><Link href="/auth?mode=signup">Create a free account</Link></Button>
+                <p className="mt-5 text-[14px] text-muted-foreground">Already have an account?{' '}
+                    <button type="button" className="font-medium text-foreground underline-offset-4 hover:underline" onClick={() => window.dispatchEvent(new CustomEvent('jk:openSignIn'))}>Sign in</button>
+                </p>
             </div>
         )
     }

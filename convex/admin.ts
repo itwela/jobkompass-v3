@@ -8,11 +8,13 @@ import { mutation, query, type QueryCtx } from "./_generated/server";
 import { adminUser, requireAdmin } from "./adminAuth";
 import { ownerKeysFor } from "./documentUsage";
 import { effectivePlanId } from "./plans";
+import { progressOf, type AccountEvent } from "./accountEventsModel";
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 // Under the 8,192 items Convex allows in one answer. /admin asks one calendar month at a time.
 const DAILY_LIMIT = 8000;
 const PEOPLE_LIMIT = 5000;
+const FIRST_STEPS_LIMIT = 200;
 
 /** Null for anyone who is not an admin, so the page can answer "not found". */
 export const me = query({
@@ -91,6 +93,36 @@ export const output = query({
       free: free.map((f) => ({ at: f.createdAt })),
       truncated: docs.length === 8000 || free.length === 8000,
     };
+  },
+});
+
+const eventOf = ({ at, event, detail, outcome, reason, ms }: AccountEvent): AccountEvent => ({ at, event, detail, outcome, reason, ms });
+
+/**
+ * Where each person who joined between two times has got to, and sign-ups that failed.
+ * `stage` is null for accounts older than the activity log: their steps were never recorded.
+ */
+export const firstSteps = query({
+  args: { from: v.number(), to: v.number(), fromDay: v.string(), toDay: v.string() },
+  handler: async (ctx, { from, to, fromDay, toDay }) => {
+    await requireAdmin(ctx);
+    if (!DAY.test(fromDay) || !DAY.test(toDay)) throw new ConvexError("Bad date");
+    const [users, problems, first] = await Promise.all([
+      ctx.db.query("users").withIndex("by_creation_time", (q) => q.gte("_creationTime", from).lt("_creationTime", to)).order("desc").take(FIRST_STEPS_LIMIT),
+      ctx.db.query("signupProblems").withIndex("by_day_reason", (q) => q.gte("day", fromDay).lte("day", toDay)).take(2000),
+      ctx.db.query("accountEvents").withIndex("by_at").first(),
+    ]);
+    const rows = await Promise.all(users.map(async (u: any) => {
+      const id = String(u.convex_user_id || u._id);
+      // The first day tells where they stopped; the newest rows tell what they did last.
+      const own = (order: "asc" | "desc", n: number) => ctx.db.query("accountEvents").withIndex("by_user_at", (q) => q.eq("userId", id)).order(order).take(n);
+      const [early, late] = await Promise.all([own("asc", 40), own("desc", 20)]);
+      const seen = new Map([...early, ...late].map((e) => [String(e._id), e]));
+      return { id, joinedAt: u._creationTime as number, ...(seen.size ? progressOf([...seen.values()]) : { stage: null, skippedAt: null, problem: null, lastAt: 0 }) };
+    }));
+    const failed: Record<string, number> = {};
+    for (const p of problems) failed[p.reason] = (failed[p.reason] ?? 0) + p.count;
+    return { rows, failed, since: first?.at ?? null, truncated: users.length === FIRST_STEPS_LIMIT };
   },
 });
 
@@ -246,7 +278,7 @@ async function rowsOf(ctx: QueryCtx, table: "agentApiKeys" | "extensionApiKeys",
   return all.flat().length;
 }
 
-/** One person: lifetime use by day, documents, keys. Never their resumes, jobs or chats. */
+/** One person: what they did, lifetime use by day, documents, keys. Never their resumes, jobs or chats. */
 export const person = query({
   args: { id: v.string() },
   handler: async (ctx, { id }) => {
@@ -257,7 +289,12 @@ export const person = query({
     const keys = await ownerKeysFor(ctx, id);
     const daily = (await Promise.all(keys.map((k) => ctx.db.query("aiUsageDaily").withIndex("by_user_day", (q) => q.eq("userId", k)).order("desc").take(3000)))).flat();
     const docs = (await Promise.all(keys.map((k) => ctx.db.query("documentUsage").withIndex("by_user_at", (q) => q.eq("userId", k)).take(3000)))).flat();
+    // Newest first. AI use joins the log so the list reads as one day, whatever wrote it.
+    const events = (await Promise.all(keys.map((k) => ctx.db.query("accountEvents").withIndex("by_user_at", (q) => q.eq("userId", k)).order("desc").take(300)))).flat();
+    const aiCalls = (await Promise.all(keys.map((k) => ctx.db.query("aiUsage").withIndex("by_user_at", (q) => q.eq("userId", k)).order("desc").take(300)))).flat();
     return {
+      events: events.map(eventOf),
+      aiCalls: aiCalls.map((c) => ({ at: c.at, runId: c.runId, trigger: c.trigger, surface: c.surface, status: c.status })),
       daily: daily.map(({ _id, _creationTime, sig, ...r }) => r),
       documents: docs.filter((d) => d.pendingUntil === undefined).length,
       cliKeys: await rowsOf(ctx, "agentApiKeys", keys),

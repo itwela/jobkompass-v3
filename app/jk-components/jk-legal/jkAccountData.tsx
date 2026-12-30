@@ -7,13 +7,13 @@
  * The words are in lib/legal/copy.ts (ACCOUNT_COPY).
  */
 import { useEffect, useState } from "react"
-import { useConvex, useQuery } from "convex/react"
+import { useConvex, useMutation, useQuery } from "convex/react"
 import { api } from "@/convex/_generated/api"
 import { JkEmailDialog } from "./jkEmailChange"
 import { useAuthActions } from "@convex-dev/auth/react"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { ACCOUNT_COPY as C } from "@/lib/legal/copy"
+import { ACCOUNT_COPY as C, REMINDER_COPY as R } from "@/lib/legal/copy"
 import { buildExport, saveBlob } from "@/lib/account/exportClient"
 import { isDeleteConfirmed } from "@/convex/accountTables"
 import { resetAnalytics } from "@/lib/analytics/client"
@@ -57,6 +57,20 @@ function Row({ title, body, note, children, danger }: { title: string; body: str
   )
 }
 
+function ReminderRow() {
+  const mine = useQuery(api.reminders.mine, {})
+  const save = useMutation(api.reminders.setMine).withOptimisticUpdate((store, { on }) => store.setQuery(api.reminders.mine, {}, { on }))
+  const on = mine?.on ?? true
+  return (
+    <Row title={R.settingTitle} body={R.settingBody}>
+      <button type="button" role="switch" aria-checked={on} aria-label={R.settingTitle} disabled={!mine} className={cn("jk-switch", on && "is-on")}
+        onClick={() => { save({ on: !on }).catch(() => toast.error(R.settingError)) }}>
+        <span aria-hidden className="jk-switch-knob" />
+      </button>
+    </Row>
+  )
+}
+
 export function JkAccountData({ renews, lifetime }: {
   /** On a subscription that would charge again. */
   renews: boolean
@@ -83,6 +97,7 @@ export function JkAccountData({ renews, lifetime }: {
             <span className="relative">{exportLabel}</span>
           </Button>
         </Row>
+        <div className="border-t border-border"><ReminderRow /></div>
         <div className="border-t border-border">
           <Row danger title={C.deleteTitle} body={C.deleteBody}>
             <Button variant="destructive" className="h-10 w-full px-6 text-[13.5px] sm:w-auto max-lg:h-12 max-lg:text-[16px]" onClick={() => setOpen(true)}>

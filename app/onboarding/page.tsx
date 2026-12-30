@@ -8,9 +8,11 @@ import type { Id } from "@/convex/_generated/dataModel";
 import { useAuth } from "@/providers/jkAuthProvider";
 import JkOnboardingShell from "@/app/jk-components/jk-onboarding/jkOnboardingShell";
 import {
-  JkOnbJobAside, JkOnbJobStep, JkOnbReadyAside, JkOnbReadyStep, JkOnbResumeAside, JkOnbResumeStep,
+  JkOnbExampleAside, JkOnbExampleStep, JkOnbJobAside, JkOnbJobStep, JkOnbReadyAside, JkOnbReadyStep, JkOnbResumeAside, JkOnbResumeStep,
   type OnbBase, type OnbJob, type OnbResult,
 } from "@/app/jk-components/jk-onboarding/jkOnboardingSteps";
+import { logStep } from "@/lib/account/logStep";
+import { SETUP_STEPS } from "@/convex/accountEventsModel";
 import { toDownloadFileName } from "@/lib/downloadFileName";
 import type { ResumeContent } from "@/lib/resume/types";
 import JkResumeQuestionsCard, { JkResumeScorecardLine } from "@/app/jk-components/jk-resume-questions/jkResumeQuestionsCard";
@@ -27,6 +29,7 @@ export default function OnboardingPage() {
   const resumes = useQuery(api.documents.listResumes, isAuthenticated ? {} : "skip");
 
   const [step, setStep] = useState<1 | 2 | 3>(1);
+  const [example, setExample] = useState(false);
   const [base, setBase] = useState<OnbBase | null>(null);
   const [job, setJob] = useState<OnbJob | null>(null);
   // The tailor route also returns questions about bullets missing a number, and a scorecard.
@@ -38,6 +41,11 @@ export default function OnboardingPage() {
   useEffect(() => {
     if (!isLoading && !isAuthenticated) router.replace("/auth?mode=signup");
   }, [isLoading, isAuthenticated, router]);
+
+  // The "try an example" reminder email lands straight on it.
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("example") === "1") setExample(true);
+  }, []);
 
   // Someone who already has a base resume starts with it filled in.
   useEffect(() => {
@@ -67,6 +75,11 @@ export default function OnboardingPage() {
     if (step === 3 && job && !result) void tailor(job);
   }, [step, job, result, tailor]);
 
+  // Which step they are on, so it is clear where people stop (convex/accountEventsModel.ts).
+  useEffect(() => {
+    if (isAuthenticated) logStep("setup_step", SETUP_STEPS[step - 1]);
+  }, [isAuthenticated, step]);
+
   const download = async () => {
     if (!result) return;
     setDownloading(true);
@@ -83,6 +96,7 @@ export default function OnboardingPage() {
       document.body.appendChild(a);
       a.click();
       a.remove();
+      logStep("resume_downloaded");
       // Revoking straight away can cancel the download on mobile Safari.
       setTimeout(() => URL.revokeObjectURL(href), 60_000);
     } catch {
@@ -94,25 +108,28 @@ export default function OnboardingPage() {
 
   if (isLoading || !isAuthenticated) return <div className="min-h-dvh bg-background" />;
 
-  const skip = () => router.push("/app");
-  const aside = step === 1 ? <JkOnbResumeAside base={base} /> : step === 2 ? <JkOnbJobAside job={job} /> : <JkOnbReadyAside base={base} result={result} job={job} />;
+  const skip = () => { logStep("setup_skipped", SETUP_STEPS[step - 1]); router.push("/app"); };
+  const aside = example ? <JkOnbExampleAside /> : step === 1 ? <JkOnbResumeAside base={base} /> : step === 2 ? <JkOnbJobAside job={job} /> : <JkOnbReadyAside base={base} result={result} job={job} />;
 
   return (
     <JkOnboardingShell
       step={step}
       art={ART[step]}
-      onBack={step > 1 ? () => setStep((s) => (s - 1) as 1 | 2) : undefined}
-      onSkip={skip}
+      example={example}
+      onBack={example ? () => setExample(false) : step > 1 ? () => setStep((s) => (s - 1) as 1 | 2) : undefined}
+      onSkip={step === 3 ? skip : undefined}
       aside={aside}
-      footnote={FOOTNOTE[step]}
+      footnote={example ? undefined : FOOTNOTE[step]}
     >
-      {step === 1 && <JkOnbResumeStep base={base} onBase={setBase} onContinue={() => setStep(2)} />}
+      {example && <JkOnbExampleStep onStart={() => setExample(false)} />}
+      {step === 1 && !example && <JkOnbResumeStep base={base} onBase={setBase} onContinue={() => setStep(2)} onSkip={skip} onExample={() => { logStep("sample_opened"); setExample(true); window.scrollTo(0, 0); }} />}
       {step === 2 && (
         <JkOnbJobStep
           job={job}
           onJob={(j) => { setJob(j); setResult(null); tailoring.current = null; }}
           onBack={() => setStep(1)}
           onWrite={() => setStep(3)}
+          onSkip={skip}
         />
       )}
       {step === 3 && (

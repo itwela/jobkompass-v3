@@ -440,6 +440,42 @@ const schema = defineSchema({
     .index("by_status_and_expires", ["status", "expiresAt"])
     .index("by_status_and_updated", ["status", "updatedAt"]),
 
+  // What a person did in their own account, whether it worked and why not. Names, outcomes and
+  // reasons come from fixed lists (convex/accountEventsModel.ts): never anything typed, a file
+  // name, a job or resume text. Written by convex/accountEvents.ts, read on /admin.
+  accountEvents: defineTable({
+    userId: v.string(), // convex_user_id
+    at: v.number(),
+    event: v.string(),
+    detail: v.optional(v.string()),
+    outcome: v.optional(v.string()), // started | ok | failed, for a request our server handled
+    reason: v.optional(v.string()),
+    ms: v.optional(v.number()),
+    runId: v.optional(v.string()), // lets the end of a request find its start
+  })
+    .index("by_user_at", ["userId", "at"])
+    .index("by_at", ["at"])
+    .index("by_run", ["runId"]),
+
+  // How often the sign-up form failed, per day and reason. A count with no one attached.
+  signupProblems: defineTable({ day: v.string(), reason: v.string(), count: v.number() })
+    .index("by_day_reason", ["day", "reason"]),
+
+  // Reminder emails (convex/reminders.ts): what each account was sent and whether they switched
+  // them off. `token` is what the "stop these emails" link carries.
+  reminders: defineTable({
+    userId: v.string(), // convex_user_id
+    token: v.string(),
+    off: v.boolean(),
+    sent: v.array(v.object({ kind: v.string(), at: v.number() })),
+  })
+    .index("by_user", ["userId"])
+    .index("by_token", ["token"]),
+
+  // How many emails of each kind went out in the current window (convex/alerts.ts).
+  mailGuards: defineTable({ kind: v.string(), windowStart: v.number(), sent: v.number() })
+    .index("by_kind", ["kind"]),
+
   // One row per request to an AI model: who caused it, what for, from where, and what it cost
   // (lib/ai/meter.ts writes them, convex/aiUsage.ts stores them, /admin reads them). Counts,
   // ids and costs only: never prompts, answers, resume text or a provider key.

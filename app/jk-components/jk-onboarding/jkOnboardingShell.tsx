@@ -46,6 +46,7 @@ export default function JkOnboardingShell({
   art,
   onBack,
   onSkip,
+  example,
   aside,
   footnote,
   children,
@@ -53,7 +54,10 @@ export default function JkOnboardingShell({
   step: number;
   art: JkArtName;
   onBack?: () => void;
-  onSkip: () => void;
+  /** Only where skipping has no button of its own on the page (step 3). */
+  onSkip?: () => void;
+  /** The example screen: not a step, so no step bar, and Back sits in the header. */
+  example?: boolean;
   aside: React.ReactNode;
   footnote?: string;
   children: React.ReactNode;
@@ -66,15 +70,15 @@ export default function JkOnboardingShell({
           <Image src={mainAssets.logo} alt="" width={32} height={30} className="h-[30px] w-[32px] object-contain" priority />
           <span className="text-[19px] font-bold tracking-[-0.01em]">JobKompass</span>
         </Link>
-        <div className="absolute left-1/2 top-[46px] flex -translate-x-1/2 flex-col items-center gap-[17px]">
+        {!example && <div className="absolute left-1/2 top-[46px] flex -translate-x-1/2 flex-col items-center gap-[17px]">
           <Progress step={step} bar="h-[5px] w-[100px]" className="gap-2.5" />
           <span className="font-mono text-[10px] font-medium uppercase leading-[13px] tracking-[0.16em] text-subtle-foreground">Step {step} of {ONBOARDING_STEPS}</span>
-        </div>
-        <button type="button" onClick={onSkip} className="ml-auto text-[14px] font-medium text-muted-foreground transition-colors hover:text-foreground">Skip for now</button>
+        </div>}
+        {(example || onSkip) && <button type="button" onClick={example ? onBack : onSkip} className="ml-auto text-[14px] font-medium text-muted-foreground transition-colors hover:text-foreground">{example ? "Back" : "Skip for now"}</button>}
       </header>
 
       <div className="lg:flex lg:min-h-[calc(100dvh-100px)]">
-        <section className="relative flex min-w-0 flex-col pb-[120px] lg:w-[52.78%] lg:shrink-0 lg:pb-0">
+        <section className="relative flex min-w-0 flex-col pb-[160px] lg:w-[52.78%] lg:shrink-0 lg:pb-0">
           {/* Painting band: under the header row on phone, under the header bar on desktop. */}
           <div className="relative h-[200px] overflow-hidden lg:h-[196px]">
             <JkArt name={art} fade="none" live={art === "signal"} />
@@ -88,20 +92,20 @@ export default function JkOnboardingShell({
             <button type="button" onClick={onBack} disabled={!onBack} aria-label="Back" className={cn("-ml-2 grid size-9 place-items-center text-foreground", !onBack && "invisible")}>
               <ChevronLeft className="size-5" strokeWidth={1.6} />
             </button>
-            <Progress step={step} bar="h-1 flex-1" className="flex-1 gap-2 px-2" />
-            <button type="button" onClick={onSkip} className="text-[14px] font-medium text-muted-foreground">Skip</button>
+            {!example && <Progress step={step} bar="h-1 flex-1" className="flex-1 gap-2 px-2" />}
+            {onSkip ? <button type="button" onClick={onSkip} className="text-[14px] font-medium text-muted-foreground">Skip</button> : !example && <span aria-hidden className="w-5" />}
           </div>
 
           <div className="mx-auto -mt-1 w-full max-w-[600px] px-5 lg:mx-0 lg:-mt-[5px] lg:max-w-none lg:px-[clamp(40px,8.33vw,120px)]">
             <JkEnter />
-            <div key={step} data-enter className="jk-stagger lg:max-w-[520px]">{children}</div>
+            <div key={example ? "example" : step} data-enter className="jk-stagger lg:max-w-[520px]">{children}</div>
           </div>
           {footnote && (
             <p className="mt-auto hidden px-[clamp(40px,8.33vw,120px)] pb-[53px] pt-10 font-mono text-[10px] uppercase leading-[13px] tracking-[0.12em] text-subtle-foreground lg:block">{footnote}</p>
           )}
         </section>
 
-        <aside key={step} data-enter className="jk-stagger-aside hidden min-w-0 flex-1 border-l border-border bg-card px-10 pb-12 pt-[39px] lg:block">{aside}</aside>
+        <aside key={example ? "example" : step} data-enter className="jk-stagger-aside hidden min-w-0 flex-1 border-l border-border bg-card px-10 pb-12 pt-[39px] lg:block">{aside}</aside>
       </div>
 
     </div>
