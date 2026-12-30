@@ -26,6 +26,7 @@ import {
   buildUpgradeClickedProperties,
   checkoutPlanSelection,
 } from "./events";
+import { logStep } from "@/lib/account/logStep";
 import {
   CONSENT_EVENT,
   CONSENT_STORAGE_KEY,
@@ -369,6 +370,8 @@ export function trackFirstResumeCreated(userKey: string, source?: string | null,
 }
 
 export function trackResumeExported(input: { method: "download" | "export"; template_id?: string | null }): void {
+  // Signed out, /api/activity has no one to write it for and drops it.
+  logStep("resume_downloaded");
   const properties = buildResumeExportedProperties(input);
   if (!properties) return;
   capture(AnalyticsEvent.resumeExported, properties);
@@ -380,6 +383,7 @@ export function trackUpgradeClicked(input: {
   interval?: string | null;
   authenticated: boolean;
 }): void {
+  if (input.authenticated) logStep("upgrade_pressed");
   const properties = buildUpgradeClickedProperties(input);
   if (!properties) return;
   capture(AnalyticsEvent.upgradeClicked, properties);

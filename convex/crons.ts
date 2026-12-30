@@ -12,4 +12,7 @@ crons.interval("free resume queue sweep", { hours: 1 }, internal.freeResumeQueue
 // What OpenRouter says our key has spent, for the check on /admin (convex/aiUsage.ts).
 crons.interval("openrouter key reading", { hours: 1 }, internal.aiUsage.readKey, {});
 
+// Reminders to people who stopped partway (convex/reminders.ts). 15:00 UTC is 10 or 11 AM in New York.
+crons.daily("reminder emails", { hourUTC: 15, minuteUTC: 0 }, internal.reminders.run, {});
+
 export default crons;

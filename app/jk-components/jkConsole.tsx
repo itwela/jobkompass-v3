@@ -25,6 +25,8 @@ import { useState, useCallback, useEffect, useRef } from "react";
 import { useSearchParams } from "next/navigation";
 import { useJobKompassChatWindow } from "@/providers/jkChatWindowProvider";
 import { useFeatureAccess } from "@/hooks/useFeatureAccess";
+import { useAuth } from "@/providers/jkAuthProvider";
+import { logStep } from "@/lib/account/logStep";
 
 export default function JkConsole() {
     const [menuOpen, setMenuOpen] = useState(false)
@@ -47,6 +49,10 @@ export default function JkConsole() {
     useEffect(() => {
         if (JK_TOP_LEVEL.includes(currentMode.id)) lastTop.current = currentMode.id
     }, [currentMode.id])
+    const { isAuthenticated } = useAuth()
+    useEffect(() => {
+        if (isAuthenticated) logStep('view_opened', currentMode.id.replace(/^\//, ''))
+    }, [isAuthenticated, currentMode.id])
     const goBack = useCallback(() => {
         // Agent activity is reached from Settings, so back returns there.
         const target = allModes.find(m => m.id === (currentMode.id === '/agent-activity' ? '/settings' : lastTop.current))

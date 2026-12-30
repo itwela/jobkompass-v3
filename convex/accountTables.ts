@@ -45,6 +45,8 @@ export const OWNED_TABLES: OwnedTable[] = [
   { table: "agentApiKeys", index: "by_user", field: "userId", page: 50, secret: ["keyHash"] },
   { table: "agentActivityLog", index: "by_user_time", field: "userId", page: 150, secret: ["bodyHash"] },
   { table: "aiUsage", index: "by_user_at", field: "userId", page: 200, secret: ["keyFp"] },
+  { table: "accountEvents", index: "by_user_at", field: "userId", page: 200, secret: ["runId"] },
+  { table: "reminders", index: "by_user", field: "userId", page: 5, secret: ["token"] },
   { table: "aiUsageDaily", index: "by_user_day", field: "userId", page: 200, noExport: true, anonymise: true },
   { table: "emailAccounts", index: "by_user", field: "userId", page: 20, secret: ["accessToken", "refreshToken", "historyId"] },
   { table: "jobLeads", index: "by_user", field: "userId", page: 40 },
@@ -96,6 +98,8 @@ export const NOT_ACCOUNT_TABLES: Record<string, string> = {
   aiKeySnapshots: "what our own OpenRouter keys spent per day",
   adminKeyNames: "names for our own OpenRouter keys",
   adminCosts: "the business's running costs",
+  signupProblems: "how often the sign-up form failed each day, with no one attached",
+  mailGuards: "how many alert and welcome emails went out",
 };
 
 /** The spellings an address may be stored under: as typed, and lower case. */
@@ -124,6 +128,8 @@ export const EXPORT_NAMES: Record<string, string> = {
   agentApiKeys: "cliKeys",
   agentActivityLog: "agentActivity",
   aiUsage: "aiRequests",
+  accountEvents: "accountActivity",
+  reminders: "reminderEmails",
   emailAccounts: "connectedInboxes",
   jobLeads: "jobLeads",
 };

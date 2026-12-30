@@ -13,6 +13,7 @@ import { addCall, dayAndHour, dayOf, emptyTotals, sigOf, VISITOR, type UsageDims
 import { ownerKeysFor } from "./documentUsage";
 import { effectivePlanId } from "./plans";
 import { assertServerSecret } from "./serverSecret";
+import { aiCallFailed } from "./alerts";
 import { fetchKeyReading } from "../lib/ai/keyReading";
 
 const row = v.object({
@@ -72,6 +73,8 @@ async function saveCall(ctx: MutationCtx, call: Row, person: Person): Promise<vo
   const plan = who?.plan ?? (signedIn ? "unknown" : VISITOR);
   await ctx.db.insert("aiUsage", { ...call, ...(who ? { userId: who.userId } : {}), signedIn, plan });
 
+  if (call.status !== "ok") await aiCallFailed(ctx, call);
+
   const dims: UsageDims = {
     userId: who?.userId, plan, surface: call.surface, trigger: call.trigger, step: call.step,
     model: call.model, keyFp: call.keyFp, clientKeyId: call.clientKeyId,
@@ -126,6 +129,10 @@ export const readKey = internalAction({
       limitRemainingUsd: reading.limitRemainingUsd,
       creditsBoughtUsd: reading.creditsBoughtUsd,
       creditsUsedUsd: reading.creditsUsedUsd,
+    });
+    await ctx.runMutation(internal.alerts.creditReading, {
+      limitRemainingUsd: reading.limitRemainingUsd,
+      creditLeftUsd: reading.creditsBoughtUsd !== undefined && reading.creditsUsedUsd !== undefined ? reading.creditsBoughtUsd - reading.creditsUsedUsd : undefined,
     });
     return null;
   },

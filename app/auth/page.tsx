@@ -15,6 +15,8 @@ import JkAuthShell, { JkAuthHeading } from "@/app/jk-components/jk-auth/jkAuthSh
 import { JkField, JkFormError, jkFieldCls } from "@/app/jk-components/jkField"
 import { PRICING_REDIRECT_THRESHOLD } from "@/app/lib/timePeriods"
 import { trackSignup } from "@/lib/analytics/client"
+import { logSignupProblem } from "@/lib/account/logStep"
+import type { SignupProblem } from "@/convex/accountEventsModel"
 import { useSubscription } from "@/providers/jkSubscriptionProvider"
 import { cn } from "@/lib/utils"
 import GoogleG from "@/app/jk-icons/googleG"
@@ -31,6 +33,10 @@ function authErrorMessage(error: unknown, step: Step): string {
   if (m.includes("password")) return "Use a password of at least 8 characters."
   return "Could not create the account. If you already have one, sign in instead."
 }
+
+/** Which of the messages above was shown, for the count on /admin. */
+const signupProblemOf = (message: string): SignupProblem =>
+  message.startsWith("An account") ? "email_taken" : message.startsWith("Use a password") ? "password" : message.startsWith("Could not reach") ? "offline" : "other"
 
 export default function AuthPage() {
   const { user, isAuthenticated, isLoading } = useAuth()
@@ -83,7 +89,9 @@ export default function AuthPage() {
       await signIn("password", new FormData(e.currentTarget))
       if (step === "signUp") trackSignup()
     } catch (error) {
-      setAuthError(authErrorMessage(error, step))
+      const message = authErrorMessage(error, step)
+      setAuthError(message)
+      if (step === "signUp") logSignupProblem(signupProblemOf(message))
     } finally {
       setAuthLoading(false)
     }
@@ -93,8 +101,10 @@ export default function AuthPage() {
     setAuthError(null)
     setGoogleLoading(true)
     try {
-      await signIn("google", { redirectTo: `${window.location.origin}/auth` })
+      const next = searchParams.get('next')
+      await signIn("google", { redirectTo: `${window.location.origin}/auth${next ? `?next=${encodeURIComponent(next)}` : ""}` })
     } catch {
+      logSignupProblem("google")
       setAuthError("Google sign-in is not available right now. Use your email and password.")
       setGoogleLoading(false)
     }

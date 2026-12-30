@@ -204,7 +204,7 @@ const SUB: Record<ViewId, string> = {
   overview: "What came in, what went out, and what was left.",
   spend: "Every dollar paid to AI models: who caused it, what for, and from where.",
   profit: "Money in, minus Stripe, AI and running costs, on the day it moved.",
-  people: "What each person paid and what they cost.",
+  people: "What each person did, what they paid and what they cost.",
   keys: "What each API key has spent, checked against OpenRouter's own count.",
   calls: "One line for each request to a model.",
 };

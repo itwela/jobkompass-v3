@@ -1,4 +1,5 @@
 import { meteredRoute } from "@/lib/ai/meterRoute";
+import { trackedStep, type StepNote } from "@/lib/account/trackedStep";
 import { NextRequest, NextResponse } from "next/server";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -21,7 +22,7 @@ function countPdfPages(base64: string): number | undefined {
  * and save it as their base resume. Saved as structured content without a PDF,
  * so it does not count against the plan's AI document allowance.
  */
-async function handle(request: NextRequest) {
+async function handle(request: NextRequest, step: StepNote) {
   const limited = await enforceAiRateLimit(request, "ai");
   if (limited) return limited;
 
@@ -31,9 +32,10 @@ async function handle(request: NextRequest) {
   const { resumePdf, resumeText, fileName } = (await request.json().catch(() => ({}))) as { resumePdf?: string; resumeText?: string; fileName?: string };
   const hasPdf = typeof resumePdf === "string" && resumePdf.length > 0;
   const hasText = typeof resumeText === "string" && resumeText.trim().length > 0;
+  step.detail = hasPdf ? "pdf" : "text";
   if (!hasPdf && !hasText) return NextResponse.json({ error: "Add a PDF or paste your resume." }, { status: 400 });
   if (hasPdf && (resumePdf!.replace(/^data:application\/pdf;base64,/, "").length * 3) / 4 > MAX_PDF_BYTES) {
-    return NextResponse.json({ error: "The PDF must be under 5 MB." }, { status: 400 });
+    return NextResponse.json({ code: "too_big", error: "The PDF must be under 5 MB." }, { status: 400 });
   }
 
   try {
@@ -61,12 +63,14 @@ async function handle(request: NextRequest) {
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "";
-    const friendly = /scan|image-only|selectable text|could not read/i.test(message)
+    // Only the reader's own message: an AI outage must not be blamed on the person's PDF.
+    const noText = /^Could not read text from this PDF/.test(message);
+    const friendly = noText
       ? "That PDF has no readable text (it may be a scan). Paste the text instead."
       : "Could not read that resume. Try again, or paste the text instead.";
     console.error("[onboarding/resume]", message.slice(0, 300));
-    return NextResponse.json({ error: friendly }, { status: 422 });
+    return NextResponse.json({ code: noText ? "no_text" : "ai_failed", error: friendly }, { status: 422 });
   }
 }
 
-export const POST = meteredRoute({ trigger: "import-resume", surface: "web" }, handle);
+export const POST = meteredRoute({ trigger: "import-resume", surface: "web" }, trackedStep("resume_read", handle));

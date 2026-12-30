@@ -9,6 +9,8 @@
  */
 
 import type * as account from "../account.js";
+import type * as accountEvents from "../accountEvents.js";
+import type * as accountEventsModel from "../accountEventsModel.js";
 import type * as accountTables from "../accountTables.js";
 import type * as admin from "../admin.js";
 import type * as adminAuth from "../adminAuth.js";
@@ -28,6 +30,8 @@ import type * as agent_tailorFlow from "../agent/tailorFlow.js";
 import type * as aiUsage from "../aiUsage.js";
 import type * as aiUsageModel from "../aiUsageModel.js";
 import type * as aiUsageSink from "../aiUsageSink.js";
+import type * as alertText from "../alertText.js";
+import type * as alerts from "../alerts.js";
 import type * as auth from "../auth.js";
 import type * as authLinking from "../authLinking.js";
 import type * as authPasswordReset from "../authPasswordReset.js";
@@ -72,6 +76,8 @@ import type * as plans from "../plans.js";
 import type * as rateLimit from "../rateLimit.js";
 import type * as rateLimitConfig from "../rateLimitConfig.js";
 import type * as rateLimits from "../rateLimits.js";
+import type * as reminders from "../reminders.js";
+import type * as remindersModel from "../remindersModel.js";
 import type * as resources from "../resources.js";
 import type * as resumeShares from "../resumeShares.js";
 import type * as serverSecret from "../serverSecret.js";
@@ -90,6 +96,8 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   account: typeof account;
+  accountEvents: typeof accountEvents;
+  accountEventsModel: typeof accountEventsModel;
   accountTables: typeof accountTables;
   admin: typeof admin;
   adminAuth: typeof adminAuth;
@@ -109,6 +117,8 @@ declare const fullApi: ApiFromModules<{
   aiUsage: typeof aiUsage;
   aiUsageModel: typeof aiUsageModel;
   aiUsageSink: typeof aiUsageSink;
+  alertText: typeof alertText;
+  alerts: typeof alerts;
   auth: typeof auth;
   authLinking: typeof authLinking;
   authPasswordReset: typeof authPasswordReset;
@@ -153,6 +163,8 @@ declare const fullApi: ApiFromModules<{
   rateLimit: typeof rateLimit;
   rateLimitConfig: typeof rateLimitConfig;
   rateLimits: typeof rateLimits;
+  reminders: typeof reminders;
+  remindersModel: typeof remindersModel;
   resources: typeof resources;
   resumeShares: typeof resumeShares;
   serverSecret: typeof serverSecret;

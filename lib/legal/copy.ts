@@ -38,6 +38,20 @@ export const BILLING_COPY = {
   checkoutLifetime: "This is a one-time payment that does not renew. By paying, you agree to the {terms}.",
 } as const;
 
+/** Reminder emails: the switch in Settings and the page the email links to. */
+export const REMINDER_COPY = {
+  settingTitle: "Reminder emails",
+  settingBody: "A short email if you stop partway or have been away for a while. We send one, then nothing more until you come back.",
+  settingError: "That didn't save. Try again.",
+  pageTitle: "Stop reminder emails",
+  pageIntro: "You will still get emails about your account, such as password reset codes.",
+  pageButton: "Stop reminder emails",
+  pageBusy: "Stopping…",
+  pageDone: "Done. We won't send you reminders. You can turn them back on in Settings.",
+  pageFailed: "That didn't work. Try again, or reply to the email and we will turn them off.",
+  pageNoToken: "Open the link from the bottom of a reminder email, or sign in and turn reminders off in Settings.",
+} as const;
+
 /** Settings, Your data: download a copy, delete the account. (Neon) */
 export const ACCOUNT_COPY = {
   sectionTitle: "Your data",

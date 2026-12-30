@@ -1,4 +1,5 @@
 import { BILLING_COPY } from "@/lib/legal/copy";
+import { trackedStep } from "@/lib/account/trackedStep";
 import { NextRequest, NextResponse } from "next/server";
 import Stripe from "stripe";
 import { resolveCheckout } from "@/lib/billing/catalog";
@@ -27,7 +28,7 @@ function checkoutTerms(mode: "subscription" | "payment", baseUrl: string): strin
   return text.replace("{terms}", `[terms of service](${baseUrl}/terms)`);
 }
 
-export async function POST(request: NextRequest) {
+async function handle(request: NextRequest) {
   const { stripe, error: notConfigured } = stripeOrError("checkout");
   if (notConfigured) return notConfigured;
   try {
@@ -129,6 +130,8 @@ export async function POST(request: NextRequest) {
     );
   }
 }
+
+export const POST = trackedStep("checkout_opened", handle);
 
 /**
  * The billing page for someone who already subscribes and picked a Premium price: Stripe's
