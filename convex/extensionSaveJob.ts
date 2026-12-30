@@ -1,6 +1,8 @@
 import { v } from "convex/values";
 import { internalAction } from "./_generated/server";
 import { internal } from "./_generated/api";
+import { flushScope, meteredFetch, newScope, rejectAnswer } from "../lib/ai/meter";
+import { usageSink } from "./aiUsageSink";
 
 const OPENROUTER_PARSE_PROMPT = `You are a job listing parser. Extract structured metadata from the following webpage text that contains a job listing. Do NOT reproduce the job description text — only extract the fields below.
 
@@ -61,9 +63,11 @@ export const parseAndSave = internalAction({
     // Retry once on transient failures (rate limits, network blips) since the
     // free-tier model is flaky — this is the #1 source of missing skills/keywords.
     let parsed: any = null;
+    // This runtime has no AsyncLocalStorage, so the scope is passed by hand.
+    const scope = newScope({ trigger: "save-job-extension", surface: "extension", clientKeyId: String(args.apiKeyId), sink: usageSink(ctx, args.userId) });
     for (let attempt = 0; attempt < 2 && parsed === null; attempt++) {
       try {
-        const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+        const response = await meteredFetch("read-job-post", "https://openrouter.ai/api/v1/chat/completions", {
           method: "POST",
           headers: {
             "Authorization": `Bearer ${openRouterKey}`,
@@ -80,7 +84,7 @@ export const parseAndSave = internalAction({
             temperature: 0.1,
             max_tokens: 2000,
           }),
-        });
+        }, scope);
 
         if (!response.ok) {
           const errorText = await response.text();
@@ -92,12 +96,15 @@ export const parseAndSave = internalAction({
         const content = data.choices?.[0]?.message?.content || "";
         parsed = extractJson(content);
         if (parsed === null) {
+          rejectAnswer(response, "bad-json");
           console.error(`Failed to parse OpenRouter JSON response (attempt ${attempt + 1}):`, content);
         }
       } catch (error) {
         console.error(`OpenRouter request failed (attempt ${attempt + 1}):`, error);
       }
     }
+
+    await flushScope(scope);
 
     // Description always comes straight from the captured page text — never
     // depends on the LLM call succeeding, so it's never silently dropped.

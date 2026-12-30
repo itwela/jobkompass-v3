@@ -479,7 +479,7 @@ type QuestionsBlock = {
  */
 async function questionsFor(
   ctx: any,
-  args: { userId: string; content: any; jobId?: Id<"jobs">; ai?: boolean; answers?: unknown }
+  args: { userId: string; content: any; jobId?: Id<"jobs">; ai?: boolean; answers?: unknown; meterKeyId?: string }
 ): Promise<QuestionsBlock> {
   const job: any = args.jobId
     ? await ctx.runQuery(internal.agent.fns.jobsGet, { userId: args.userId, id: args.jobId })
@@ -503,6 +503,7 @@ async function questionsFor(
         role: job?.title,
         jobDescription: job?.description,
         answers: clean,
+        meterKeyId: args.meterKeyId,
       });
       questionSource = "ai";
     } catch (err) {
@@ -541,6 +542,7 @@ export const resumesQuestions = internalAction({
     id: v.id("resumes"),
     jobId: v.optional(v.id("jobs")),
     ai: v.optional(v.boolean()),
+    meterKeyId: v.optional(v.string()),
   },
   handler: async (
     ctx,
@@ -558,6 +560,7 @@ export const resumesQuestions = internalAction({
       content: resume.content ?? {},
       jobId: args.jobId ?? resume.tailoredFrom?.jobId,
       ai: args.ai,
+      meterKeyId: args.meterKeyId,
       answers,
     });
     return { resumeId: resume._id, answersOn: holder._id, answers, ...block };

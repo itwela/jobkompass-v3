@@ -20,6 +20,8 @@ import type { TailorStore } from "../../lib/resume/tailorCore";
 import { exportResumePdf } from "./resumePdf";
 import { agentTailor } from "./tailorFlow";
 import { AgentError } from "./auth";
+import { withMeter } from "../../lib/ai/meterNode";
+import { usageSink } from "../aiUsageSink";
 
 function requireModelKey(): void {
   if (!process.env.OPENROUTER_API_KEY) {
@@ -46,19 +48,21 @@ export const modelQuestions = internalAction({
     role: v.optional(v.string()),
     jobDescription: v.optional(v.string()),
     answers: v.optional(v.any()),
+    meterKeyId: v.optional(v.string()),
   },
   handler: async (ctx, args): Promise<BulletQuestion[]> => {
     requireModelKey();
     await spendAi(ctx, args.userId);
     const answers: BulletAnswer[] = storedToAnswers(args.answers);
-    const result = await tailorResume({
+    const meter = { trigger: "cli-questions", surface: "cli", clientKeyId: args.meterKeyId, sink: usageSink(ctx, args.userId) } as const;
+    const result = await withMeter(meter, () => tailorResume({
       baseContent: args.content,
       company: args.company || "the target company",
       role: args.role || "the target role",
       jobDescription: args.jobDescription,
       answers,
       premium: true, // the CLI is gated to Pro
-    });
+    }));
     if (!result) throw new Error("AI questions failed: the resume writer returned no usable output. Retry, or omit --ai.");
     return pointQuestionsAt(args.content, result.questions, answers);
   },
@@ -106,6 +110,7 @@ export const resumesTailor = internalAction({
     template: v.optional(v.string()),
     instructions: v.optional(v.string()),
     preferences: v.optional(v.any()),
+    meterKeyId: v.optional(v.string()),
   },
   handler: async (
     ctx,
@@ -143,7 +148,8 @@ export const resumesTailor = internalAction({
     const reservation = { id: held.reservationId as Id<"documentUsage"> | undefined, saved: false };
     let out: Awaited<ReturnType<typeof agentTailor>>;
     try {
-    out = await agentTailor(
+    const meter = { trigger: "tailor-resume", surface: "cli", clientKeyId: args.meterKeyId, sink: usageSink(ctx, args.userId) } as const;
+    out = await withMeter(meter, () => agentTailor(
       {
         // Ownership: both queries throw "... not found" for another user's record.
         getResume: (id) => ctx.runQuery(internal.agent.fns.resumesGet, { userId: args.userId, id }),
@@ -168,7 +174,7 @@ export const resumesTailor = internalAction({
         instructions: args.instructions,
         preferences: args.preferences,
       }
-    );
+    ));
     } finally {
       if (!reservation.saved && reservation.id) {
         await ctx.runMutation(internal.agent.fns.releaseDocumentInternal, { userId: args.userId, reservationId: reservation.id }).catch(() => undefined);

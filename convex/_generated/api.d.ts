@@ -10,6 +10,8 @@
 
 import type * as account from "../account.js";
 import type * as accountTables from "../accountTables.js";
+import type * as admin from "../admin.js";
+import type * as adminAuth from "../adminAuth.js";
 import type * as agent_activity from "../agent/activity.js";
 import type * as agent_activityLog from "../agent/activityLog.js";
 import type * as agent_auth from "../agent/auth.js";
@@ -23,6 +25,9 @@ import type * as agent_resumeQuestions from "../agent/resumeQuestions.js";
 import type * as agent_routes from "../agent/routes.js";
 import type * as agent_tailor from "../agent/tailor.js";
 import type * as agent_tailorFlow from "../agent/tailorFlow.js";
+import type * as aiUsage from "../aiUsage.js";
+import type * as aiUsageModel from "../aiUsageModel.js";
+import type * as aiUsageSink from "../aiUsageSink.js";
 import type * as auth from "../auth.js";
 import type * as authLinking from "../authLinking.js";
 import type * as authPasswordReset from "../authPasswordReset.js";
@@ -86,6 +91,8 @@ import type {
 declare const fullApi: ApiFromModules<{
   account: typeof account;
   accountTables: typeof accountTables;
+  admin: typeof admin;
+  adminAuth: typeof adminAuth;
   "agent/activity": typeof agent_activity;
   "agent/activityLog": typeof agent_activityLog;
   "agent/auth": typeof agent_auth;
@@ -99,6 +106,9 @@ declare const fullApi: ApiFromModules<{
   "agent/routes": typeof agent_routes;
   "agent/tailor": typeof agent_tailor;
   "agent/tailorFlow": typeof agent_tailorFlow;
+  aiUsage: typeof aiUsage;
+  aiUsageModel: typeof aiUsageModel;
+  aiUsageSink: typeof aiUsageSink;
   auth: typeof auth;
   authLinking: typeof authLinking;
   authPasswordReset: typeof authPasswordReset;

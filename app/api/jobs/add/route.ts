@@ -1,3 +1,4 @@
+import { meteredRoute } from "@/lib/ai/meterRoute";
 import { NextRequest, NextResponse } from "next/server";
 import { enforceAiRateLimit } from "@/lib/rateLimit/guard";
 import { convexForCaller } from "@/lib/onboarding/server";
@@ -13,7 +14,7 @@ export const maxDuration = 90;
  * works: a bare URL is treated as the link, anything else as the pasted posting.
  * Errors: 400 bad input, 401 signed out, 402 { code: "limit" }, 422 { code: "unreadable" }.
  */
-export async function POST(request: NextRequest) {
+async function handle(request: NextRequest) {
   const limited = await enforceAiRateLimit(request, "ai");
   if (limited) return limited;
 
@@ -40,3 +41,5 @@ export async function POST(request: NextRequest) {
     job: { ...r.job, link: r.link },
   });
 }
+
+export const POST = meteredRoute({ trigger: "add-job", surface: "web" }, handle);

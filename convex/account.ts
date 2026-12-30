@@ -22,6 +22,7 @@ import { OPERATOR } from "../lib/legal/types";
 import { sendMail } from "./mail";
 import { forgetLimits } from "./rateLimit";
 import { isServerSecret } from "./serverSecret";
+import { anonymisedPatch } from "./aiUsageModel";
 import {
   EMAIL_TABLES,
   emailSpellings,
@@ -285,6 +286,11 @@ async function purgeSome(ctx: MutationCtx, keys: string[], budget: number): Prom
           left -= messages.length;
           // The budget ran out inside this chat: come back for the rest before removing it.
           if (left <= 0) return budget;
+        }
+        if (spec.anonymise) {
+          await ctx.db.patch(row._id, anonymisedPatch(row) as any);
+          left -= 1;
+          continue;
         }
         if (spec.file && row[spec.file]) {
           try { await ctx.storage.delete(row[spec.file]); } catch { /* already gone */ }

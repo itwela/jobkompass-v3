@@ -1,3 +1,4 @@
+import { meteredFetch, rejectAnswer } from "../ai/meter";
 import { DEFAULT_RESUME_EXTRACTION_MODEL_IDS } from "@/lib/aiModels";
 import { parseTailoredResumeResponse } from "@/lib/emailAgent/draftMessage";
 
@@ -50,7 +51,7 @@ export async function extractJob(postingText: string, link?: string, opts: { pas
     process.env.OPENROUTER_RESUME_MODEL_FALLBACK?.trim() || DEFAULT_RESUME_EXTRACTION_MODEL_IDS[1],
   ];
   for (const model of models) {
-    const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+    const res = await meteredFetch("read-job-post", "https://openrouter.ai/api/v1/chat/completions", {
       method: "POST",
       headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json", "HTTP-Referer": "https://www.myjobkompass.com", "X-Title": "JobKompass Onboarding" },
       body: JSON.stringify({
@@ -68,7 +69,10 @@ export async function extractJob(postingText: string, link?: string, opts: { pas
     if (!res?.ok) continue;
     const data = await res.json();
     const parsed = parseTailoredResumeResponse(String(data.choices?.[0]?.message?.content ?? "").replace(/<think>[\s\S]*?<\/think>/gi, ""));
-    if (!parsed || typeof parsed !== "object") continue;
+    if (!parsed || typeof parsed !== "object") {
+      rejectAnswer(res, "bad-json");
+      continue;
+    }
     const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
     const arr = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && !!x.trim()).map((x) => x.trim()) : []);
     const company = str(parsed.company);

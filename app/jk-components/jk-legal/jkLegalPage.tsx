@@ -72,7 +72,7 @@ function Block({ block }: { block: LegalBlock }) {
 }
 
 /** Frame for a legal page: header, title block, side list of the other legal pages, footer. */
-export function LegalFrame({ kicker, title, description, path, children, toc }: { kicker: string; title: string; description: string; path: string; children: React.ReactNode; toc?: { id: string; label: string }[] }) {
+export function LegalFrame({ kicker, title, description, path, children, toc, effective = { day: LEGAL_EFFECTIVE, label: LEGAL_EFFECTIVE_LABEL } }: { effective?: LegalDoc["effective"]; kicker: string; title: string; description: string; path: string; children: React.ReactNode; toc?: { id: string; label: string }[] }) {
   return (
     <div className="min-h-screen bg-background text-foreground">
       <JkEnter />
@@ -81,7 +81,7 @@ export function LegalFrame({ kicker, title, description, path, children, toc }: 
         <BlogProgress />
         <header className="mast" data-enter>
           <div className="wrap">
-            <div className="crumb mono jk-enter"><time dateTime={LEGAL_EFFECTIVE}>Effective {LEGAL_EFFECTIVE_LABEL}</time></div>
+            <div className="crumb mono jk-enter"><time dateTime={effective.day}>Effective {effective.label}</time></div>
             <div className="jk-enter" style={at(1)}><span className="kicker"><i className="tdot" aria-hidden />{kicker}</span></div>
             <h1 className="jk-enter" style={at(2)}>{title}</h1>
             <p className="sub jk-enter" style={at(3)}>{description}</p>
@@ -116,7 +116,7 @@ export function LegalFrame({ kicker, title, description, path, children, toc }: 
 export default function JkLegalPage({ doc }: { doc: LegalDoc }) {
   const toc = doc.sections.map((s) => ({ id: s.id, label: s.title }));
   return (
-    <LegalFrame kicker={doc.kicker} title={doc.title} description={doc.description} path={`/${doc.slug}`} toc={toc}>
+    <LegalFrame kicker={doc.kicker} title={doc.title} description={doc.description} path={`/${doc.slug}`} toc={toc} effective={doc.effective}>
       <div className="answer">
         <span className="mono"><Compass aria-hidden /> The short version</span>
         <ul>{doc.summary.map((line) => <li key={line}><Check aria-hidden /><span>{line}</span></li>)}</ul>

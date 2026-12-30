@@ -3,6 +3,7 @@
  * Used by: free-resume generator, My Documents upload.
  */
 
+import { meteredFetch } from '../ai/meter';
 import type { ResumeContentForJake } from './generateJakeLatex';
 import { DEFAULT_RESUME_EXTRACTION_MODEL_IDS } from '@/lib/aiModels';
 import { extractTextFromPdfBase64, isLikelyReadableResumeText } from './pdfToText';
@@ -245,7 +246,7 @@ export async function extractResumeContent(options: ExtractOptions): Promise<Res
     const ctrl = new AbortController();
     const tid = setTimeout(() => ctrl.abort(), OPENROUTER_REQUEST_TIMEOUT_MS);
     try {
-      const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+      const res = await meteredFetch('read-resume', 'https://openrouter.ai/api/v1/chat/completions', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

@@ -8,6 +8,8 @@ import { canUseResumeTemplate, isValidResumeTemplateId } from "../../lib/templat
 import type { PlanRank } from "../plans";
 import { consumeOrFailOpen } from "../rateLimit";
 import { RATE_LIMIT_FRIENDLY } from "../rateLimitConfig";
+import { withMeter } from "../../lib/ai/meterNode";
+import { emailMeter } from "../aiUsageSink";
 
 /**
  * The template this user may actually render, for the automated draft pipeline.
@@ -70,11 +72,11 @@ export const tailorResumeOnly = internalAction({
         return await fail(RATE_LIMIT_FRIENDLY);
       }
 
-      const tailored = await tailorResumeContent({
+      const tailored = await withMeter(emailMeter(ctx, lead.userId), () => tailorResumeContent({
         baseContent: baseResume.content,
         company: lead.company,
         role: lead.role,
-      });
+      }));
       if (!tailored) {
         return await fail(
           "The AI couldn't produce a valid tailored resume (invalid output after 2 attempts). Try again in a moment."
@@ -164,11 +166,11 @@ export const draftForLead = internalAction({
       const baseResume = resumes.find((r) => r.isActive) || resumes[0];
 
       if (baseResume?.content) {
-        const tailored = await tailorResumeContent({
+        const tailored = await withMeter(emailMeter(ctx, lead.userId), () => tailorResumeContent({
           baseContent: baseResume.content,
           company: lead.company,
           role: lead.role,
-        });
+        }));
 
         if (!tailored) {
           console.error(`draftForLead ${args.leadId}: resume tailoring returned null, no resume will be attached`);
@@ -212,7 +214,7 @@ export const draftForLead = internalAction({
       console.error(`Tailored resume generation failed for lead ${args.leadId}, attaching draft without resume:`, error);
     }
 
-    const message = await draftReplyMessage({
+    const message = await withMeter(emailMeter(ctx, lead.userId), () => draftReplyMessage({
       senderName: recipientFirstName(lead.senderEmail),
       company: lead.company,
       role: lead.role,
@@ -220,7 +222,7 @@ export const draftForLead = internalAction({
       isFollowUp,
       // Digest listings have no sender — draft an application message, not a reply.
       isListing: lead.sourceType === "digest_listing",
-    });
+    }));
 
     await ctx.runMutation(internal.jobLeads.attachDraft, {
       leadId: args.leadId,

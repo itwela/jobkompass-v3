@@ -10,6 +10,8 @@ import {
 } from "./gmailClient";
 import { classifyEmail } from "../../lib/emailAgent/classify";
 import { consumeOrFailOpen } from "../rateLimit";
+import { withMeter } from "../../lib/ai/meterNode";
+import { emailMeter } from "../aiUsageSink";
 
 // One-shot backfill for leads ingested before emailReceivedAt was captured: re-fetch
 // each dateless lead's Gmail message for its internalDate, patch the lead, and re-mirror
@@ -107,11 +109,11 @@ async function pollAccount(ctx: ActionCtx, account: any): Promise<number> {
       return newLeads;
     }
 
-    const classification = await classifyEmail({
+    const classification = await withMeter(emailMeter(ctx, account.userId), () => classifyEmail({
       subject: message.subject,
       from: message.from,
       bodyText: message.bodyText,
-    });
+    }));
 
     if (!classification) {
       // Don't surface classification failures as "Unknown/Unknown" leads — that

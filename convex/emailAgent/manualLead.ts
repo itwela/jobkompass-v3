@@ -12,6 +12,8 @@ import {
   resolveLeadFields,
   type SenderHit,
 } from "../../lib/emailAgent/manualLead";
+import { withMeter } from "../../lib/ai/meterNode";
+import { emailMeter } from "../aiUsageSink";
 
 /**
  * Search every connected inbox for the user for the most recent messages from a
@@ -106,11 +108,11 @@ export const ingestSelectedMessageInternal = internalAction({
       throw new Error(RATE_LIMIT_FRIENDLY);
     }
 
-    const classification = await classifyEmail({
+    const classification = await withMeter(emailMeter(ctx, userId), () => classifyEmail({
       subject: msg.subject,
       from: msg.from,
       bodyText: msg.bodyText,
-    });
+    }));
     const { company, role } = resolveLeadFields(classification, senderEmail);
 
     const leadId = await ctx.runMutation(internal.jobLeads.insertLead, {

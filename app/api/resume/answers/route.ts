@@ -1,3 +1,4 @@
+import { meteredRoute } from "@/lib/ai/meterRoute";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { api } from "@/convex/_generated/api";
@@ -34,7 +35,7 @@ const bodySchema = z.object({
  * never re-tailors from the base: that put base wording back on bullets the first pass
  * had already rewritten.
  */
-export async function POST(request: NextRequest) {
+async function handle(request: NextRequest) {
   const limited = await enforceAiRateLimit(request, "ai");
   if (limited) return limited;
 
@@ -115,3 +116,5 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "The resume could not be rewritten this time. Try again." }, { status: 500 });
   }
 }
+
+export const POST = meteredRoute({ trigger: "answer-questions", surface: "web" }, handle);

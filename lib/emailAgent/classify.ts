@@ -1,3 +1,4 @@
+import { meteredFetch } from "../ai/meter";
 
 export type ClassificationResult =
   | { type: "personal_outreach"; company: string; role: string; senderName: string }
@@ -104,7 +105,7 @@ export async function classifyEmail(input: {
   // of surfacing them as classification errors.
   const maxAttempts = 3;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+    const response = await meteredFetch("email", "https://openrouter.ai/api/v1/chat/completions", {
       method: "POST",
       headers: {
         Authorization: `Bearer ${openRouterKey}`,

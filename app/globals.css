@@ -51,6 +51,12 @@
   --color-premium-cta: var(--premium-cta);
   --color-premium-cta-foreground: var(--premium-cta-foreground);
   --color-premium-pill: var(--premium-pill);
+  --color-series-1: var(--series-1);
+  --color-series-2: var(--series-2);
+  --color-series-3: var(--series-3);
+  --color-series-4: var(--series-4);
+  --color-series-5: var(--series-5);
+  --color-series-other: var(--series-other);
   --color-bar-1: var(--bar-1);
   --color-bar-2: var(--bar-2);
   --color-bar-3: var(--bar-3);
@@ -193,6 +199,13 @@ input[data-quiet-focus]:focus-visible {
   --sidebar-accent: #DCE7F7;
   --sidebar-accent-foreground: #0A1228;
   --sidebar-border: #E3E5EA;
+  /* Chart identities on /admin, in this order. Logo blue, purple and indigo, plus a teal and a magenta so five stay apart for colour-blind readers (checked with the dataviz validator). Gold stays paid money. */
+  --series-1: #219BE4;
+  --series-2: #7338AC;
+  --series-3: #0E9C8E;
+  --series-4: #635AD9;
+  --series-5: #C2478F;
+  --series-other: #A9B0BF;
   --bar-1: #7338AC;
   --bar-2: #635AD9;
   --bar-3: #219BE4;
@@ -277,6 +290,12 @@ input[data-quiet-focus]:focus-visible {
   --sidebar-accent: #172244;
   --sidebar-accent-foreground: #F3EEE0;
   --sidebar-border: #1A274C;
+  --series-1: #219BE4;
+  --series-2: #9A5BD6;
+  --series-3: #17A999;
+  --series-4: #635AD9;
+  --series-5: #D9599B;
+  --series-other: #4A5A87;
   --bar-1: #7338AC;
   --bar-2: #635AD9;
   --bar-3: #219BE4;

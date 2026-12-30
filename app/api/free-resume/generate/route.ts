@@ -1,3 +1,4 @@
+import { meteredRoute } from '@/lib/ai/meterRoute';
 import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'crypto';
 import { ConvexHttpClient } from 'convex/browser';
@@ -25,7 +26,7 @@ function getLatexServiceUrl(request: NextRequest) {
   return null;
 }
 
-export async function POST(request: NextRequest) {
+async function handle(request: NextRequest) {
   try {
     const body = await request.json();
     const { resumeText, resumePdf, email, templateId, styleInstructions, acceptsQueue, queueTicket } = body as {
@@ -229,3 +230,5 @@ export async function POST(request: NextRequest) {
     );
   }
 }
+
+export const POST = meteredRoute({ trigger: "free-resume", surface: "free" }, handle);

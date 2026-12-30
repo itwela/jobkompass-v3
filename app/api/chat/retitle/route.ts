@@ -1,3 +1,5 @@
+import { meteredFetch } from "@/lib/ai/meter";
+import { meteredRoute } from "@/lib/ai/meterRoute";
 import { NextRequest, NextResponse } from "next/server";
 import { enforceAiRateLimit } from "@/lib/rateLimit/guard";
 import { requireSignedIn, rejectLargeBody } from "@/lib/security/session";
@@ -11,7 +13,7 @@ import {
 
 const ROUTE = "api/chat/retitle";
 
-export async function POST(request: NextRequest) {
+async function handle(request: NextRequest) {
   // Signed-in only: every call spends OpenRouter money.
   const unauthorized = await requireSignedIn();
   if (unauthorized) return unauthorized;
@@ -49,7 +51,7 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const response = await fetch(OPENROUTER_CHAT_COMPLETIONS_URL, {
+    const response = await meteredFetch("chat-title", OPENROUTER_CHAT_COMPLETIONS_URL, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -104,3 +106,5 @@ export async function POST(request: NextRequest) {
     );
   }
 }
+
+export const POST = meteredRoute({ trigger: "rename-chat", surface: "web" }, handle);

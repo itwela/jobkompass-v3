@@ -440,6 +440,103 @@ const schema = defineSchema({
     .index("by_status_and_expires", ["status", "expiresAt"])
     .index("by_status_and_updated", ["status", "updatedAt"]),
 
+  // One row per request to an AI model: who caused it, what for, from where, and what it cost
+  // (lib/ai/meter.ts writes them, convex/aiUsage.ts stores them, /admin reads them). Counts,
+  // ids and costs only: never prompts, answers, resume text or a provider key.
+  aiUsage: defineTable({
+    callId: v.string(), // made by the meter; a retry of the write finds the same row
+    runId: v.string(), // shared by every call one action caused
+    seq: v.number(),
+    attempt: v.number(),
+    at: v.number(),
+    userId: v.optional(v.string()), // convex_user_id; absent for a visitor with no account
+    signedIn: v.boolean(),
+    plan: v.string(), // plan at the time of the call; "visitor" with no account
+    surface: v.string(), // web | extension | cli | free
+    trigger: v.string(), // what the person did
+    step: v.string(), // which model job
+    model: v.string(),
+    provider: v.optional(v.string()),
+    keyFp: v.optional(v.string()), // sha256 fingerprint of our OpenRouter key, never the key
+    clientKeyId: v.optional(v.string()), // the customer's own CLI or extension key
+    status: v.string(), // ok | error | timeout
+    httpStatus: v.optional(v.number()),
+    finishReason: v.optional(v.string()),
+    rejected: v.optional(v.string()), // a paid answer the code could not use, and why
+    latencyMs: v.number(),
+    inputTokens: v.optional(v.number()),
+    outputTokens: v.optional(v.number()),
+    reasoningTokens: v.optional(v.number()),
+    cachedTokens: v.optional(v.number()),
+    costUsd: v.optional(v.number()), // as OpenRouter reported it; absent = no price came back
+    generationId: v.optional(v.string()),
+  })
+    .index("by_call", ["callId"])
+    .index("by_run", ["runId"])
+    .index("by_at", ["at"])
+    .index("by_user_at", ["userId", "at"])
+    .index("by_client_key_at", ["clientKeyId", "at"])
+    .index("by_generation", ["generationId"]),
+
+  // The same calls added up per day and combination, so /admin never reads the whole ledger.
+  // When an account is deleted its rows stay as "deleted" totals (convex/accountTables.ts).
+  aiUsageDaily: defineTable({
+    day: v.string(), // YYYY-MM-DD in REPORT_TZ
+    sig: v.string(), // the combination below, joined
+    userId: v.optional(v.string()),
+    plan: v.string(),
+    surface: v.string(),
+    trigger: v.string(),
+    step: v.string(),
+    model: v.string(),
+    keyFp: v.optional(v.string()),
+    clientKeyId: v.optional(v.string()),
+    calls: v.number(),
+    runs: v.number(), // actions started (first call of a run)
+    errors: v.number(),
+    timeouts: v.number(),
+    rejected: v.number(),
+    rejectedCostUsd: v.number(),
+    unpriced: v.number(), // successful calls that came back without a price
+    costUsd: v.number(),
+    inputTokens: v.number(),
+    outputTokens: v.number(),
+    reasoningTokens: v.number(),
+    cachedTokens: v.number(),
+    latencyMs: v.number(),
+    hourCalls: v.array(v.number()), // 24 slots, REPORT_TZ
+    hourCost: v.array(v.number()),
+  })
+    .index("by_day_sig", ["day", "sig"])
+    .index("by_user_day", ["userId", "day"]),
+
+  // What OpenRouter itself says each key has spent, saved hourly (one row per key per day), so
+  // the ledger can be checked against the bill and anything else using the key shows up.
+  aiKeySnapshots: defineTable({
+    keyFp: v.string(),
+    day: v.string(),
+    at: v.number(),
+    firstUsageUsd: v.number(), // lifetime usage at the first reading of the day
+    usageUsd: v.number(), // lifetime usage at the latest reading
+    limitUsd: v.optional(v.number()),
+    limitRemainingUsd: v.optional(v.number()),
+    creditsBoughtUsd: v.optional(v.number()),
+    creditsUsedUsd: v.optional(v.number()),
+  }).index("by_key_day", ["keyFp", "day"]).index("by_day", ["day"]),
+
+  // Names given to our provider keys on /admin, by fingerprint.
+  adminKeyNames: defineTable({ keyFp: v.string(), name: v.string(), updatedAt: v.number() }).index("by_key", ["keyFp"]),
+
+  // Running costs typed in on /admin (hosting, domains, tools), for profit.
+  adminCosts: defineTable({
+    name: v.string(),
+    amountUsd: v.number(),
+    cadence: v.union(v.literal("month"), v.literal("year"), v.literal("once")),
+    startDay: v.string(),
+    endDay: v.optional(v.string()),
+    updatedAt: v.number(),
+  }),
+
   agentApiKeys: defineTable({
     userId: v.string(),
     name: v.string(),

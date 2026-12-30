@@ -12,6 +12,8 @@
  *   401 not signed in · 402 not on Pro
  */
 
+import { meteredFetch, rejectAnswer } from "@/lib/ai/meter";
+import { meteredRoute } from "@/lib/ai/meterRoute";
 import { createHash } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { api } from "@/convex/_generated/api";
@@ -72,7 +74,7 @@ function parseItems(raw: string, known: Set<number>): InsightItem[] {
   }
 }
 
-export async function POST(req: NextRequest) {
+async function handle(req: NextRequest) {
   const convex = await convexForCaller();
   if (!convex) return NextResponse.json({ error: "Sign in first." }, { status: 401 });
 
@@ -99,7 +101,7 @@ export async function POST(req: NextRequest) {
   if (!key) return NextResponse.json({ error: "OpenRouter not configured" }, { status: 500 });
 
   const call = (model: string) =>
-    fetch("https://openrouter.ai/api/v1/chat/completions", {
+    meteredFetch("performance-insight", "https://openrouter.ai/api/v1/chat/completions", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -135,9 +137,12 @@ export async function POST(req: NextRequest) {
         await convex.mutation(api.performanceInsights.saveMine, { factsKey, items }).catch((err) => console.error("performance summary save", err));
         return NextResponse.json({ items, cached: false, modelUsed: model });
       }
+      rejectAnswer(res, "no-usable-insight");
     } catch (err) {
       console.error("performance summary", model, err);
     }
   }
   return NextResponse.json({ error: "Couldn't read your numbers right now. Try again in a minute." }, { status: 502 });
 }
+
+export const POST = meteredRoute({ trigger: "performance-insight", surface: "web" }, handle);

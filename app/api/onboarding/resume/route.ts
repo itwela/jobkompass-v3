@@ -1,3 +1,4 @@
+import { meteredRoute } from "@/lib/ai/meterRoute";
 import { NextRequest, NextResponse } from "next/server";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -20,7 +21,7 @@ function countPdfPages(base64: string): number | undefined {
  * and save it as their base resume. Saved as structured content without a PDF,
  * so it does not count against the plan's AI document allowance.
  */
-export async function POST(request: NextRequest) {
+async function handle(request: NextRequest) {
   const limited = await enforceAiRateLimit(request, "ai");
   if (limited) return limited;
 
@@ -67,3 +68,5 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: friendly }, { status: 422 });
   }
 }
+
+export const POST = meteredRoute({ trigger: "import-resume", surface: "web" }, handle);
