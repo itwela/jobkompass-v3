@@ -33,6 +33,9 @@ const axisUsd = (v: number) => {
   return v < 0 ? `−${s}` : s;
 };
 
+/** Room for the longest dollar label: tiny amounts ("−$0.0015") need more than the usual space. */
+const gutter = (base: number, labels: string[]) => Math.max(base, Math.max(...labels.map((l) => l.length)) * 6.1 + 10);
+
 /** Which x labels fit without touching. */
 function labelEvery(n: number, width: number, each = 58) {
   return Math.max(1, Math.ceil(n / Math.max(1, Math.floor(width / each))));
@@ -107,7 +110,7 @@ export function JkStack({ labels, full, series, height = 268, format = usd, axis
   const totals = labels.map((_, i) => series.reduce((a, s) => a + s.values[i], 0));
   const ticks = ticksFor(0, Math.max(...totals, 0));
   const top = ticks[ticks.length - 1];
-  const L = 46, T = 8, B = 24, plotW = Math.max(0, W - L - 4), plotH = height - T - B;
+  const L = gutter(46, ticks.map(axis)), T = 8, B = 24, plotW = Math.max(0, W - L - 4), plotH = height - T - B;
   const slot = plotW / Math.max(1, n);
   const bar = Math.max(2, Math.min(28, slot * 0.68));
   const y = (v: number) => T + plotH - (v / top) * plotH;
@@ -170,7 +173,7 @@ export function JkLine({ labels, full, series, height = 268, waterline, mark, un
   const all = series.flatMap((s) => s.values);
   const ticks = ticksFor(Math.min(0, ...all), Math.max(0, ...all));
   const lo = ticks[0], hi = ticks[ticks.length - 1];
-  const L = 50, T = 14, B = 24, R = 12, plotW = Math.max(0, W - L - R), plotH = height - T - B;
+  const L = gutter(50, ticks.map(axis)), T = 14, B = 24, R = 12, plotW = Math.max(0, W - L - R), plotH = height - T - B;
   const x = (i: number) => L + (n === 1 ? plotW / 2 : (i / (n - 1)) * plotW);
   const y = (v: number) => T + plotH - ((v - lo) / (hi - lo)) * plotH;
   const pick = usePick(n, (px) => Math.round(((px - L) / Math.max(1, plotW)) * (n - 1)));
@@ -234,7 +237,7 @@ export function JkNet({ labels, full, values, extra, height = 220, label }: { la
   const n = labels.length;
   const ticks = ticksFor(Math.min(0, ...values), Math.max(0, ...values));
   const lo = ticks[0], hi = ticks[ticks.length - 1];
-  const L = 50, T = 8, B = 24, plotW = Math.max(0, W - L - 4), plotH = height - T - B;
+  const L = gutter(50, ticks.map(axisUsd)), T = 8, B = 24, plotW = Math.max(0, W - L - 4), plotH = height - T - B;
   const slot = plotW / Math.max(1, n), bar = Math.max(2, Math.min(28, slot * 0.68));
   const y = (v: number) => T + plotH - ((v - lo) / (hi - lo)) * plotH;
   const pick = usePick(n, (px) => Math.floor((px - L) / slot));
