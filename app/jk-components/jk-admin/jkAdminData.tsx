@@ -104,7 +104,7 @@ export const useAdmin = () => { const v = useContext(Ctx); if (!v) throw new Err
 const RANGES: RangeId[] = ["today", "7d", "30d", "90d", "month", "year", "all", "custom"];
 const NONE = "none"; // how "" is written in the address bar
 
-function useAdminState(today: string, first: string): AdminState {
+function useAdminState(today: string, firstMoney: string, firstJoined: string): AdminState {
   const q = useSearchParams();
   const set = useCallback((patch: Record<string, string | null>, push = false) => {
     const next = new URLSearchParams(window.location.search);
@@ -116,6 +116,7 @@ function useAdminState(today: string, first: string): AdminState {
     const view = VIEWS.find((v) => v.id === q.get("view"))?.id ?? "overview";
     const rangeId = RANGES.find((r) => r === q.get("range")) ?? "30d";
     const day = (k: string) => (/^\d{4}-\d{2}-\d{2}$/.test(q.get(k) ?? "") ? q.get(k)! : undefined);
+    const first = view === "people" && firstJoined < firstMoney ? firstJoined : firstMoney;
     const range = rangeOf(rangeId, today, first, { from: day("from"), to: day("to") });
     const filters: Filters = {};
     for (const d of FILTER_DIMS) { const v = q.get(`f.${d}`); if (v) filters[d] = v.split(",").map((x) => (x === NONE ? "" : x)); }
@@ -124,7 +125,7 @@ function useAdminState(today: string, first: string): AdminState {
       param: (k: string) => q.get(k),
       setFilter: (dim: Dim, values: string[]) => set({ [`f.${dim}`]: values.map((x) => x || NONE).join(",") || null }),
     };
-  }, [q, today, first, set]);
+  }, [q, today, firstMoney, firstJoined, set]);
 }
 
 export function JkAdminData({ children }: { children: React.ReactNode }) {
@@ -138,7 +139,10 @@ export function JkAdminData({ children }: { children: React.ReactNode }) {
   const trackingSince = since ?? null;
   // "All time" starts at the first thing that happened: a payment, a call, or a bill.
   const first = [moneyRows[0] && dayOf(moneyRows[0].at), since, ...(costs ?? []).map((c) => c.startDay)].filter((d): d is string => !!d).sort()[0] ?? today;
-  const st = useAdminState(today, first);
+  const people = useQuery(api.admin.people, {});
+  // On People it starts at the first account, which is older than any of those.
+  const firstJoined = people?.rows.length ? dayOf(Math.min(...people.rows.map((p) => p.joinedAt))) : today;
+  const st = useAdminState(today, first, firstJoined);
 
   const wanted = !since ? [] : [...new Set([
     ...(st.range.to < since ? [] : monthsOf(st.prev.from < since ? since : st.prev.from, st.range.to)),
@@ -146,7 +150,6 @@ export function JkAdminData({ children }: { children: React.ReactNode }) {
   ])];
   const loaded = useMonths(wanted);
   const usage = useKept(since === undefined || costs === undefined ? undefined : loaded);
-  const people = useQuery(api.admin.people, {});
   const customerKeys = useQuery(api.admin.customerKeys, {});
   const keys = useKept(useQuery(api.admin.providerKeys, { from: addDays(st.range.from, -1), to: st.range.to }));
 
