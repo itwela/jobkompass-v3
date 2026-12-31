@@ -335,7 +335,7 @@ TASK:
 - IMPORTANT: When calling createCoverLetterJakeTemplate:
   - Set personalInfo.firstName and personalInfo.lastName from the user's name (${currentUser?.name || 'leave them empty if the name is unknown'})
   - Set personalInfo.email to ${currentUser?.email || 'the user\'s email if it is known, otherwise leave it empty'}
-  - Set jobInfo.company to "${jobCompany || 'the company name'}" so the document name includes the company name.
+  ${jobCompany ? `- Set jobInfo.company to "${jobCompany}" so the document name includes the company name.` : '- The posting does not name the company. Set jobInfo.company to an empty string and write "your team" in the letter. Never make up a name.'}
   - Set jobInfo.position to "${jobTitle || 'the job title'}"
   ${jobCompany ? `- Set targetCompany to "${jobCompany}" so the document name includes the company name.` : ''}
 

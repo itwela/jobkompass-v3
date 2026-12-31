@@ -242,7 +242,7 @@ export default function JkCW_MyJobsMode() {
         throw new Error(data.error || "Failed to generate document");
       }
       toast.dismiss(toastId);
-      toast.success(`${templateSelectorType === "resume" ? "Resume" : "Cover letter"} for ${jobForGeneration.company} is ready`, {
+      toast.success(`${templateSelectorType === "resume" ? "Resume" : "Cover letter"} for ${jobForGeneration.company || jobForGeneration.title} is ready`, {
         description: data.keywords?.length ? `Keywords used: ${data.keywords.join(", ")}` : "It is in My Documents.",
       });
       setIsTemplateModalOpen(false);

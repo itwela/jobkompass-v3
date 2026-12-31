@@ -14,6 +14,9 @@
  * Tick colours are the four logo bars, one per item, used only for the active item.
  */
 import { useCallback, useMemo } from "react";
+import { useQuery } from "convex/react";
+import { api } from "@/convex/_generated/api";
+import { useAuth } from "@/providers/jkAuthProvider";
 import { useJobKompassChatWindow } from "@/providers/jkChatWindowProvider";
 import { useJobs } from "@/providers/jkJobsProvider";
 import { useJobKompassDocuments } from "@/providers/jkDocumentsProvider";
@@ -55,6 +58,18 @@ export const JK_TABS: { id: JkModeId | "more"; label: string; tick: string }[] =
 
 /** Modes that get the logo in the phone header; everything else gets a back arrow. */
 export const JK_TOP_LEVEL: string[] = ["/my-jobs", "/documents", "/chat"];
+
+/**
+ * True only for an admin, as answered by the backend (convex/adminAuth.ts). False while loading and
+ * when signed out. It only decides whether the Admin link shows: /admin and its data check again.
+ */
+export function useIsAdmin(): boolean {
+  const { isAuthenticated } = useAuth();
+  return !!useQuery(api.admin.me, isAuthenticated ? {} : "skip");
+}
+
+/** The Admin row under the rail items. Its own page, not a mode, so it is not in `nav.items`. */
+export const JK_ADMIN_LINK = { href: "/admin", label: "Admin", tick: "var(--bar-3)" } as const;
 
 export function useJkAppNav() {
   const { currentMode, setCurrentMode, allModes } = useJobKompassChatWindow();

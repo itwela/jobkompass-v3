@@ -29,7 +29,7 @@ import { planName } from "@/lib/upgradeOffer"
 import { BILLING_PRICE } from "../jkPlanData"
 import JkAppPageHeader from "../jk-app/jkAppPageHeader"
 import JkSectionLabel from "../jk-app/jkSectionLabel"
-import { useJkAppNav } from "../jk-app/jkAppNav"
+import { JK_ADMIN_LINK, useIsAdmin, useJkAppNav } from "../jk-app/jkAppNav"
 import { JkNavRow, JkUserMenu } from "../jkSIdebar"
 import { JkFieldLabel, jkFieldCls } from "../jkField"
 import JkUpgradeModal from "../jkUpgradeModal"
@@ -102,8 +102,7 @@ export function goToSectionWhenMounted(id: string) {
 export function JkSettingsRail() {
   const nav = useJkAppNav()
   const router = useRouter()
-  const { isAuthenticated } = useAuth()
-  const isAdmin = !!useQuery(api.admin.me, isAuthenticated ? {} : "skip")
+  const isAdmin = useIsAdmin()
   const onActivity = nav.currentId === "/agent-activity"
   const active = useActiveSection(!onActivity)
   return (
@@ -128,7 +127,7 @@ export function JkSettingsRail() {
         ))}
         {/* D27: its own page, last item, right under CLI keys */}
         <JkNavRow label="Agent activity" count={null} tick="var(--bar-1)" active={onActivity} onClick={() => nav.go("/agent-activity")} />
-        {isAdmin && <JkNavRow label="Admin" count={null} tick="var(--bar-3)" active={false} onClick={() => router.push("/admin")} />}
+        {isAdmin && <JkNavRow label={JK_ADMIN_LINK.label} count={null} tick={JK_ADMIN_LINK.tick} active={false} onClick={() => router.push(JK_ADMIN_LINK.href)} />}
       </nav>
       <div className="mx-[18px] mt-auto shrink-0 border-t border-border pb-[22px] pt-[21px]">
         <JkUserMenu />
@@ -192,7 +191,7 @@ export default function JkCW_SettingsMode() {
   const { signOut } = useAuthActions()
   const { setCurrentThreadId } = useJobKompassChatWindow()
 
-  const isAdmin = !!useQuery(api.admin.me, isAuthenticated ? {} : "skip")
+  const isAdmin = useIsAdmin()
   const updateProfile = useMutation(api.auth.updateUserProfile)
   const resumePreferences = useQuery(api.auth.getResumePreferences, isAuthenticated ? {} : "skip")
   const updateResumePreferences = useMutation(api.auth.updateResumePreferences)

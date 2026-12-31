@@ -54,8 +54,8 @@ export function tailoredResumeName(input: {
   const slug = (s: string) =>
     (s || "").replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-+|-+$/g, "");
   const displayName = fullName
-    ? `${fullName} — ${input.company} — ${input.role}`
-    : `${input.company} - ${input.role} (tailored)`;
+    ? [fullName, input.company, input.role].filter(Boolean).join(" — ")
+    : `${[input.company, input.role].filter(Boolean).join(" - ")} (tailored)`;
   const namePart = fullName ? slug(fullName) : "resume";
   const companyPart = slug(input.company);
   const fileName = `${namePart}${companyPart ? `-${companyPart}` : ""}-Resume.pdf`;

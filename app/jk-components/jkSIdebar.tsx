@@ -24,11 +24,12 @@ import { useAuthActions } from "@convex-dev/auth/react"
 import { mainAssets } from "@/app/lib/constants"
 import Image from "next/image"
 import Link from "next/link"
+import { useRouter } from "next/navigation"
 import JkSearchModal from './jkSearchModal'
 import JkUpgradeModal from './jkUpgradeModal'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import JkSectionLabel from './jk-app/jkSectionLabel'
-import { useJkAppNav, jkInitials, jkPlanBadge } from './jk-app/jkAppNav'
+import { useJkAppNav, useIsAdmin, JK_ADMIN_LINK, jkInitials, jkPlanBadge } from './jk-app/jkAppNav'
 import { useJobKompassTheme } from '@/providers/jkThemeProvider'
 import { trackUpgradeClicked } from '@/lib/analytics/client'
 import JkArt from "./jkArt"
@@ -204,6 +205,8 @@ export default function JkSidebar() {
   const usage = getUsageStats()
   const { currentThreadId, setCurrentThreadId } = useJobKompassChatWindow()
   const nav = useJkAppNav()
+  const isAdmin = useIsAdmin()
+  const router = useRouter()
   const [threadToDelete, setThreadToDelete] = useState<any>(null)
   const [userMenuOpen, setUserMenuOpen] = useState(false)
   const { searchOpen, setSearchOpen, openSearch } = useJkOpenSearch(setUpgradeModal)
@@ -282,6 +285,7 @@ export default function JkSidebar() {
               onClick={() => (item.id === '/chat' ? handleNewChat() : nav.go(item.id))}
             />
           ))}
+          {isAdmin && <JkNavRow label={JK_ADMIN_LINK.label} count={null} tick={JK_ADMIN_LINK.tick} active={false} onClick={() => router.push(JK_ADMIN_LINK.href)} />}
         </nav>
 
         {/* Conversations */}
