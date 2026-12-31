@@ -125,7 +125,7 @@ async function deleteAccountNow(ctx: MutationCtx, userId: Id<"users">, user: unk
 /** After a delete: tell the person it happened, and withdraw any Google grant. Best effort. */
 export const afterDelete = internalAction({
   args: { email: v.optional(v.string()), googleTokens: v.array(v.string()) },
-  handler: async (_ctx, args) => {
+  handler: async (ctx, args) => {
     for (const token of args.googleTokens) {
       try {
         await fetch("https://oauth2.googleapis.com/revoke", {
@@ -136,11 +136,11 @@ export const afterDelete = internalAction({
       } catch { /* already revoked or unreachable */ }
     }
     if (args.email && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(args.email)) {
-      await sendMail({
+      await sendMail(ctx, {
         to: args.email,
         subject: EMAIL_CHANGE_MAIL.deletedSubject,
         text: EMAIL_CHANGE_MAIL.deletedText.replaceAll("{support}", OPERATOR.email),
-      });
+      }, { kind: "account_deleted", why: "Someone deleted their account. Their address is not kept." });
     }
   },
 });

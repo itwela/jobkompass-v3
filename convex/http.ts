@@ -2,6 +2,7 @@ import { httpRouter } from "convex/server";
 import { auth } from "./auth";
 import { httpAction } from "./_generated/server";
 import { internal } from "./_generated/api";
+import { webhook as resendWebhook } from "./emailLog";
 import { registerAgentRoutes } from "./agent/dispatch";
 import { RANK_LIFETIME } from "./plans";
 import { consumeOrFailOpen } from "./rateLimit";
@@ -12,6 +13,9 @@ import type { Id } from "./_generated/dataModel";
 const http = httpRouter();
 
 auth.addHttpRoutes(http);
+
+// Resend reports what happened to each email (convex/emailLog.ts).
+http.route({ path: "/resend/events", method: "POST", handler: resendWebhook });
 
 // CORS headers for Chrome extension requests
 const corsHeaders = {

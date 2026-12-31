@@ -12,7 +12,7 @@ import type { Doc } from "./_generated/dataModel";
 import { parseAdminIds, requireAdmin } from "./adminAuth";
 import { ownerKeysFor } from "./documentUsage";
 import { sendMail } from "./mail";
-import { isReminder, reminderDue, reminderText, type PersonState } from "./remindersModel";
+import { isReminder, reminderDue, reminderText, whyDue, type PersonState } from "./remindersModel";
 import type { Reminder } from "./accountEventsModel";
 
 const PAGE = 40;
@@ -80,7 +80,7 @@ export const run = internalMutation({
       const sent = [...(row?.sent ?? []), { kind, at: now }];
       if (row) await ctx.db.patch(row._id, { sent });
       else await ctx.db.insert("reminders", { userId: owner, token, off: false, sent });
-      await ctx.scheduler.runAfter(0, internal.reminders.send, { userId: owner, to: user.email, name: user.name, kind, token, at: now });
+      await ctx.scheduler.runAfter(0, internal.reminders.send, { userId: owner, to: user.email, name: user.name, kind, token, at: now, why: whyDue(state, kind, now) });
     }
     if (!page.isDone) await ctx.scheduler.runAfter(1000, internal.reminders.run, { cursor: page.continueCursor });
     return null;
@@ -88,14 +88,14 @@ export const run = internalMutation({
 });
 
 export const send = internalAction({
-  args: { userId: v.string(), to: v.string(), name: v.optional(v.string()), kind: v.string(), token: v.string(), at: v.number() },
-  handler: async (ctx, { userId, to, name, kind, token, at }): Promise<null> => {
+  args: { userId: v.string(), to: v.string(), name: v.optional(v.string()), kind: v.string(), token: v.string(), at: v.number(), why: v.string() },
+  handler: async (ctx, { userId, to, name, kind, token, at, why }): Promise<null> => {
     if (!isOn() || !isReminder(kind)) return null;
     const mail = reminderText(kind, name, { site: site(), stop: `${site()}/reminders?t=${token}`, address: address() });
-    const ok = await sendMail({
+    const ok = await sendMail(ctx, {
       to, ...mail,
       headers: { "List-Unsubscribe": `<${site()}/api/reminders/stop?t=${token}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" },
-    });
+    }, { kind, why, userId });
     await ctx.runMutation(internal.reminders.ended, { userId, kind, at, ok });
     return null;
   },
@@ -155,11 +155,11 @@ export const overview = query({
     const now = Date.now();
     const users = await ctx.db.query("users").order("desc").take(ADMIN_LIMIT);
     const people = await Promise.all(users.map((u) => stateOf(ctx, u)));
-    const next: { id: string; kind: Reminder; lastSeenAt: number }[] = [];
+    const next: { id: string; kind: Reminder; why: string; lastSeenAt: number }[] = [];
     const sent: { id: string; kind: string; at: number; cameBackAt: number | null }[] = [];
     for (const { owner, state } of people) {
       const kind = reminderDue(state, now);
-      if (kind) next.push({ id: owner, kind, lastSeenAt: state.lastSeenAt });
+      if (kind) next.push({ id: owner, kind, why: whyDue(state, kind, now), lastSeenAt: state.lastSeenAt });
       for (const s of state.sent) sent.push({ id: owner, ...s, cameBackAt: state.lastSeenAt > s.at ? state.lastSeenAt : null });
     }
     return { on: process.env.REMINDER_EMAILS === "on", hasAddress: !!address(), off: people.filter((p) => p.state.off).length, next, sent: sent.sort((a, b) => b.at - a.at) };

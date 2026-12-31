@@ -12,12 +12,13 @@ import type { Money, MoneyRow, SubRow } from "@/lib/admin/money";
 import type { KeyReading } from "@/lib/ai/keyReading";
 import { nameOf, type Lookup } from "@/lib/admin/names";
 
-export type ViewId = "overview" | "spend" | "profit" | "people" | "keys" | "calls";
+export type ViewId = "overview" | "spend" | "profit" | "people" | "emails" | "keys" | "calls";
 export const VIEWS: { id: ViewId; label: string; tick: string }[] = [
   { id: "overview", label: "Overview", tick: "var(--bar-1)" },
   { id: "spend", label: "AI spend", tick: "var(--bar-3)" },
   { id: "profit", label: "Profit", tick: "var(--bar-2)" },
   { id: "people", label: "People", tick: "var(--bar-1)" },
+  { id: "emails", label: "Emails", tick: "var(--bar-2)" },
   { id: "keys", label: "API keys", tick: "var(--bar-3)" },
   { id: "calls", label: "Every call", tick: "var(--bar-2)" },
 ];

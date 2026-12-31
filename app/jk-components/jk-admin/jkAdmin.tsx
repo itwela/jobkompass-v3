@@ -26,6 +26,7 @@ import JkAdminOverview from "./jkAdminOverview";
 import JkAdminSpend from "./jkAdminSpend";
 import JkAdminProfit from "./jkAdminProfit";
 import { JkAdminPeople, JkPersonSheet } from "./jkAdminPeople";
+import JkAdminEmails, { JkEmailSheet } from "./jkAdminEmails";
 import JkAdminKeys from "./jkAdminKeys";
 import { JkAdminCalls, JkRunSheet } from "./jkAdminCalls";
 
@@ -205,6 +206,7 @@ const SUB: Record<ViewId, string> = {
   spend: "Every dollar paid to AI models: who caused it, what for, and from where.",
   profit: "Money in, minus Stripe, AI and running costs, on the day it moved.",
   people: "What each person did, what they paid and what they cost.",
+  emails: "Every email JobKompass sends: who got it, why, and what happened to it.",
   keys: "What each API key has spent, checked against OpenRouter's own count.",
   calls: "One line for each request to a model.",
 };
@@ -237,12 +239,13 @@ function Body() {
             <div className="flex justify-center py-32" role="status" aria-label="Loading"><Loader2 className="size-6 animate-spin text-muted-foreground" /></div>
           ) : (
             <div className={cn("transition-opacity duration-200", stale && "opacity-55")} aria-busy={stale}>
-              {!trackingSince && view !== "people" && <JkNotice>No AI calls recorded yet. The first one shows up here seconds after it happens.</JkNotice>}
+              {!trackingSince && view !== "people" && view !== "emails" && <JkNotice>No AI calls recorded yet. The first one shows up here seconds after it happens.</JkNotice>}
               {trackingSince && trackingSince > d.range.from && (view === "overview" || view === "profit") && d.moneyRows.length > 0 && <JkNotice>AI spend is counted from {dayTitle(trackingSince, true)}. Days before that show revenue without it, so their profit looks higher than it was.</JkNotice>}
               {view === "overview" && <JkAdminOverview />}
               {view === "spend" && <JkAdminSpend />}
               {view === "profit" && <JkAdminProfit />}
               {view === "people" && <JkAdminPeople />}
+              {view === "emails" && <JkAdminEmails />}
               {view === "keys" && <JkAdminKeys />}
               {view === "calls" && <JkAdminCalls />}
               {spend && all.length > 0 && d.rows.length === 0 && view === "spend" && <p className="px-5 pb-10 text-[13.5px] text-muted-foreground lg:px-8">No calls match these filters in this range.</p>}
@@ -255,12 +258,12 @@ function Body() {
   );
 }
 
-/** Slides in over any view: one person, or one action's calls. */
+/** Slides in over any view: one person, one email, or one action's calls. */
 function Panels() {
   const { param, set } = useAdmin();
-  const person = param("person"), run = param("run");
-  const id = run ?? person;
-  const close = () => set({ run: null, person: null });
+  const person = param("person"), run = param("run"), email = param("email");
+  const id = run ?? email ?? person;
+  const close = () => set({ run: null, person: null, email: null });
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!id) return;
@@ -275,9 +278,9 @@ function Panels() {
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
       <button type="button" aria-label="Close" tabIndex={-1} className="absolute inset-0 bg-scrim" onClick={close} />
-      <div ref={box} tabIndex={-1} role="dialog" aria-modal="true" aria-label={run ? "One action" : "One person"} className="relative h-full w-full max-w-[640px] overflow-y-auto border-l border-border bg-background outline-none motion-safe:animate-in motion-safe:slide-in-from-right-8 motion-safe:fade-in-0 motion-safe:duration-300">
+      <div ref={box} tabIndex={-1} role="dialog" aria-modal="true" aria-label={run ? "One action" : email ? "One email" : "One person"} className="relative h-full w-full max-w-[640px] overflow-y-auto border-l border-border bg-background outline-none motion-safe:animate-in motion-safe:slide-in-from-right-8 motion-safe:fade-in-0 motion-safe:duration-300">
         <button type="button" aria-label="Close" onClick={close} className="absolute right-4 top-4 z-10 flex size-9 items-center justify-center rounded-full text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"><X className="size-[18px]" /></button>
-        {run ? <JkRunSheet id={run} /> : <JkPersonSheet id={person!} />}
+        {run ? <JkRunSheet id={run} /> : email ? <JkEmailSheet id={email} /> : <JkPersonSheet id={person!} />}
       </div>
     </div>
   );

@@ -15,6 +15,7 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const DAILY_LIMIT = 8000;
 const PEOPLE_LIMIT = 5000;
 const FIRST_STEPS_LIMIT = 200;
+const EMAIL_LIMIT = 1000;
 
 /** Null for anyone who is not an admin, so the page can answer "not found". */
 export const me = query({
@@ -173,6 +174,35 @@ export const calls = query({
   },
 });
 
+/** Emails that went out (or failed to) between two times, newest first. The words are read one at a time (`email`). */
+export const emails = query({
+  args: { from: v.number(), to: v.number() },
+  handler: async (ctx, { from, to }) => {
+    await requireAdmin(ctx);
+    const [rows, first] = await Promise.all([
+      ctx.db.query("emailLog").withIndex("by_at", (q) => q.gte("at", from).lt("at", to)).order("desc").take(EMAIL_LIMIT),
+      ctx.db.query("emailLog").withIndex("by_at").first(),
+    ]);
+    return {
+      rows: rows.map(({ text, _creationTime, providerId, httpStatus, ...r }) => r),
+      truncated: rows.length === EMAIL_LIMIT,
+      since: first?.at ?? null,
+      welcomeOn: process.env.WELCOME_EMAIL === "on",
+      reportsBack: !!process.env.RESEND_WEBHOOK_SECRET,
+    };
+  },
+});
+
+/** One email with its words. */
+export const email = query({
+  args: { id: v.string() },
+  handler: async (ctx, { id }) => {
+    await requireAdmin(ctx);
+    const row = ctx.db.normalizeId("emailLog", id);
+    return row ? await ctx.db.get(row) : null;
+  },
+});
+
 /** Every call one action caused, in order. `id` is a call, run or OpenRouter generation id. */
 export const run = query({
   args: { id: v.string() },
@@ -291,9 +321,11 @@ export const person = query({
     const docs = (await Promise.all(keys.map((k) => ctx.db.query("documentUsage").withIndex("by_user_at", (q) => q.eq("userId", k)).take(3000)))).flat();
     // Newest first. AI use joins the log so the list reads as one day, whatever wrote it.
     const events = (await Promise.all(keys.map((k) => ctx.db.query("accountEvents").withIndex("by_user_at", (q) => q.eq("userId", k)).order("desc").take(300)))).flat();
+    const mail = (await Promise.all(keys.map((k) => ctx.db.query("emailLog").withIndex("by_user_at", (q) => q.eq("userId", k)).order("desc").take(50)))).flat();
     const aiCalls = (await Promise.all(keys.map((k) => ctx.db.query("aiUsage").withIndex("by_user_at", (q) => q.eq("userId", k)).order("desc").take(300)))).flat();
     return {
       events: events.map(eventOf),
+      emails: mail.sort((a, b) => b.at - a.at).map((m) => ({ id: String(m._id), at: m.at, kind: m.kind, why: m.why, ok: m.ok, delivery: m.delivery })),
       aiCalls: aiCalls.map((c) => ({ at: c.at, runId: c.runId, trigger: c.trigger, surface: c.surface, status: c.status })),
       daily: daily.map(({ _id, _creationTime, sig, ...r }) => r),
       documents: docs.filter((d) => d.pendingUntil === undefined).length,

@@ -1,5 +1,6 @@
 import Resend from "@auth/core/providers/resend";
 import type { ActionCtx } from "./_generated/server";
+import { sendMail } from "./mail";
 import { consumeOrFailOpen } from "./rateLimit";
 
 /**
@@ -9,7 +10,7 @@ import { consumeOrFailOpen } from "./rateLimit";
  *   AUTH_RESEND_KEY   Resend API key for a domain verified in Resend
  *   AUTH_RESEND_FROM  optional, defaults to JobKompass <noreply@myjobkompass.com>
  *
- * Calls the Resend REST API with fetch so the Convex bundle needs no extra dependency.
+ * Sent through convex/mail.ts, which logs it for /admin with the code blanked out.
  *
  * Throttled per address (bucket "passwordReset" in convex/rateLimitConfig.ts, keyed by a
  * hash of the lowercased address) by the Password provider's authorize wrapper in
@@ -28,20 +29,13 @@ export const ResendOTPPasswordReset = Resend({
   // Convex Auth 0.0.100 passes its sign-in action ctx as a second argument (signIn.js
   // handleEmailAndPhoneProvider); @auth/core's type only declares the first.
   async sendVerificationRequest({ identifier: email, provider, token }, ctx?: unknown) {
-    void ctx;
     if (!provider.apiKey) throw new Error("Password reset email is not configured");
-    const from = process.env.AUTH_RESEND_FROM || "JobKompass <noreply@myjobkompass.com>";
-    const res = await fetch("https://api.resend.com/emails", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${provider.apiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        from,
-        to: [email],
-        subject: `${token} is your JobKompass reset code`,
-        text: `Your JobKompass password reset code is ${token}.\n\nIt works for 20 minutes. If you did not ask for this, you can ignore this email.`,
-      }),
-    });
-    if (!res.ok) throw new Error("Could not send the reset email");
+    const sent = await sendMail(typeof (ctx as ActionCtx | undefined)?.runMutation === "function" ? (ctx as ActionCtx) : null, {
+      to: email,
+      subject: `${token} is your JobKompass reset code`,
+      text: `Your JobKompass password reset code is ${token}.\n\nIt works for 20 minutes. If you did not ask for this, you can ignore this email.`,
+    }, { kind: "reset_code", why: "Someone asked to reset the password for this address." }, provider.apiKey);
+    if (!sent) throw new Error("Could not send the reset email");
   },
 });
 

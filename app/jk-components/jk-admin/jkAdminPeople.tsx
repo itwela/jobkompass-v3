@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { useQuery } from "convex/react";
 import { Loader2, TriangleAlert } from "lucide-react";
 import { api } from "@/convex/_generated/api";
-import { REMINDER_NAME, SIGNUP_PROBLEMS, STAGES, STAGE_NAME, isSignupProblem, type Reminder, type SetupStep } from "@/convex/accountEventsModel";
+import { SIGNUP_PROBLEMS, STAGES, STAGE_NAME, isSignupProblem, type SetupStep } from "@/convex/accountEventsModel";
 import { dayOf, dayStart, REPORT_TZ } from "@/convex/aiUsageModel";
 import { cn } from "@/lib/utils";
 import { addDays, bucketOf, bucketsBetween, eachDay, grainFor, groupBy, inRange, paidByCustomer, stackBy, sum, type DailyRow } from "@/lib/admin/metrics";
@@ -14,6 +14,7 @@ import JkSegmented from "../jk-app/jkSegmented";
 import { JkRank, JkStack, Legend } from "./jkAdminCharts";
 import { useAdmin, type Person } from "./jkAdminData";
 import { JkPanel, JkTable } from "./jkAdminParts";
+import { EmailOutcome, emailName } from "./jkAdminEmails";
 import { LINK } from "./jkAdminOverview";
 
 const SHOW = [["all", "Everyone"], ["paying", "Paid"], ["free", "Never paid"], ["loss", "Costs more than paid"]] as const;
@@ -98,7 +99,6 @@ export function JkAdminPeople() {
           <JkRank empty="Nobody joined in this range." format={whole} rows={steps[0].n ? steps.map((s, i) => ({ key: s.name, name: s.name, value: s.n, color: s.name === "Paid" ? "var(--plan)" : "var(--series-1)", detail: i ? `${pct(s.n / steps[0].n)} of new accounts` : undefined })) : []} />
         </JkPanel>
       </div>
-      <Reminders />
       <JkPanel
         i={2} title="Everyone" file="people"
         note={<>{cost > 0 && <>The five heaviest users are {pct(five / cost)} of AI spend. </>}{visitors && visitors.costUsd > 0 && <>Visitors without an account cost {usd(visitors.costUsd)} on top. </>}Paid and cost are for the range you picked.</>}
@@ -126,35 +126,22 @@ export function JkAdminPeople() {
   );
 }
 
-/** Reminder emails: who is next, what went out and who came back (convex/reminders.ts). */
-function Reminders() {
-  const { people, name, set } = useAdmin();
-  const got = useQuery(api.reminders.overview, {});
-  if (!got) return null;
-  const who = (id: string) => { const p = people.find((x) => x.id === id); return p?.name || p?.email || name("userId", id); };
-  const title = (k: string) => REMINDER_NAME[k as Reminder] ?? k;
-  const back = got.sent.filter((s) => s.cameBackAt).length;
-  const rows = [
-    ...got.next.map((n) => ({ key: `n${n.id}`, id: n.id, kind: n.kind as string, at: null as number | null, state: `Away since ${dayTitle(dayOf(n.lastSeenAt))}`, good: false })),
-    ...got.sent.map((s) => ({ key: `s${s.id}${s.at}`, id: s.id, kind: s.kind, at: s.at as number | null, state: s.cameBackAt ? `Came back ${dayTitle(dayOf(s.cameBackAt))}` : "Not back yet", good: !!s.cameBackAt })),
-  ];
-  const status = !got.on ? "Reminders are off, so nothing is being sent. The people below would get one if they were on." : !got.hasAddress ? "Nothing is being sent: a postal address is needed first." : "They go out once a day, around 10 AM.";
+/** What we emailed this person, newest first. */
+function EmailsTheyGot({ emails }: { emails: { id: string; at: number; kind: string; why: string; ok: boolean; delivery?: string }[] }) {
+  const { set } = useAdmin();
+  if (!emails.length) return null;
   return (
-    <JkPanel
-      i={2} title="Reminder emails" file="reminders" className="border-b border-border"
-      note={<>{status} {got.sent.length > 0 && <>{whole(back)} of {whole(got.sent.length)} came back after one. </>}{got.off > 0 && <>{count(got.off, "person", "people")} turned them off.</>}</>}
-      sheet={{ head: ["Person", "Email", "Sent", "After"], rows: rows.map((r) => [who(r.id), title(r.kind), r.at ? new Date(r.at).toISOString() : "", r.state]) }}
-    >
-      <JkTable
-        rows={rows} rowKey={(r) => r.key} onRow={(r) => set({ person: r.id }, true)} limit={12} empty="Nobody is due one."
-        columns={[
-          { head: "Person", cell: (r) => <span className="block max-w-[200px] truncate font-medium text-foreground">{who(r.id)}</span> },
-          { head: "Email", cell: (r) => title(r.kind) },
-          { head: "Sent", num: true, cell: (r) => (r.at ? moment(r.at) : <span className="text-muted-foreground">{got.on && got.hasAddress ? "Next" : "Waiting"}</span>) },
-          { head: "After", num: true, hide: "sm", cell: (r) => <span className={r.good ? "text-ok" : "text-muted-foreground"}>{r.state}</span> },
-        ]}
-      />
-    </JkPanel>
+    <section className="border-b border-border px-6 py-6">
+      <h3 className="text-[15px] font-medium text-foreground">Emails we sent them</h3>
+      <ul className="mt-2">
+        {emails.map((e) => (
+          <li key={e.id} className="flex items-start justify-between gap-4 border-b border-border py-3 text-[13.5px] leading-[18px] last:border-0">
+            <span className="min-w-0"><button type="button" className={cn(LINK, "text-left")} onClick={() => set({ person: null, email: e.id }, true)}>{emailName(e.kind)}</button><span className="mt-1 block text-[12.5px] text-muted-foreground">{e.why}</span></span>
+            <span className="shrink-0 text-right"><EmailOutcome e={e} /><span className="mt-1 block text-[12.5px] tabular-nums text-muted-foreground">{moment(e.at)}</span></span>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
@@ -226,6 +213,7 @@ export function JkPersonSheet({ id }: { id: string }) {
         </p>
       </header>
       <WhatTheyDid got={got} />
+      <EmailsTheyGot emails={got.emails} />
       <section className="border-b border-border px-6 py-6">
         <p className="text-[13px] text-muted-foreground">Since they joined, {kept < 0 ? "they cost you" : "you kept"}</p>
         <p className={cn("mt-1 text-[52px] font-medium leading-none tracking-[-0.045em]", kept < 0 ? "text-destructive" : "text-foreground")}>{usd(Math.abs(kept))}</p>
