@@ -112,11 +112,11 @@ export const request = action({
     const code = codeFrom(random[0]);
     const started = await ctx.runMutation(internal.emailChange.begin, { email: args.email, codeHash: await hashCode(code, userId) });
     if (started.status !== "go") return started;
-    const sent = await sendMail({
+    const sent = await sendMail(ctx, {
       to: started.to,
       subject: EMAIL_CHANGE_MAIL.codeSubject.replace("{code}", code),
       text: EMAIL_CHANGE_MAIL.codeText.replaceAll("{code}", code),
-    });
+    }, { kind: "email_code", why: args.email ? "They asked to change their email to this address." : "They asked to verify their email.", userId });
     if (!sent) {
       await ctx.runMutation(internal.emailChange.abort, {});
       return { status: "send" };
@@ -175,11 +175,11 @@ export const confirm = action({
     if (result.status === "changed") {
       const { oldEmail, ...rest } = result;
       if (oldEmail && isValidEmail(normalizeEmail(oldEmail))) {
-        await sendMail({
+        await sendMail(ctx, {
           to: oldEmail,
           subject: EMAIL_CHANGE_MAIL.noticeSubject,
           text: EMAIL_CHANGE_MAIL.noticeText.replaceAll("{newEmail}", result.email).replaceAll("{support}", OPERATOR.email),
-        });
+        }, { kind: "email_changed", why: "Their sign-in email was changed. This went to the old address.", userId });
       }
       return rest;
     }

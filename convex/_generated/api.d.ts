@@ -55,6 +55,8 @@ import type * as emailAgent_send from "../emailAgent/send.js";
 import type * as emailChange from "../emailChange.js";
 import type * as emailChangeLogic from "../emailChangeLogic.js";
 import type * as emailList from "../emailList.js";
+import type * as emailLog from "../emailLog.js";
+import type * as emailLogModel from "../emailLogModel.js";
 import type * as extensionApiKeys from "../extensionApiKeys.js";
 import type * as extensionKeyFormat from "../extensionKeyFormat.js";
 import type * as extensionSaveJob from "../extensionSaveJob.js";
@@ -142,6 +144,8 @@ declare const fullApi: ApiFromModules<{
   emailChange: typeof emailChange;
   emailChangeLogic: typeof emailChangeLogic;
   emailList: typeof emailList;
+  emailLog: typeof emailLog;
+  emailLogModel: typeof emailLogModel;
   extensionApiKeys: typeof extensionApiKeys;
   extensionKeyFormat: typeof extensionKeyFormat;
   extensionSaveJob: typeof extensionSaveJob;

@@ -45,6 +45,18 @@ export function reminderDue(p: PersonState, now: number): Reminder | null {
   return null;
 }
 
+/** Why this person gets this one, for the log on /admin. */
+export function whyDue(p: PersonState, kind: Reminder, now: number): string {
+  const days = (ms: number) => { const n = Math.max(1, Math.floor(ms / DAY)); return `${n} ${n === 1 ? "day" : "days"}`; };
+  const away = days(now - p.lastSeenAt), age = days(now - p.joinedAt);
+  switch (kind) {
+    case "returning": return `Joined before the rebuild and has been away ${away}.`;
+    case "no_resume": return `Joined ${age} ago and never added a resume.`;
+    case "no_job": return `Joined ${age} ago and added a resume, but never had one written for a job.`;
+    case "quiet": return `Had a resume written, then stayed away ${away}.`;
+  }
+}
+
 export interface Links { site: string; stop: string; address: string }
 
 function letter(name: string | undefined, body: string, { stop, address }: Links): string {

@@ -47,6 +47,8 @@ export const OWNED_TABLES: OwnedTable[] = [
   { table: "aiUsage", index: "by_user_at", field: "userId", page: 200, secret: ["keyFp"] },
   { table: "accountEvents", index: "by_user_at", field: "userId", page: 200, secret: ["runId"] },
   { table: "reminders", index: "by_user", field: "userId", page: 5, secret: ["token"] },
+  { table: "emailLog", index: "by_user_at", field: "userId", page: 100, secret: ["providerId", "aboutId"] },
+  { table: "emailLog", index: "by_about", field: "aboutId", page: 100, noExport: true },
   { table: "aiUsageDaily", index: "by_user_day", field: "userId", page: 200, noExport: true, anonymise: true },
   { table: "emailAccounts", index: "by_user", field: "userId", page: 20, secret: ["accessToken", "refreshToken", "historyId"] },
   { table: "jobLeads", index: "by_user", field: "userId", page: 40 },
@@ -130,6 +132,7 @@ export const EXPORT_NAMES: Record<string, string> = {
   aiUsage: "aiRequests",
   accountEvents: "accountActivity",
   reminders: "reminderEmails",
+  emailLog: "emailsWeSentYou",
   emailAccounts: "connectedInboxes",
   jobLeads: "jobLeads",
 };

@@ -472,6 +472,28 @@ const schema = defineSchema({
     .index("by_user", ["userId"])
     .index("by_token", ["token"]),
 
+  // Every email JobKompass tried to send: to whom, why, and what became of it (convex/mail.ts
+  // writes, /admin reads). Codes and unsubscribe links are blanked out before they get here.
+  emailLog: defineTable({
+    at: v.number(),
+    kind: v.string(), // convex/emailLogModel.ts
+    why: v.string(),
+    to: v.string(), // "" for a deleted account
+    userId: v.optional(v.string()), // convex_user_id of the person it went to
+    aboutId: v.optional(v.string()), // for an alert to us: the account it is about
+    subject: v.string(),
+    text: v.string(),
+    ok: v.boolean(), // Resend took it
+    httpStatus: v.optional(v.number()),
+    providerId: v.optional(v.string()),
+    delivery: v.optional(v.string()), // delivered | bounced | ... once Resend reports back
+    deliveryAt: v.optional(v.number()),
+  })
+    .index("by_at", ["at"])
+    .index("by_user_at", ["userId", "at"])
+    .index("by_about", ["aboutId"])
+    .index("by_provider", ["providerId"]),
+
   // How many emails of each kind went out in the current window (convex/alerts.ts).
   mailGuards: defineTable({ kind: v.string(), windowStart: v.number(), sent: v.number() })
     .index("by_kind", ["kind"]),

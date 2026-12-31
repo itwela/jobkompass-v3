@@ -1,5 +1,9 @@
 'use client'
 
+import { useQuery } from "convex/react";
+import { api } from "@/convex/_generated/api";
+import { dayStart } from "@/convex/aiUsageModel";
+import { emailOutcome } from "@/convex/emailLogModel";
 import { addDays, billedPerDay, daysApart, sum } from "@/lib/admin/metrics";
 import { count, dayTitle, pct, usd } from "@/lib/admin/names";
 import { useAdmin, type ViewId } from "./jkAdminData";
@@ -31,6 +35,8 @@ export function useProblems(): Problem[] {
   const { all, recent: lately, provider, look, costs, today, range, truncated } = useAdmin();
   const { rate } = useDailyRate();
   const reconciled = useReconciled();
+  const mail = useQuery(api.admin.emails, { from: dayStart(addDays(today, -6)), to: dayStart(addDays(today, 1)) });
+  const lost = (mail?.rows ?? []).filter((e) => emailOutcome(e).bad).length;
   const t = sum(all);
   const out: Problem[] = [];
   const p = provider.state === "ready" ? provider.data : null;
@@ -46,6 +52,7 @@ export function useProblems(): Problem[] {
   const recent = sum(lately.filter((x) => x.day >= addDays(today, -1)));
   const failed = recent.errors + recent.timeouts;
   if (failed >= 3 && failed / recent.calls > 0.05) out.push({ id: "fail", tone: failed / recent.calls > 0.25 ? "bad" : "warn", title: `${pct(failed / recent.calls)} of AI calls failed since yesterday`, body: `${count(failed, "call")} out of ${count(recent.calls, "call")}.`, action: "See the failures", go: { view: "calls", params: { outcome: "failed", range: "7d" } } });
+  if (lost) out.push({ id: "mail", tone: "warn", title: `${count(lost, "email")} did not reach anyone in the last 7 days`, body: "They failed to send, bounced, or were marked as spam.", action: "See which ones", go: { view: "emails", params: { show: "problem", range: "7d" } } });
   for (const k of reconciled) {
     if (k.gap > 0.25 && k.gap / k.bill > 0.1) out.push({ id: `gap${k.keyFp}`, tone: "warn", title: `${usd(k.gap)} on ${look.keyNames?.[k.keyFp] ?? `key ${k.keyFp.slice(0, 6)}`} did not come from JobKompass`, body: `OpenRouter billed ${usd(k.bill)} and JobKompass made ${usd(k.seen)} of it. Another app is using the same key.`, action: "Compare the numbers", go: { view: "keys" } });
   }

@@ -12,7 +12,8 @@ import type { Id } from "./_generated/dataModel";
 import { parseAdminIds } from "./adminAuth";
 import { aiDownText, creditText, isKeyProblem, lowCredit, newAccountText, stepFailedText, welcomeText, type Mail } from "./alertText";
 import { ownerKeysFor } from "./documentUsage";
-import type { AccountEvent } from "./accountEventsModel";
+import { describe, type AccountEvent } from "./accountEventsModel";
+import { isEmailKind, type EmailAbout } from "./emailLogModel";
 import { sendMail } from "./mail";
 
 const HOUR = 3_600_000;
@@ -39,11 +40,11 @@ async function may(ctx: MutationCtx, group: keyof typeof LIMITS, name = ""): Pro
 const site = () => (process.env.SITE_URL || "https://www.myjobkompass.com").replace(/\/$/, "");
 const personLink = (userId: string) => `${site()}/admin?view=people&person=${encodeURIComponent(userId)}`;
 
-async function tellAdmins(ctx: MutationCtx, mail: Mail): Promise<void> {
+async function tellAdmins(ctx: MutationCtx, mail: Mail, about: EmailAbout): Promise<void> {
   for (const raw of parseAdminIds(process.env.ADMIN_USER_IDS)) {
     const id = ctx.db.normalizeId("users", raw);
     const to = id ? ((await ctx.db.get(id)) as { email?: string } | null)?.email : undefined;
-    if (to) await ctx.scheduler.runAfter(0, internal.alerts.send, { to, ...mail });
+    if (to) await ctx.scheduler.runAfter(0, internal.alerts.send, { to, ...mail, about });
   }
 }
 
@@ -56,15 +57,15 @@ export async function newAccount(ctx: MutationCtx, rawId: string): Promise<void>
   const user = await personOf(ctx, rawId);
   if (!user) return;
   const keys = await ownerKeysFor(ctx, rawId);
-  if (await may(ctx, "joined")) await tellAdmins(ctx, newAccountText(user.name, personLink(keys[keys.length - 1])));
+  if (await may(ctx, "joined")) await tellAdmins(ctx, newAccountText(user.name, personLink(keys[keys.length - 1])), { kind: "alert_joined", why: "Someone made an account.", aboutId: keys[keys.length - 1] });
   if (process.env.WELCOME_EMAIL === "on" && user.email && (await may(ctx, "welcome"))) {
-    await ctx.scheduler.runAfter(0, internal.alerts.send, { to: user.email, ...welcomeText(user.name, site()) });
+    await ctx.scheduler.runAfter(0, internal.alerts.send, { to: user.email, ...welcomeText(user.name, site()), about: { kind: "welcome", why: "They just made an account.", userId: keys[keys.length - 1] } });
   }
 }
 
 export async function stepFailed(ctx: MutationCtx, row: AccountEvent & { userId: string }): Promise<void> {
   if (!(await may(ctx, "step", row.event))) return;
-  await tellAdmins(ctx, stepFailedText(row, (await personOf(ctx, row.userId))?.name, personLink(row.userId)));
+  await tellAdmins(ctx, stepFailedText(row, (await personOf(ctx, row.userId))?.name, personLink(row.userId)), { kind: "alert_step", why: `${describe(row).text}.`, aboutId: row.userId });
 }
 
 /** A call to a model failed. A refused key or no credit is an outage at once; the rest needs a few. */
@@ -74,7 +75,7 @@ export async function aiCallFailed(ctx: MutationCtx, call: { at: number; httpSta
     const recent = await ctx.db.query("aiUsage").withIndex("by_at", (q) => q.gte("at", call.at - HOUR / 2)).order("desc").take(200);
     if (recent.filter((r) => r.status !== "ok").length < OUTAGE_CALLS) return;
   }
-  if (await may(ctx, "ai", refused ? "key" : "errors")) await tellAdmins(ctx, aiDownText(refused, `${site()}/admin?view=${refused ? "keys" : "calls"}`));
+  if (await may(ctx, "ai", refused ? "key" : "errors")) await tellAdmins(ctx, aiDownText(refused, `${site()}/admin?view=${refused ? "keys" : "calls"}`), { kind: "alert_ai", why: refused ? "OpenRouter refused a request." : "Several AI calls failed within half an hour." });
 }
 
 export const creditReading = internalMutation({
@@ -82,15 +83,15 @@ export const creditReading = internalMutation({
   handler: async (ctx, args) => {
     const low = lowCredit(args);
     // Running out is worth a second email even if "getting low" went out this morning.
-    if (low && (await may(ctx, "credit", low.left <= 0 ? "out" : "low"))) await tellAdmins(ctx, creditText(low, `${site()}/admin?view=keys`));
+    if (low && (await may(ctx, "credit", low.left <= 0 ? "out" : "low"))) await tellAdmins(ctx, creditText(low, `${site()}/admin?view=keys`), { kind: "alert_credit", why: low.left <= 0 ? "The AI credit ran out." : "Less than $5 of AI credit is left." });
     return null;
   },
 });
 
 export const send = internalAction({
-  args: { to: v.string(), subject: v.string(), text: v.string(), from: v.optional(v.string()), replyTo: v.optional(v.string()) },
-  handler: async (_ctx, mail): Promise<null> => {
-    await sendMail(mail);
+  args: { to: v.string(), subject: v.string(), text: v.string(), from: v.optional(v.string()), replyTo: v.optional(v.string()), about: v.object({ kind: v.string(), why: v.string(), userId: v.optional(v.string()), aboutId: v.optional(v.string()) }) },
+  handler: async (ctx, { about, ...mail }): Promise<null> => {
+    if (isEmailKind(about.kind)) await sendMail(ctx, mail, { ...about, kind: about.kind });
     return null;
   },
 });
