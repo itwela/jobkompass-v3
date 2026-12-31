@@ -59,7 +59,7 @@ export default function JkJobRail({
           <button type="button" onClick={onOpen} className="mt-2 block text-left">
             <h2 className="text-[23px] font-medium leading-[27px] tracking-[-0.4px] text-foreground hover:underline hover:decoration-border-strong hover:underline-offset-4">{job.title}</h2>
           </button>
-          <p className="mt-1 text-[14.5px] text-muted-foreground">{job.company}</p>
+          <p className="mt-1 text-[14.5px] text-muted-foreground">{job.company || "Company not listed"}</p>
 
           <div className="mt-[18px] border-t border-border">
             <Row label="Status" onClick={onOpen}>

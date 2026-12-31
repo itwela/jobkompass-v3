@@ -149,7 +149,7 @@ export default function JkCW_InterviewPrepMode() {
                 onChange={(e) => setSelectedPrepId(e.target.value as Id<'interviewPreps'>)}
                 className="h-10 max-w-[220px] truncate rounded-full border border-input bg-card px-4 text-[13.5px] text-foreground"
               >
-                {preps.map((d) => <option key={d._id} value={d._id}>{d.company} · {d.role}</option>)}
+                {preps.map((d) => <option key={d._id} value={d._id}>{[d.company, d.role].filter(Boolean).join(' · ')}</option>)}
               </select>
             )}
             {(p || showCreate) && newDeckButton}
@@ -462,7 +462,7 @@ function Brief({ prep, when, sub, newDeck, onCallAt }: { prep: Prep & { callAt?:
       </div>
       <section className="mt-5 rounded-3xl border border-input bg-card p-5 lg:mt-0 lg:p-6">
         <JkSectionLabel as="h2">The call</JkSectionLabel>
-        <p className="mt-2.5 text-[18px] font-medium text-foreground">{prep.role} at {prep.company}</p>
+        <p className="mt-2.5 text-[18px] font-medium text-foreground">{[prep.role, prep.company].filter(Boolean).join(" at ")}</p>
         <p className="mt-1 text-[13.5px] text-muted-foreground">{when ?? 'No call time yet.'}{prep.interviewerName && ` · ${prep.interviewerName}`}{prep.interviewerRole && `, ${prep.interviewerRole}`}</p>
         {prep.roleSummary && <p className="mt-3 text-[13.5px] leading-5 text-muted-foreground">{prep.roleSummary}</p>}
         <div className="mt-4 flex flex-wrap items-end gap-2.5">
@@ -689,11 +689,11 @@ function CreateDeck({ jobs, presetJob, resume, onCancel, onCreate }: {
   const submit = async () => {
     const c = job ? job.company : company.trim()
     const r = job ? job.title : role.trim()
-    if (!c || !r) { toast.error('Pick a job, or type the company and role.'); return }
+    if (!r || (!job && !c)) { toast.error('Pick a job, or type the company and role.'); return }
     setBusy(true)
     try {
       await onCreate({ job, company: c, role: r, description: job ? job.description || '' : description.trim(), notes: job ? job.notes || '' : notes.trim(), resume })
-      toast.success('Deck ready', `${c}, ${r}`)
+      toast.success('Deck ready', [c, r].filter(Boolean).join(', '))
     } catch (e) {
       toast.error('Could not write the deck', e instanceof Error ? e.message : undefined)
     } finally {
@@ -711,7 +711,7 @@ function CreateDeck({ jobs, presetJob, resume, onCancel, onCreate }: {
         <JkField label="Job" id="prep-job" className="md:col-span-2">
           <select id="prep-job" value={jobId} onChange={(e) => setJobId(e.target.value)} className={cn(jkFieldCls, 'h-11 w-full px-3')}>
             <option value="">Type it in instead</option>
-            {jobs.map((j) => <option key={j._id} value={j._id}>{j.company} · {j.title}</option>)}
+            {jobs.map((j) => <option key={j._id} value={j._id}>{[j.company, j.title].filter(Boolean).join(' · ')}</option>)}
           </select>
         </JkField>
         {!job && (
@@ -775,7 +775,7 @@ function PrepEmpty({ jobs, onNew, onPick }: { jobs: any[]; onNew: () => void; on
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-[14px] font-medium text-foreground">{j.title}</span>
-                      <span className="block truncate text-[12.5px] text-muted-foreground">{j.company}</span>
+                      <span className="block truncate text-[12.5px] text-muted-foreground">{j.company || 'Company not listed'}</span>
                     </span>
                     <span className="shrink-0 text-[12.5px] text-subtle-foreground transition-colors group-hover:text-foreground">Prep this →</span>
                   </button>

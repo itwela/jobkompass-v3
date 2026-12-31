@@ -142,7 +142,7 @@ export function JkJobsTable({
               </div>
               <div role="cell" className="flex min-w-0 items-center gap-2 pr-3">
                 <JkJobLogo company={job.company} link={job.link} size={20} />
-                <span className="truncate text-[13.5px] text-muted-foreground">{job.company}</span>
+                <span className="truncate text-[13.5px] text-muted-foreground">{job.company || "Company not listed"}</span>
               </div>
               <div role="cell" className="flex min-w-0 items-center gap-[11px]">
                 <JkStatusGlyph status={job.status} className="size-[13px]" />
@@ -196,7 +196,7 @@ export function JkJobCard({ job, focused, selectionMode, selected, onClick, styl
       <span className="mt-2 w-full truncate text-[15px] font-medium leading-[18px] text-foreground">{job.title}</span>
       <span className="mt-1 flex w-full min-w-0 items-center gap-2">
         <JkJobLogo company={job.company} link={job.link} size={16} />
-        <span className="truncate text-[13px] text-muted-foreground">{job.company}</span>
+        <span className="truncate text-[13px] text-muted-foreground">{job.company || "Company not listed"}</span>
       </span>
       <span className="mt-auto w-full truncate border-t border-border pt-[5px] font-mono text-[11px] text-subtle-foreground">
         {job.resumeUsed ? job.resumeUsed.replace(/^.*?resume\s*[-–—:]\s*/i, "Resume - ") : "no resume yet"}
@@ -289,7 +289,7 @@ export function JkJobsPhoneList({
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[16px] font-medium leading-[19px] text-foreground">{job.title}</span>
                   <span className="mt-1.5 flex min-w-0 items-center gap-2 text-[13px] leading-[15px]">
-                    <span className="truncate text-muted-foreground">{job.company}</span>
+                    <span className="truncate text-muted-foreground">{job.company || "Company not listed"}</span>
                     <span className={cn("flex shrink-0 items-center gap-1.5", STATUS_TEXT[k])}><JkStatusGlyph status={job.status} className="size-[11px]" />{job.status}</span>
                     <JkCompBars compensation={job.compensation} className="ml-auto shrink-0 pl-2 text-[11px]" />
                   </span>

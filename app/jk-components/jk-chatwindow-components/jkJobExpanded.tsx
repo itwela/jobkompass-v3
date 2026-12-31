@@ -135,7 +135,7 @@ export default function JkJobExpanded({ onWriteResume, onPrep }: { onWriteResume
 
   const save = async () => {
     if (!job || !form || !dirty) return;
-    if (!form.title.trim() || !form.company.trim()) { toast.error("A job needs a title and a company."); return; }
+    if (!form.title.trim()) { toast.error("A job needs a title."); return; }
     setSaving(true);
     try {
       await handleUpdateJob(job._id, {
@@ -172,7 +172,7 @@ export default function JkJobExpanded({ onWriteResume, onPrep }: { onWriteResume
     <JkJobsDialog
       open={!!job && !!f}
       onClose={close}
-      label={job ? `${job.title} at ${job.company}` : "Job details"}
+      label={job ? [job.title, job.company].filter(Boolean).join(" at ") : "Job details"}
       width={840}
       artHeight={129}
       mobile="page"
@@ -191,7 +191,7 @@ export default function JkJobExpanded({ onWriteResume, onPrep }: { onWriteResume
           <h2 className="mt-2 truncate pr-24 text-[28px] font-medium leading-[33px] tracking-[-0.5px] text-foreground">{f.title || job.title}</h2>
           <div className="mt-2 flex flex-wrap items-center gap-x-10 gap-y-1">
             <StatusSelect id="jk-job-status-d" value={f.status} onChange={setStatus} />
-            <span className="text-[13.5px] text-muted-foreground">{f.company}{date ? ` · applied ${date}` : ""}</span>
+            <span className="text-[13.5px] text-muted-foreground">{f.company || "Company not listed"}{date ? ` · applied ${date}` : ""}</span>
           </div>
         </div>
       )}

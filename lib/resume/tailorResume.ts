@@ -123,7 +123,7 @@ export async function tailorResume(input: TailorInput): Promise<TailorResult | n
   const ownerFactBlock = ownerStatements.length
     ? `\n\nCandidate's own statements of fact (the fact guard accepts exactly these; work each one into the resume, attributed only to the employer or project it names):\n${ownerStatements.map((n) => `- ${n}`).join("\n")}`
     : "";
-  const user = `Target company: ${input.company}\nTarget role: ${input.role}${posting}${answerBlock}${skillsOnlyBlock}${instructionBlock}${ownerFactBlock}\n\nCandidate resume JSON:\n${JSON.stringify(writerContent)}`;
+  const user = `Target company: ${input.company || "not named in the posting"}\nTarget role: ${input.role}${posting}${answerBlock}${skillsOnlyBlock}${instructionBlock}${ownerFactBlock}\n\nCandidate resume JSON:\n${JSON.stringify(writerContent)}`;
 
   // Fact source: the base, the owner's answers (only what they affirmatively say) and the
   // owner's affirmative statements. Never the posting, never model output.

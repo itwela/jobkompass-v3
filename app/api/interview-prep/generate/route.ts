@@ -113,15 +113,15 @@ async function handle(req: NextRequest) {
     const body = await req.json();
     const { company, role, description, notes, resumeContent } = body;
 
-    if (!company || !role) {
+    if (!role) {
       return NextResponse.json(
-        { error: "Company and role are required" },
+        { error: "A role is required" },
         { status: 400 }
       );
     }
 
     const userPrompt = `Generate an Interview Prep deck for:
-Company: ${company}
+Company: ${company || 'not named in the posting'}
 Role: ${role}
 
 Job Description:

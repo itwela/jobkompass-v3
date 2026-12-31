@@ -441,8 +441,8 @@ export default function JkCW_ChatMode() {
         }
         const resumeIds = baseResumeId ? [baseResumeId] : []
         const text = kind === 'tailor'
-            ? `Tailor my resume to the ${job.title} role at ${job.company}.`
-            : `Write a cover letter for the ${job.title} role at ${job.company}.`
+            ? `Tailor my resume to the ${job.title} role${job.company ? ` at ${job.company}` : ""}.`
+            : `Write a cover letter for the ${job.title} role${job.company ? ` at ${job.company}` : ""}.`
         setAttachedJobIds([]); setAttachedResumeIds([])
         void sendMessage({ text, jobIds: [String(job._id)], resumeIds })
     }

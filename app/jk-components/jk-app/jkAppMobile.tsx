@@ -15,6 +15,7 @@
 import { useEffect, useRef } from "react";
 import Image from "next/image";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { BriefcaseBusiness, ChevronLeft, FileText, LayoutGrid, MessageCircle, Search, type LucideIcon } from "lucide-react";
 import { useAuthActions } from "@convex-dev/auth/react";
@@ -25,7 +26,7 @@ import { cn } from "@/lib/utils";
 import JkThemeSwitch from "../jkThemeSwitch";
 import JkSignOutButton from "../jkSignOutButton";
 import { JkNavRow, JkUserChipBody } from "../jkSIdebar";
-import { JK_TABS, JK_TOP_LEVEL, useJkAppNav } from "./jkAppNav";
+import { JK_ADMIN_LINK, JK_TABS, JK_TOP_LEVEL, useIsAdmin, useJkAppNav } from "./jkAppNav";
 
 const EASE = [0.16, 1, 0.3, 1] as const;
 const TAB_ICON: Record<string, LucideIcon> = { "/my-jobs": BriefcaseBusiness, "/documents": FileText, "/chat": MessageCircle, more: LayoutGrid };
@@ -80,6 +81,8 @@ export function JkAppMobileHeader({ onBack, onMenu, onSearch, extra, menuOpen }:
 export function JkAppMobileMenu({ open, onClose }: { open: boolean; onClose: () => void }) {
   const reduce = useReducedMotion();
   const nav = useJkAppNav();
+  const isAdmin = useIsAdmin();
+  const router = useRouter();
   const { user, isAuthenticated } = useAuth();
   const { setCurrentThreadId } = useJobKompassChatWindow();
   const { signOut } = useAuthActions();
@@ -163,6 +166,11 @@ export function JkAppMobileMenu({ open, onClose }: { open: boolean; onClose: () 
                   <JkNavRow size="lg" label={item.label} count={item.count} tick={item.tick} active={nav.currentId === item.id} onClick={() => go(item.id)} />
                 </motion.div>
               ))}
+              {isAdmin && (
+                <motion.div {...rise(nav.items.length)}>
+                  <JkNavRow size="lg" label={JK_ADMIN_LINK.label} count={null} tick={JK_ADMIN_LINK.tick} active={false} onClick={() => { onClose(); router.push(JK_ADMIN_LINK.href); }} />
+                </motion.div>
+              )}
             </nav>
 
             <div aria-hidden className="min-h-10 flex-1" />

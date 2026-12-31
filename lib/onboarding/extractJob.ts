@@ -3,6 +3,7 @@ import { DEFAULT_RESUME_EXTRACTION_MODEL_IDS } from "@/lib/aiModels";
 import { parseTailoredResumeResponse } from "@/lib/emailAgent/draftMessage";
 
 export interface ExtractedJob {
+  /** "" when the posting does not name the company (common in pasted text and recruiter posts). */
   company: string;
   title: string;
   location?: string;
@@ -12,16 +13,18 @@ export interface ExtractedJob {
   description: string;
 }
 
-const RULES = `- company and title exactly as the posting states them.
+const RULES = `- isJob: true if the text describes a job someone can apply for, even when parts are missing (a pasted posting often has no company name or no title). false for anything else.
+- company: exactly as the posting states it; "" if it never names the company. Never guess.
+- title: exactly as the posting states it. If it states none, a plain 2-4 word name for the role it describes.
 - location: city or "Remote" as written; null if absent.
 - compensation: the pay as written (e.g. "$150k - $180k"); null if the posting gives none. Never guess.
 - keywords: the 3 most important skills or technologies for the role, each 1-2 words.
 - skills: up to 10 skills named in the posting.`;
-const NOT_A_JOB = `If the text is not a job posting, return {"company": "", "title": ""}.`;
+const NOT_A_JOB = `If the text is not a job posting, return {"isJob": false, "company": "", "title": ""}.`;
 
 /** For a fetched page: the model also copies the posting out of the page chrome. */
 export const SYSTEM_WITH_DESCRIPTION = `You read one job posting and return its details as JSON. Return ONLY this JSON object:
-{"company": string, "title": string, "location": string|null, "compensation": string|null, "keywords": string[], "skills": string[], "description": string}
+{"isJob": boolean, "company": string, "title": string, "location": string|null, "compensation": string|null, "keywords": string[], "skills": string[], "description": string}
 ${RULES}
 - description: the posting's own text (responsibilities and requirements), copied, not summarised. Leave out navigation, cookie banners and other page chrome.
 ${NOT_A_JOB}`;
@@ -31,7 +34,7 @@ ${NOT_A_JOB}`;
  * short fields. Copying the whole posting back out was most of the wait.
  */
 export const SYSTEM_FIELDS_ONLY = `You read one job posting and return its details as JSON. Return ONLY this JSON object:
-{"company": string, "title": string, "location": string|null, "compensation": string|null, "keywords": string[], "skills": string[]}
+{"isJob": boolean, "company": string, "title": string, "location": string|null, "compensation": string|null, "keywords": string[], "skills": string[]}
 ${RULES}
 ${NOT_A_JOB}`;
 
@@ -75,12 +78,13 @@ export async function extractJob(postingText: string, link?: string, opts: { pas
     }
     const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
     const arr = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && !!x.trim()).map((x) => x.trim()) : []);
-    const company = str(parsed.company);
+    const company = str(parsed.company) ?? "";
     const title = str(parsed.title);
-    if (!company || !title) return null;
+    // Only "this is not a job" turns the person away. A missing company is saved blank.
+    if (parsed.isJob === false || (!title && !company)) return null;
     return {
       company,
-      title,
+      title: title ?? "Job",
       location: str(parsed.location),
       compensation: str(parsed.compensation),
       keywords: arr(parsed.keywords).slice(0, 5),

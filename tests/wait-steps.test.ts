@@ -101,6 +101,23 @@ describe("extractJob", () => {
     expect(job?.description).toBe(pasted.trim());
   });
 
+  // Dec 30 2026: a new customer pasted postings with no company name and was told twice
+  // "That does not read like a job posting".
+  it("keeps a pasted job that names no company, with the company left blank", async () => {
+    stubModel({ isJob: true, company: "", title: "Guest Services Coordinator", keywords: [], skills: [] });
+    expect(await extractJob("x".repeat(120), undefined, { pasted: true })).toMatchObject({ company: "", title: "Guest Services Coordinator" });
+  });
+
+  it("keeps a job with a company and no title", async () => {
+    stubModel({ isJob: true, company: "Harborview Hotels", title: "" });
+    expect(await extractJob("x".repeat(120), undefined, { pasted: true })).toMatchObject({ company: "Harborview Hotels", title: "Job" });
+  });
+
+  it.each([{ isJob: false, company: "", title: "" }, { isJob: false, company: "Acme", title: "Recipe" }, { company: "", title: "" }])("still turns away text that is not a job: %o", async (reply) => {
+    stubModel(reply);
+    expect(await extractJob("x".repeat(120), undefined, { pasted: true })).toBeNull();
+  });
+
   it("saveJobFromPosting: a full plan still stops before the model is called", async () => {
     const { saveJobFromPosting } = await import("@/lib/onboarding/saveJob");
     const calls = stubModel({ company: "Acme", title: "Engineer" });
